@@ -101,15 +101,16 @@ function hjpResultado() { return (_hjpPlan || hjpCalcular()).grupos; }
 // ═══════════════════════════════════════════════════════════
 const _HJP_CSS = `
 .hjp-hoja{background:#fff;color:#111418;font-family:Arial,Helvetica,sans-serif;font-size:13px;padding:14px;border-radius:8px}
-.hjp-rec{page-break-after:always}
-.hjp-rec:last-child{page-break-after:auto}
+.hjp-rec{page-break-after:always;break-after:page}
+.hjp-rec:last-child{page-break-after:auto;break-after:auto}
+.hjp-doc{page-break-inside:avoid;break-inside:avoid}
 .hjp-hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111418;padding-bottom:8px;margin-bottom:10px}
 .hjp-hd .a{font-size:20px;font-weight:700}
 .hjp-hd .b{font-size:11px;color:#4A5058}
 .hjp-hd .r{text-align:right}
 .hjp-hd .t{font-size:11px;letter-spacing:.08em;color:#4A5058;font-weight:700}
 .hjp-hd .nn{font-size:16px;font-weight:700}
-.hjp-h3{font-size:12px;font-weight:700;letter-spacing:.04em;margin:14px 0 4px}
+.hjp-h3{font-size:12px;font-weight:700;letter-spacing:.04em;margin:14px 0 4px;page-break-after:avoid;break-after:avoid}
 .hjp-t{width:100%;border-collapse:collapse;font-size:13px}
 .hjp-t th,.hjp-t td{border:1px solid #111418;padding:5px 8px;text-align:left}
 .hjp-t th{background:#E9EAEC;font-size:11px}
@@ -143,11 +144,11 @@ function _hjpDocHTML(doc, docs) {
     const pct = l.pct_panadero === null || l.pct_panadero === undefined ? '—' : opgF(l.pct_panadero);
     return `<tr><td>${pmEsc(l.ingrediente)}${nota}</td><td class="n">${pct}</td><td class="n"><b>${opgF(l.cant_std_g)}</b></td><td class="ck"></td></tr>`;
   }).join('');
-  return `<div class="hjp-h3">${titulo}</div>
+  return `<div class="hjp-doc"><div class="hjp-h3">${titulo}</div>
     <table class="hjp-t"><thead><tr><th>Ingrediente</th><th class="n">${base === 'harina' ? '% panadero' : '% del total'}</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
       ${filas}
       <tr class="tot"><td>Total</td><td class="n"></td><td class="n">${opgF(opgSumG(lineas))}</td><td></td></tr>
-    </tbody></table>`;
+    </tbody></table></div>`;
 }
 
 function _hjpHojaHTML(plan) {
