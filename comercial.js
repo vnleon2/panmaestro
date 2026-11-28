@@ -579,7 +579,8 @@ function pcSetCant(pedId, lid, valor) {
   const previas = _sbPedComLineasPendientes.slice();
   const escritura = (async () => {
     await Promise.allSettled(previas);
-    if (p._sbCreatePromise) await p._sbCreatePromise.catch(()=>{});
+    // Solo se espera la creación si el pedido aún no está en Supabase y la promesa es real
+    if (!p._sbId && typeof p._sbCreatePromise?.then === 'function') await p._sbCreatePromise.catch(()=>{});
     if (!p._sbId || !l._sbId) return; // nunca llegó a Supabase: lo cubre el insert, que lee l.cant al escribir
     await pmDB.update('pedido_lineas', l._sbId, { cantidad: l.cant });
     await pmDB.update('pedidos', p._sbId, { total: pmTotalCom(p) });

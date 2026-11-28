@@ -49,7 +49,7 @@ function pmInit(moduleName, onReady) {
   // 1. Cargar desde localStorage (rápido, offline)
   const saved = localStorage.getItem(PM_LOCAL_KEY);
   if (saved) {
-    try { G = JSON.parse(saved); } catch(e) { G = {}; }
+    try { G = JSON.parse(saved, _pmSinPromesas); } catch(e) { G = {}; }
   }
   // Asegurar todas las claves existen
   for (const key of Object.keys(SEED)) {
@@ -83,8 +83,16 @@ function pmInit(moduleName, onReady) {
   }
 }
 
+// _sbCreatePromise es una promesa viva de ESTA sesión (creación del pedido en
+// Supabase). JSON.stringify la convierte en {} — un objeto que parece promesa
+// pero no lo es: al recargar, `p._sbCreatePromise.catch(...)` tronaba con
+// "catch is not a function" y el cambio quedaba "solo local". Nunca se
+// persiste (replacer al guardar/exportar) y se descarta si ya venía guardada
+// (reviver al leer: devolver undefined elimina la propiedad).
+function _pmSinPromesas(k, v) { return k === '_sbCreatePromise' ? undefined : v; }
+
 function pmSaveLocal() {
-  localStorage.setItem(PM_LOCAL_KEY, JSON.stringify(G));
+  localStorage.setItem(PM_LOCAL_KEY, JSON.stringify(G, _pmSinPromesas));
 }
 
 function pmSave(moduleName) {
@@ -118,7 +126,7 @@ async function pmPull(showFeedback=true) {
     const data = await res.json();
     const file = data.files[PM_GIST_FILE];
     if (!file) throw new Error('Archivo no encontrado en el Gist');
-    const remote = JSON.parse(file.content);
+    const remote = JSON.parse(file.content, _pmSinPromesas);
     // Merge strategy:
     // 1. Remote data always wins for keys it has
     // 2. Keep local G values for keys remote doesn't have
@@ -177,7 +185,7 @@ async function pmPush(showFeedback=true) {
     };
     // Include gmRecipes only if user explicitly loaded them (not the SEED default)
     if (G.gmRecipesLoaded) pushData.gmRecipes = G.gmRecipes;
-    const body = { files: { [PM_GIST_FILE]: { content: JSON.stringify(pushData, null, 2) } } };
+    const body = { files: { [PM_GIST_FILE]: { content: JSON.stringify(pushData, _pmSinPromesas, 2) } } };
     const res = await fetch(`https://api.github.com/gists/${gistId}`, {
       method: 'PATCH',
       headers: {
@@ -337,7 +345,7 @@ function pmAutoToggle(val) {
 }
 
 function pmExport() {
-  const blob = new Blob([JSON.stringify(G, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(G, _pmSinPromesas, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'panmaestro_backup_' + new Date().toISOString().slice(0,10) + '.json';
@@ -351,7 +359,7 @@ function pmImport(input) {
   const r = new FileReader();
   r.onload = e => {
     try {
-      const data = JSON.parse(e.target.result);
+      const data = JSON.parse(e.target.result, _pmSinPromesas);
       Object.assign(G, data);
       pmSaveLocal();
       pmToast('Datos importados ✓');
