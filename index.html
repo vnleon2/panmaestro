@@ -77,6 +77,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
+        <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
         <button class="ntab" data-tab="pg-prod" onclick="showTab('pg-prod');pmCloseNav()">🔥 Producción</button>
         <button class="ntab" data-tab="pg-planlibre" onclick="showTab('pg-planlibre');planLibreRender();pmCloseNav()">📋 Plan Libre</button>
       </div>
@@ -1668,6 +1669,13 @@
   </div>
 </div>
 
+<div class="page" id="pg-hoja">
+  <div class="pg-title">📋 Hoja del panadero</div>
+  <div class="pg-sub">Marcá los panes y las unidades: la hoja acumula la masa por receta y muestra la receta de primer nivel con sus subrecetas, rellenos y coberturas — módulo independiente, no guarda nada en Supabase ni afecta costos u órdenes</div>
+  <div class="card" id="hjp-lista"></div>
+  <div id="hjp-res"></div>
+</div>
+
 <!-- ═══ 📊 MPS ═══ -->
 <div class="page" id="pg-mps">
   <div class="pg-title">📊 MPS — Plan maestro de producción</div>
@@ -2620,6 +2628,7 @@
 <script src="precio_venta.js?v=20261114a"></script>
 <script src="explosion.js?v=20261028a"></script>
 <script src="ordenes_prod.js?v=20261028a"></script>
+<script src="hoja_panadero.js?v=20261128a"></script>
 <script src="reporte_control.js?v=20261118a"></script>
 <script src="simulador.js?v=20261018c"></script>
 <script src="molde.js?v=20261031a"></script>
