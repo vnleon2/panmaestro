@@ -256,6 +256,7 @@ function hjpPintarLista() {
       <button class="btn btn-out btn-sm" onclick="hjpAgregar()">+ Agregar pan</button>
       <button class="btn btn-out btn-sm" onclick="hjpLimpiar()">Limpiar lista</button>
       <span style="flex:1"></span>
+      <button class="btn btn-out btn-sm" onclick="hjpAOrdenes()">🧾 Generar órdenes con esta lista</button>
       <button class="btn btn-gold btn-sm" onclick="hjpImprimir()">🖨 Imprimir / guardar PDF</button>
     </div>`;
   _hjpFilas.forEach((f, i) => hjpPintarMasa(i));
@@ -357,4 +358,23 @@ function hjpImprimir() {
   </body></html>`);
   w.document.close();
   w.focus();
+}
+
+// Pasa la lista de la hoja al Generador de órdenes (una orden por pan: ahí se
+// guarda el costo estándar de cada producto). No emite nada: solo precarga la
+// lista y la fecha para que se revise y se pulse "Generar".
+function hjpAOrdenes() {
+  const items = _exItems();
+  const filas = [];
+  _hjpFilas.forEach(f => {
+    const it = items.find(x => x.key === f.key);
+    if (it && parseFloat(f.uds) > 0) filas.push({ cod: it.cod, fecha: '', uds: f.uds, peso: f.peso });
+  });
+  if (!filas.length) { pmToast('Elegí al menos un pan y las unidades', 'err'); return; }
+  const hayLista = (_opgFilas || []).some(x => String(x.cod || '').trim());
+  if (hayLista && !confirm('Ya hay una lista en Órdenes de producción. ¿Reemplazarla con la de la hoja?')) return;
+  _opgFilas = filas.concat([_opgFilaNueva()]);
+  _opgFechaTanda = _hjpFecha || pmHoy();
+  showTab('pg-opgen');
+  pmToast('Lista pasada a Órdenes de producción ✓');
 }
