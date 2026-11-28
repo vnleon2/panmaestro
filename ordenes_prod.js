@@ -42,6 +42,7 @@ let _opgEmitidas = [];       // paquetes emitidos en la última tanda [{ orden, 
 let _opgLista = [];          // órdenes cargadas en "Órdenes emitidas"
 let _opgDocsRes = {};        // orden_id -> documentos (resumen) para la lista
 let _opgSel = new Set();     // ids seleccionados en la lista
+let _opgFechaTanda = '';      // inicio de producción de toda la tanda (cada pan puede traer otra)
 let _opgTabAct = 'gen';
 let _opgOcupado = false;
 let _opgEstiloOk = false;
@@ -273,16 +274,25 @@ function _opgEstilo() {
   .opg-ord:last-child{border-bottom:none}
   .opg-num{font-family:monospace;font-weight:700;background:#1D2227;color:#fff;padding:3px 9px;border-radius:6px;font-size:13px}
   .opg-pie{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:10px}
+  .opg-c{border:1px solid var(--border);border-radius:10px;padding:10px;margin:8px 0}
+  .opg-c .r{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:6px}
+  .opg-c label{display:block;font-size:11px;color:var(--cream2);margin-bottom:2px}
+  .opg-c select{width:100%}
+  .opg-c .sel{flex:1 1 220px}
+  .opg-c .num{flex:0 0 110px}
+  .opg-c .num input{text-align:right}
+  .opg-c .mc{flex:1 1 110px;text-align:right;font-weight:600;padding-bottom:8px}
   `;
   document.head.appendChild(st);
   _opgEstiloOk = true;
 }
 
-function _opgFilaNueva() { return { cod: '', fecha: pmHoy(), uds: '', peso: '' }; }
+function _opgFilaNueva() { return { cod: '', fecha: '', uds: '', peso: '' }; }   // fecha vacía = la de la tanda
 
 async function opgInit() {
   _opgEstilo();
   if (!_opgFilas.length) _opgFilas = [_opgFilaNueva()];
+  if (!_opgFechaTanda) _opgFechaTanda = pmHoy();
   if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache) {
     try { await _sbCosteoCargar(); } catch (e) { console.warn('[opgInit]', e.message); }
   }
@@ -298,37 +308,55 @@ function opgTab(t) {
   if (t === 'gen') { opgPintarLista(); opgPintarRes(); } else { opgCargarLista(); }
 }
 
-function _opgOpcionesDatalist() {
-  return _exItems().map(i => {
-    const ok = i.recCode && _exRecPorCodigo(i.recCode);
-    return `<option value="${pmEsc(i.cod)}">${pmEsc(i.nombre)}${ok ? '' : ' (sin receta ligada)'}</option>`;
-  }).join('');
+function _opgOpcionesSelect(sel) {
+  const items = _exItems();
+  const cod = String(sel || '').toUpperCase();
+  const grupo = (tipo, titulo) => {
+    const lst = items.filter(i => i.tipo === tipo);
+    if (!lst.length) return '';
+    return `<optgroup label="${titulo}">` + lst.map(i => {
+      const ok = i.recCode && _exRecPorCodigo(i.recCode);
+      return `<option value="${pmEsc(i.cod)}" ${String(i.cod).toUpperCase() === cod ? 'selected' : ''} ${ok ? '' : 'disabled'}>${pmEsc(i.cod)} · ${pmEsc(i.nombre)}${ok ? '' : ' (sin receta ligada)'}</option>`;
+    }).join('') + '</optgroup>';
+  };
+  return `<option value="">— Elegí el pan —</option>${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}`;
 }
 
+// Una tarjeta por pan (en vez de una tabla de 8 columnas): se elige de una lista
+// y se escriben las unidades; el resto se calcula solo. Funciona bien en el cel.
 function _opgFilaHTML(f, i) {
-  return `<tr id="opg-tr-${i}">
-    <td style="width:90px"><input id="opg-cod-${i}" list="opg-dl" value="${pmEsc(f.cod)}" placeholder="Código" autocomplete="off"
-         oninput="opgSet(${i},'cod',this.value)" style="font-family:monospace;text-transform:uppercase"></td>
-    <td id="opg-nom-${i}"></td>
-    <td style="width:160px"><input type="date" value="${pmEsc(f.fecha)}" oninput="opgSet(${i},'fecha',this.value)" aria-label="Inicio de producción fila ${i + 1}"></td>
-    <td style="width:100px"><input id="opg-uds-${i}" type="number" min="0" step="any" value="${pmEsc(f.uds)}" oninput="opgSet(${i},'uds',this.value)" style="text-align:right" aria-label="Unidades fila ${i + 1}"></td>
-    <td style="width:110px"><input id="opg-peso-${i}" type="number" min="0" step="any" value="${pmEsc(f.peso)}" oninput="opgSet(${i},'peso',this.value)" style="text-align:right" aria-label="Peso por unidad fila ${i + 1}"></td>
-    <td id="opg-mc-${i}" class="n" style="font-weight:600"></td>
-    <td id="opg-docs-${i}"></td>
-    <td style="width:44px;text-align:center"><button class="btn btn-out btn-sm" onclick="opgQuitar(${i})" aria-label="Quitar fila ${i + 1}" title="Quitar">×</button></td>
-  </tr>`;
+  return `<div class="opg-c" id="opg-tr-${i}">
+    <div class="r">
+      <div class="sel"><label>Pan</label><select id="opg-cod-${i}" onchange="opgSet(${i},'cod',this.value)" aria-label="Pan fila ${i + 1}">${_opgOpcionesSelect(f.cod)}</select></div>
+      <button class="btn btn-out btn-sm" onclick="opgQuitar(${i})" aria-label="Quitar fila ${i + 1}" title="Quitar">×</button>
+    </div>
+    <div class="r">
+      <div class="num"><label>Unidades</label><input id="opg-uds-${i}" type="number" inputmode="decimal" min="0" step="any" value="${pmEsc(f.uds)}" oninput="opgSet(${i},'uds',this.value)" aria-label="Unidades fila ${i + 1}"></div>
+      <div class="num"><label>Peso (g)</label><input id="opg-peso-${i}" type="number" inputmode="decimal" min="0" step="any" value="${pmEsc(f.peso)}" oninput="opgSet(${i},'peso',this.value)" aria-label="Peso por unidad fila ${i + 1}"></div>
+      <div class="mc"><span class="opg-mu" style="display:block;font-weight:400">Masa cruda</span><span id="opg-mc-${i}"></span></div>
+    </div>
+    <div id="opg-nom-${i}"></div>
+    <div id="opg-docs-${i}"></div>
+    <div class="r" style="margin:6px 0 0"><div><label>Otra fecha de inicio (solo si es distinta a la de la tanda)</label>
+      <input type="date" value="${pmEsc(f.fecha)}" oninput="opgSet(${i},'fecha',this.value)" aria-label="Otra fecha de inicio fila ${i + 1}"></div></div>
+  </div>`;
 }
+
+function opgFechaTandaSet(v) { _opgFechaTanda = v || pmHoy(); }
 
 function opgPintarLista() {
   const el = document.getElementById('opg-lista');
   if (!el) return;
   el.innerHTML = `
-    <div style="font-weight:700;margin-bottom:2px">1. Lista de panes a fabricar</div>
-    <div class="opg-mu" style="margin-bottom:8px">Escribí el código; el nombre, la masa cruda y los documentos que se van a emitir se completan solos. El peso sale del maestro si lo dejás vacío.</div>
-    <div class="opg-sc"><table class="opg-t"><thead><tr>
-      <th>Código</th><th>Nombre del pan</th><th>Inicio de producción</th><th class="n">Unidades</th><th class="n">Peso (g)</th><th class="n">Masa cruda (g)</th><th>Documentos que se emitirán</th><th></th>
-    </tr></thead><tbody id="opg-tbody">${_opgFilas.map(_opgFilaHTML).join('')}</tbody></table></div>
-    <datalist id="opg-dl">${_opgOpcionesDatalist()}</datalist>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">
+      <div>
+        <div style="font-weight:700;margin-bottom:2px">1. Qué se va a fabricar</div>
+        <div class="opg-mu">Elegí el pan y escribí las unidades. El peso sale del maestro si lo dejás vacío.</div>
+      </div>
+      <div><label style="display:block;font-size:11px;color:var(--cream2)">Inicio de producción (toda la tanda)</label>
+        <input type="date" id="opg-fecha-tanda" value="${pmEsc(_opgFechaTanda)}" oninput="opgFechaTandaSet(this.value)"></div>
+    </div>
+    <div id="opg-filas">${_opgFilas.map(_opgFilaHTML).join('')}</div>
     <div class="opg-pie">
       <button class="btn btn-out btn-sm" onclick="opgAgregar()">+ Agregar pan</button>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -343,7 +371,7 @@ function opgPintarLista() {
 function opgAgregar() {
   _opgFilas.push(_opgFilaNueva());
   const i = _opgFilas.length - 1;
-  const tb = document.getElementById('opg-tbody');
+  const tb = document.getElementById('opg-filas');
   if (tb) tb.insertAdjacentHTML('beforeend', _opgFilaHTML(_opgFilas[i], i));
   opgPintarCalc(i);
   const c = document.getElementById('opg-cod-' + i);
@@ -366,7 +394,7 @@ function opgSet(i, campo, valor) {
   // Siempre hay una fila libre al final: al llenar la última con un código, se agrega otra.
   if (campo === 'cod' && i === _opgFilas.length - 1 && _opgBuscar(f.cod)) {
     _opgFilas.push(_opgFilaNueva());
-    const tb = document.getElementById('opg-tbody');
+    const tb = document.getElementById('opg-filas');
     if (tb) tb.insertAdjacentHTML('beforeend', _opgFilaHTML(_opgFilas[_opgFilas.length - 1], _opgFilas.length - 1));
     opgPintarCalc(_opgFilas.length - 1);
   }
@@ -393,12 +421,12 @@ function opgPintarCalc(i) {
   if (peso) peso.placeholder = c.pesoDef > 0 ? String(Math.round(c.pesoDef * 10) / 10) : '';
   if (c.vacia) { nom.innerHTML = ''; mc.textContent = ''; dc.innerHTML = ''; return; }
   if (c.error) {
-    nom.innerHTML = (c.item ? pmEsc(c.item.nombre) + '<br>' : '') + `<span class="opg-err">${pmEsc(c.error)}</span>`;
+    nom.innerHTML = `<span class="opg-err">${pmEsc(c.error)}</span>`;
     mc.textContent = ''; dc.innerHTML = '';
     return;
   }
-  nom.textContent = c.item.nombre;
-  mc.textContent = opgF(c.d.gMezcla);
+  nom.textContent = '';
+  mc.textContent = opgF(c.d.gMezcla) + ' g';
   let h = _opgChipsDocs(c.b, '');
   if (c.b.errores.length) h += `<div class="opg-err">⚠️ No cuadra: ${pmEsc(c.b.errores[0])}</div>`;
   else if (c.b.avisos.length) h += `<div class="opg-mu">ℹ️ ${pmEsc(c.b.avisos.join(' · '))}</div>`;
@@ -471,9 +499,8 @@ async function opgGenerar() {
     const c = opgCalcFila(f);
     if (c.vacia) continue;
     if (c.error) { pmToast(`Fila ${i + 1}: ${c.error}`, 'err', 5000); return; }
-    if (!f.fecha) { pmToast(`Fila ${i + 1} (${f.cod}): falta la fecha de inicio`, 'err', 5000); return; }
     if (c.b.errores.length) { pmToast(`Fila ${i + 1} (${f.cod}) no cuadra: ${c.b.errores[0]}`, 'err', 8000); return; }
-    trabajo.push({ f, c });
+    trabajo.push({ f: Object.assign({}, f, { fecha: f.fecha || _opgFechaTanda || pmHoy() }), c });
   }
   if (!trabajo.length) { pmToast('Agregá al menos un pan a la lista', 'err'); return; }
 
