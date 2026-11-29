@@ -77,6 +77,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
+        <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Presupuesto de producción</button>
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
         <button class="ntab" data-tab="pg-prod" onclick="showTab('pg-prod');pmCloseNav()">🔥 Producción</button>
         <button class="ntab" data-tab="pg-planlibre" onclick="showTab('pg-planlibre');planLibreRender();pmCloseNav()">📋 Plan Libre</button>
@@ -95,29 +96,25 @@
     </div>
 
     <div class="nav-group">
-      <button class="nav-toggle" onclick="pmToggleGroup(this)">💲 Costos ▾</button>
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">💲 Finanzas ▾</button>
       <div class="group-drop">
-        <div class="drop-h">0 · Presupuesto</div>
-        <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
+        <div class="drop-h">Módulo de presupuesto (consulta)</div>
         <button class="ntab" data-tab="pg-costos-compras" onclick="showTab('pg-costos-compras');pmCloseNav()">🛒 Compras de materiales</button>
         <button class="ntab" data-tab="pg-costos-nomest" onclick="showTab('pg-costos-nomest');pmCloseNav()">👷 Nómina estimada</button>
         <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
         <button class="ntab" data-tab="pg-costos-activos" onclick="showTab('pg-costos-activos');pmCloseNav()">📦 Activos depreciables</button>
         <button class="ntab" data-tab="pg-costos-resbud" onclick="showTab('pg-costos-resbud');pmCloseNav()">📊 Resultados presupuestarios</button>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
-        <button class="ntab" data-tab="pg-costos-unitarios" onclick="showTab('pg-costos-unitarios');pmCloseNav()">🏷️ Costo unitario y precio sugerido</button>
-        <div class="drop-h">1 · Datos base</div>
+        <div class="drop-h">Módulo de costos · 1 · Datos base</div>
         <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
         <button class="ntab" data-tab="pg-costos-personal" onclick="showTab('pg-costos-personal');pmCloseNav()">👥 Personal</button>
         <button class="ntab" data-tab="pg-costos-laboral" onclick="showTab('pg-costos-laboral');pmCloseNav()">💵 Costo laboral</button>
         <button class="ntab" data-tab="pg-costos-gastos" onclick="showTab('pg-costos-gastos');pmCloseNav()">💰 Gastos del período</button>
-        <button class="ntab" data-tab="pg-empaques" onclick="showTab('pg-empaques');pmCloseNav()">📦 Empaques</button>
-        <div class="drop-h">2 · Reparto</div>
+        <div class="drop-h">Módulo de costos · 2 · Reparto</div>
         <button class="ntab" data-tab="pg-costos-capacidad" onclick="showTab('pg-costos-capacidad');pmCloseNav()">📐 Capacidad y reparto</button>
-        <button class="ntab" data-tab="pg-costos-rutas" onclick="showTab('pg-costos-rutas');pmCloseNav()">🧭 Etapas y rutas</button>
-        <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Presupuesto de producción</button>
-        <div class="drop-h">3 · Resultados</div>
+        <div class="drop-h">Módulo de costos · 3 · Resultados</div>
         <button class="ntab" data-tab="pg-costos-tarifas" onclick="showTab('pg-costos-tarifas');pmCloseNav()">🧮 Tarifas y aprobación</button>
+        <button class="ntab" data-tab="pg-costos-unitarios" onclick="showTab('pg-costos-unitarios');pmCloseNav()">🏷️ Costo unitario y precio sugerido</button>
         <button class="ntab" data-tab="pg-costos-reportes" onclick="showTab('pg-costos-reportes');pmCloseNav()">📊 Reportes de costo</button>
         <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
         <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
@@ -131,6 +128,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-ing-estandar" onclick="showTab('pg-ing-estandar');pmCloseNav()">📐 Creación de estándar</button>
         <button class="ntab" data-tab="pg-ing-horno" onclick="showTab('pg-ing-horno');pmCloseNav()">🔥 Programas de horneado</button>
+        <button class="ntab" data-tab="pg-costos-rutas" onclick="showTab('pg-costos-rutas');pmCloseNav()">🧭 Etapas y rutas</button>
       </div>
     </div>
 
@@ -138,8 +136,13 @@
       <button class="nav-toggle" onclick="pmToggleGroup(this)">🎯 Mercadeo ▾</button>
       <div class="group-drop">
         <button class="ntab" data-tab="pg-mercadeo" onclick="showTab('pg-mercadeo');pmCloseNav()">🎯 Mercadeo y ventas</button>
+        <div class="drop-h">Producto</div>
         <button class="ntab" data-tab="pg-etiquetas" onclick="showTab('pg-etiquetas');pmCloseNav()">🏷️ Etiquetas</button>
+        <button class="ntab" data-tab="pg-empaques" onclick="showTab('pg-empaques');pmCloseNav()">📦 Empaques</button>
+        <div class="drop-h">Plaza</div>
         <button class="ntab" data-tab="pg-tienda" onclick="showTab('pg-tienda');pmCloseNav()">🛒 Tienda web</button>
+        <div class="drop-h">Ventas</div>
+        <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
       </div>
     </div>
 
