@@ -348,7 +348,10 @@ function mktProdRender() {
   const el = document.getElementById('mktprod-list');
   if (!el) return;
   const q = (document.getElementById('mktprod-search')?.value || '').toLowerCase().trim();
-  const lista = q ? _mktProductos.filter(p => (p.nombre || '').toLowerCase().includes(q)) : _mktProductos;
+  mktProdConteos();
+  const filtro = document.getElementById('mktprod-filtro')?.value || 'todos';
+  let lista = q ? _mktProductos.filter(p => (p.nombre || '').toLowerCase().includes(q)) : _mktProductos;
+  lista = lista.filter(p => mktProdPasa(p, filtro));
   document.getElementById('mktprod-count').textContent = `Productos (${lista.length})`;
 
   if (!lista.length) {
@@ -371,10 +374,12 @@ function mktProdRender() {
           onchange="mktProdToggleAtributo('${p.id}','${a.id}',this.checked)">
         ${pmEsc(a.nombre)}
       </label>`).join('');
+    const faltan = [!catActual ? 'categoría' : '', !estActual ? 'estilo' : ''].filter(Boolean);
+    const aviso = faltan.length ? `<span style="font-size:10px;font-weight:700;color:var(--amber);border:1px solid var(--amber);border-radius:99px;padding:1px 8px;margin-left:8px;white-space:nowrap">Sin ${faltan.join(' ni ')}</span>` : '';
     return `
-    <div class="card" style="margin-bottom:8px;padding:12px">
+    <div class="card" style="margin-bottom:8px;padding:12px${faltan.length ? ';border-left:3px solid var(--amber)' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
-        <div style="font-weight:600;color:var(--cream)">${pmEsc(p.nombre)}</div>
+        <div style="font-weight:600;color:var(--cream)">${pmEsc(p.nombre)}${aviso}</div>
         <div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--gold3)">${pmEsc(p.codigo || '')}</div>
       </div>
       <div class="row" style="margin-bottom:8px">
@@ -396,12 +401,35 @@ function mktProdRender() {
   }).join('');
 }
 
+// ── Filtro «sin clasificar»: qué productos aún no tienen categoría o estilo ──
+function mktProdPasa(p, filtro) {
+  const sinCat = !_mktProdCat[p.id]?.categoria_id;
+  const sinEst = !_mktProdEst[p.id]?.estilo_id;
+  if (filtro === 'sincat') return sinCat;
+  if (filtro === 'sinest') return sinEst;
+  if (filtro === 'sinalgo') return sinCat || sinEst;
+  if (filtro === 'completos') return !sinCat && !sinEst;
+  return true;
+}
+
+// Reescribe las opciones del filtro con su conteo, sin perder la elegida.
+function mktProdConteos() {
+  const sel = document.getElementById('mktprod-filtro');
+  if (!sel) return;
+  const n = f => _mktProductos.filter(p => mktProdPasa(p, f)).length;
+  const actual = sel.value || 'todos';
+  const ops = [['todos', `Todos (${_mktProductos.length})`], ['sinalgo', `⚠️ Sin categoría o sin estilo (${n('sinalgo')})`],
+    ['sincat', `Sin categoría (${n('sincat')})`], ['sinest', `Sin estilo (${n('sinest')})`], ['completos', `✓ Completos (${n('completos')})`]];
+  sel.innerHTML = ops.map(([v, t]) => `<option value="${v}"${v === actual ? ' selected' : ''}>${t}</option>`).join('');
+}
+
 async function mktProdSetCategoria(prodId, catId) {
   const existing = _mktProdCat[prodId];
   try {
     if (!catId) {
       if (existing) { await pmDB.hardDelete('producto_categoria', existing.id); delete _mktProdCat[prodId]; }
       pmToast('Categoría quitada');
+      mktProdConteos();
       return;
     }
     if (existing) {
@@ -412,6 +440,7 @@ async function mktProdSetCategoria(prodId, catId) {
       if (rows?.[0]) _mktProdCat[prodId] = { id: rows[0].id, categoria_id: catId };
     }
     pmToast('Categoría actualizada ✓');
+    mktProdConteos();
   } catch (e) {
     console.warn('[mktProdSetCategoria]', e.message);
     pmToast('⚠️ No se pudo guardar la categoría: ' + e.message, 'err');
@@ -424,6 +453,7 @@ async function mktProdSetEstilo(prodId, estId) {
     if (!estId) {
       if (existing) { await pmDB.hardDelete('producto_estilo', existing.id); delete _mktProdEst[prodId]; }
       pmToast('Estilo quitado');
+      mktProdConteos();
       return;
     }
     if (existing) {
@@ -434,6 +464,7 @@ async function mktProdSetEstilo(prodId, estId) {
       if (rows?.[0]) _mktProdEst[prodId] = { id: rows[0].id, estilo_id: estId };
     }
     pmToast('Estilo actualizado ✓');
+    mktProdConteos();
   } catch (e) {
     console.warn('[mktProdSetEstilo]', e.message);
     pmToast('⚠️ No se pudo guardar el estilo: ' + e.message, 'err');
