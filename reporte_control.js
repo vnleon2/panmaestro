@@ -151,6 +151,9 @@ async function _rcCalcular(desde, hasta) {
       mat += c.mat * cant; mo += c.mo * cant; gg += c.gg * cant;
     });
     return {
+      id:       v.id,
+      tipoRaw:  v.tipo || '',
+      reverso:  !!v.es_reverso,
       fecha:    _rcFechaVenta(v),
       pedido:   (ped && ped.numero_pedido) || v.notas || '—',
       cliente:  (ped && ped.cliente_nom) || v.cliente_nom || '—',
@@ -166,6 +169,8 @@ async function _rcCalcular(desde, hasta) {
 }
 
 // ── Pintar resultado ────────────────────────────────────────────
+const _rcPorId = {};   // venta id → fila (para «Buscar pedido»)
+
 function _rcTablaHTML(filas, desde, hasta, pct) {
   const banco = f => f.mat + f.gg * pct / 100;
   const tot = filas.reduce((a, f) => ({
@@ -180,8 +185,11 @@ function _rcTablaHTML(filas, desde, hasta, pct) {
     if (f.sinPedido)  avisos.push('venta sin pedido de origen — costos en 0');
     else if (f.sinLineas) avisos.push('el pedido no tiene productos — costos en 0');
     if (f.sinCosto.length) avisos.push('sin costo (falta receta ligada): ' + [...new Set(f.sinCosto)].join(', '));
-    const aviso = avisos.length
-      ? ` <span title="${pmEsc(avisos.join(' · '))}" style="color:var(--amber);cursor:help">⚠️</span>` : '';
+    _rcPorId[f.id] = f;
+    const puedeVincular = f.sinPedido && !f.reverso && ['pan', 'galleta', 'comercial'].includes(f.tipoRaw);
+    const aviso = (avisos.length
+      ? ` <span title="${pmEsc(avisos.join(' · '))}" style="color:var(--amber);cursor:help">⚠️</span>` : '')
+      + (puedeVincular ? ` <button class="btn btn-out btn-xs no-print" onclick="rcBuscarPedido('${f.id}')">🔗 Buscar pedido</button>` : '');
     return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px 10px;font-size:11px;color:var(--cream2);white-space:nowrap">${_rcFmtFecha(f.fecha)}</td>
       <td style="padding:8px 10px;font-size:11px;${mono}">${pmEsc(f.pedido)}</td>
@@ -300,5 +308,44 @@ async function rcActualizar() {
     if (mi !== _rcSeq) return;
     out.innerHTML = `<div class="ph"><span class="ph-icon">⚠️</span>Error al calcular el reporte: ${pmEsc(e.message)}</div>`;
     console.error('[reporte_control]', e);
+  }
+}
+
+
+// ── Reparar «venta sin pedido de origen» ────────────────────────
+// Busca el pedido de esa venta (mismo tipo y cliente, monto igual, que no tenga ya
+// otra venta) y, con tu confirmación, guarda el vínculo ventas.pedido_id.
+async function rcBuscarPedido(ventaId) {
+  const f = _rcPorId[ventaId];
+  if (!f) return;
+  try {
+    const nom = encodeURIComponent(String(f.cliente || '').replace(/[,()*%]/g, ' ').trim());
+    const cands = await pmDB.get('pedidos', {}, `*&tipo=eq.${f.tipoRaw}&cliente_nom=ilike.${nom}`) || [];
+    if (!cands.length) { pmToast('No hay pedidos de ' + f.cliente + ' de tipo ' + f.tipoRaw, 'err'); return; }
+    const ids = cands.map(p => p.id);
+    const [lins, vend] = await Promise.all([_rcTraerPorIds('pedido_lineas', 'pedido_id', ids), _rcTraerPorIds('ventas', 'pedido_id', ids)]);
+    const ocupados = new Set((vend || []).map(v => v.pedido_id));
+    const sub = {};
+    lins.forEach(l => { sub[l.pedido_id] = (sub[l.pedido_id] || 0) + (parseFloat(l.precio_applied) || 0) * (parseFloat(l.cantidad) || 0); });
+    const buenos = cands.filter(p => {
+      if (ocupados.has(p.id)) return false;
+      const s = sub[p.id] || 0;
+      const conEnvio = typeof pmTotalDesde === 'function' ? pmTotalDesde(s, Number(p.envio_monto) || 0) : s;
+      return Math.abs(s - f.venta) <= 1 || Math.abs(conEnvio - f.venta) <= 1;
+    });
+    if (!buenos.length) { pmToast('No encontré un pedido de ' + f.cliente + ' por ' + pmMoney(Math.round(f.venta)) + ' sin venta', 'err'); return; }
+    const txt = p => `${p.numero_pedido || '(sin número)'} · tomado ${_rcFmtFecha(String(p.fecha || '').slice(0, 10))}${p.fecha_entrega ? ' · entrega ' + _rcFmtFecha(String(p.fecha_entrega).slice(0, 10)) : ''}`;
+    let elegido = buenos[0];
+    if (buenos.length > 1) {
+      const n = parseInt(prompt('Hay ' + buenos.length + ' pedidos posibles de ' + f.cliente + '. Escribe el número de la opción:\n\n' + buenos.map((p, i) => (i + 1) + ') ' + txt(p)).join('\n')), 10);
+      if (!n || !buenos[n - 1]) return;
+      elegido = buenos[n - 1];
+    } else if (!confirm('Vincular la venta de ' + f.cliente + ' (' + pmMoney(Math.round(f.venta)) + ') con el pedido:\n\n' + txt(elegido))) return;
+    await pmDB.update('ventas', ventaId, { pedido_id: elegido.id });
+    pmToast('Venta vinculada al pedido ✓', 'ok');
+    rcActualizar();
+  } catch (e) {
+    console.warn('[rcBuscarPedido]', e.message);
+    pmToast('⚠️ No se pudo buscar/vincular: ' + e.message, 'err');
   }
 }
