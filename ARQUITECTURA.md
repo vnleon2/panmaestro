@@ -495,3 +495,11 @@ Módulo independiente (SQL: `sql_ingenieria.sql`; tablas `ing_programa_horno`, `
 - **Creación de estándar**: por producto, versiones borrador/vigente/archivado (un solo vigente). El estándar es la fuente de los tiempos; "Aplicar a ruta de Costos" reescribe `cost_rutas`/`cost_ruta_etapas` desde el estándar vigente. Las rutas existentes se importan una vez como v1.
 - **Libro de estándar**: es la hoja de estándares de `costos_hoja.js`; `cstHojaDatos(p, lote, over)` acepta una ruta alternativa (`over`) y un programa de horneado.
 - **Programas de horneado** (UNOX): nombre + fases en JSON (fase 0 precalentamiento; pasos con h/m/s, temperatura, vapor, ventilador 0/1/2). Cómo se pasa al horno queda por definir.
+
+## Reorganización del menú por dueño del dato (nov 2026)
+
+Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada dato tiene un dueño y los demás módulos lo consultan.
+- **Mercadeo**: Producto (Etiquetas, Empaques), Plaza (Tienda web), Ventas (Budget de ventas; luego rolling forecast).
+- **Ingeniería Industrial**: fija estándares (Creación de estándar, Programas de horneado, Etapas y rutas). Capacidad pasará aquí al final.
+- **Producción**: MPS, Órdenes, Presupuesto de producción, MRP futuro.
+- **Finanzas** (antes Costos): Módulo de presupuesto (consulta) y Módulo de costos; se nutre de los estándares de Ing. Industrial y del presupuesto de Ventas.
