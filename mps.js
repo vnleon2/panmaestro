@@ -190,7 +190,7 @@ function mpsBloqueado() {
 // NAVEGACIÓN
 // ═══════════════════════════════════════════════════════════
 function mpsTab(tab, btn) {
-  ['est', 'for', 'ven', 'bal', 'rep', 'cal'].forEach(t => {
+  ['est', 'pro', 'for', 'ven', 'bal', 'rep', 'cal'].forEach(t => {
     const el = document.getElementById('mpst-' + t);
     if (el) el.style.display = t === tab ? 'block' : 'none';
   });
@@ -198,6 +198,7 @@ function mpsTab(tab, btn) {
   if (btn) btn.classList.add('on');
   if (tab === 'cal') mpsCalRender();
   if (tab === 'for' && typeof mpfCargar === 'function') mpfCargar();
+  if (tab === 'pro' && typeof mppCargar === 'function') mppCargar();
   if (tab === 'ven' && typeof mpvCargar === 'function') mpvCargar();
   if (tab === 'bal' && typeof mpbCargar === 'function') mpbCargar();
   if (tab === 'rep' && typeof mprCargar === 'function') mprCargar();

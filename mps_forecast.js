@@ -53,6 +53,20 @@ async function mpfDemandaMes(ym) {
   return out;
 }
 
+// Deja cargado lo necesario para consultar el forecast sin dibujar la pantalla (lo usa el MPS proyectado).
+async function mpfDatosBase() {
+  if (!(await cstBudAsegurarCostos())) return false;
+  await cstBudCargarDatos();
+  try {
+    const r = await pmDB.get('mps_forecast');
+    _mpfRows = (r || []).map(x => Object.assign({}, x, { mes: String(x.mes).slice(0, 7), unidades: Number(x.unidades) }));
+  } catch (e) {
+    _mpfRows = [];
+    if (!/PGRST205|Could not find the table|42P01|404/.test(e.message)) throw e;   // sin la tabla = todo vale lo del budget
+  }
+  return true;
+}
+
 // ── Carga ───────────────────────────────────────────────────
 async function mpfCargar() {
   const root = document.getElementById('mpf-root');
