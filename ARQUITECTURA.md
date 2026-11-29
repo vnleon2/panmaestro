@@ -516,3 +516,8 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 - Política: inventario final = N días (por defecto 2) de la demanda del mes siguiente (forecast ÷ días de ese mes × N). Producción = demanda + objetivo − inventario inicial (≥ 0); el inventario final real es el inicial del mes que sigue.
 - Mes en curso: inventario inicial de la hoja del MPS; si está aprobado, su demanda es lo aprobado.
 - Kg y capacidad usada con `cstBudCalcular` sobre la producción.
+
+## Equipos y capacidad de planta + plan de capacidad del MPS
+- Ing. Industrial → «Equipos y capacidad» (`ing_equipos.js`, prefijo `iqp`, `sql_ingenieria_equipos.sql`): tabla `ing_equipo` (horno, batidora… con cantidad, horas útiles/día, capacidad por tanda) y `ing_etapa_equipo` (qué equipo usa cada etapa; si no se indica se sugiere por nombre: amasado → batidora, horneado → horno). Sin las tablas funciona con equipos de partida de solo lectura.
+- MPS → pestaña «🏭 Capacidad» (`mps_capacidad.js`, prefijo `mpc`): carga = producción del MPS de 12 meses × horas por pieza del estándar (minutos de reloj por etapa en su equipo; gente = minutos × personas); capacidad = cantidad × horas/día × días operativos (lunes–sábado menos feriados de `mps_excepciones` sin canal); gente = HH de la nómina de Costos (producción + ociosa). Muestra uso por recurso y mes, cuello de botella, factible o no, horas que faltan y detalle por pan. Solo lectura.
+- `mps_proyectado.js` expone `mppAsegurar()` y `mppPlan()` para que otros módulos usen la producción proyectada.

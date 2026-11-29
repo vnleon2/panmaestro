@@ -128,6 +128,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-ing-estandar" onclick="showTab('pg-ing-estandar');pmCloseNav()">📐 Creación de estándar</button>
         <button class="ntab" data-tab="pg-ing-horno" onclick="showTab('pg-ing-horno');pmCloseNav()">🔥 Programas de horneado</button>
+        <button class="ntab" data-tab="pg-ing-equipos" onclick="showTab('pg-ing-equipos');pmCloseNav()">⚙️ Equipos y capacidad</button>
         <button class="ntab" data-tab="pg-costos-rutas" onclick="showTab('pg-costos-rutas');pmCloseNav()">🧭 Etapas y rutas</button>
       </div>
     </div>
@@ -1701,6 +1702,12 @@
   <div id="ihr-main"></div>
 </div>
 
+<div class="page" id="pg-ing-equipos">
+  <div class="pg-title">⚙️ Equipos y capacidad</div>
+  <div class="pg-sub">Horno, batidora y demás equipos con sus horas útiles por día y su capacidad, y qué equipo usa cada etapa — alimenta el plan de capacidad del MPS</div>
+  <div id="iqp-main"></div>
+</div>
+
 <!-- ═══ 📊 MPS ═══ -->
 <div class="page" id="pg-mps">
   <div class="pg-title">📊 MPS — Plan maestro de producción</div>
@@ -1724,6 +1731,7 @@
   <div class="pills" id="mps-pills">
     <button class="pill on" onclick="mpsTab('est',this)">📝 Estimado del mes</button>
     <button class="pill" onclick="mpsTab('pro',this)">🗓 MPS 12 meses</button>
+    <button class="pill" onclick="mpsTab('cap',this)">🏭 Capacidad</button>
     <button class="pill" onclick="mpsTab('for',this)">🔭 Rolling forecast</button>
     <button class="pill" onclick="mpsTab('ven',this)">💰 Ventas reales</button>
     <button class="pill" onclick="mpsTab('bal',this)">⚖️ Balance diario</button>
@@ -1739,6 +1747,9 @@
 
   <!-- MPS PROYECTADO 12 MESES -->
   <div id="mpst-pro" style="display:none"><div id="mpp-root"></div></div>
+
+  <!-- CAPACIDAD (RCCP) -->
+  <div id="mpst-cap" style="display:none"><div id="mpc-root"></div></div>
 
   <!-- ROLLING FORECAST -->
   <div id="mpst-for" style="display:none"><div id="mpf-root"></div></div>
@@ -2627,7 +2638,7 @@
 <script src="cotizador.js?v=20261127a"></script>
 <script src="cartera.js?v=20261127a"></script>
 <script src="tienda_admin.js?v=20261106a"></script>
-<script src="mps.js?v=20261129c"></script>
+<script src="mps.js?v=20261129d"></script>
 <script src="mps_ventas.js?v=20261105a"></script>
 <script src="mps_balance.js?v=20261026i"></script>
 <script src="mps_reporte.js?v=20261026j"></script>
@@ -2652,7 +2663,9 @@
 <script src="costos_varbud.js?v=20261114b"></script>
 <script src="costos_unitarios.js?v=20261114j"></script>
 <script src="mps_forecast.js?v=20261129c"></script>
-<script src="mps_proyectado.js?v=20261129b"></script>
+<script src="mps_proyectado.js?v=20261129c"></script>
+<script src="ing_equipos.js?v=20261129a"></script>
+<script src="mps_capacidad.js?v=20261129a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="costos_hoja.js?v=20261129a"></script>
 <script src="ing_horno.js?v=20261129a"></script>
