@@ -480,6 +480,7 @@ async function contableRecalcularTodo(mes) {
 let repCurrentTab = 'pan';
 function repTab(tab, btn) {
   repCurrentTab = tab;
+  if (typeof rgoLimpiar === 'function') { rgoLimpiar(); rgoBarra(tab); }
   document.querySelectorAll('#rep-pills .pill').forEach(p => p.classList.remove('on'));
   if (btn) btn.classList.add('on');
   repRender();
@@ -497,6 +498,7 @@ async function repRender() {
   if (!out) { console.error('rep-out NOT FOUND'); return; }
   try {
     let html = '';
+    if (typeof rgoBarra === 'function') { rgoBarra(repCurrentTab); await rgoCargar(repCurrentTab); }
     if (repCurrentTab === 'pan')              html = repPan(fecha);
     else if (repCurrentTab === 'galletas')    html = repGall(fecha);
     else if (repCurrentTab === 'comercial')   html = await repCom(fecha);
@@ -554,6 +556,7 @@ function repPrintSection(id) {
       .inst{font-size:10px;color:#4060a0}
       .mono{font-family:'DM Mono',monospace}
       .no-data{color:#999;padding:16px;text-align:center}
+      .no-print{display:none!important}
       @media print{body{padding:16px}}
     </style>
   </head><body>`);
@@ -565,7 +568,10 @@ function repPrintSection(id) {
 }
 
 function repPan(fecha) {
-  const peds = G.pedidosPan.filter(p => p.date === fecha);
+  const todos = rgoFiltrar('pan', G.pedidosPan);
+  const peds = rgoSel('pan', todos);
+  const panel = rgoPanel('pan', todos, pmTotalPan);
+  if (todos.length && !peds.length) return panel + '<div class="ph"><span class="ph-icon">☑️</span>Escoge al menos un pedido de la lista</div>';
   if (!peds.length) {
     const total = G.pedidosPan.length;
     const fechas = [...new Set(G.pedidosPan.map(p=>p.date))].sort().reverse().slice(0,5);
@@ -574,7 +580,7 @@ function repPan(fecha) {
     </div>` : '<div style="margin-top:10px;font-size:12px;color:var(--cream2)">No hay pedidos de pan en el sistema aún.</div>';
     return `<div class="ph" style="flex-direction:column;align-items:flex-start;padding:24px">
       <span style="font-size:32px">📋</span>
-      <div style="font-size:15px;font-weight:600;color:var(--cream);margin:8px 0 4px">Sin pedidos de pan para ${pmFmtDate(fecha)}</div>
+      <div style="font-size:15px;font-weight:600;color:var(--cream);margin:8px 0 4px">Sin pedidos de pan para ${rgoTxt()}</div>
       <div style="font-size:12px;color:var(--cream2)">Total en sistema: <strong>${total}</strong> pedido(s)</div>
       ${sugerencias}
     </div>`;
@@ -594,7 +600,7 @@ function repPan(fecha) {
     <div class="rep-header">
       <div>
         <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:900;color:var(--cream)">🍞 Reporte Pan del Día</div>
-        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${pmFmtDate(fecha)}</div>
+        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${rgoTxt()}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${repStatBox('Clientes', peds.length)}
@@ -666,11 +672,14 @@ function repPan(fecha) {
       </table>
     </div>`;
 
-  return `<div class="card" id="rep-pan-inner">${inner}</div>`;
+  return panel + `<div class="card" id="rep-pan-inner">${inner}</div>`;
 }
 
 function repGall(fecha) {
-  const peds = G.pedidosGalletas.filter(p => p.date===fecha);
+  const todos = rgoFiltrar('galleta', G.pedidosGalletas);
+  const peds = rgoSel('galleta', todos);
+  const panel = rgoPanel('galleta', todos, pmTotalGall);
+  if (todos.length && !peds.length) return panel + '<div class="ph"><span class="ph-icon">☑️</span>Escoge al menos un pedido de la lista</div>';
   if (!peds.length) {
     const total = G.pedidosGalletas.length;
     const fechas = [...new Set(G.pedidosGalletas.map(p=>p.date))].sort().reverse().slice(0,5);
@@ -679,7 +688,7 @@ function repGall(fecha) {
     </div>` : '<div style="margin-top:10px;font-size:12px;color:var(--cream2)">No hay pedidos de galletas en el sistema aún.</div>';
     return `<div class="ph" style="flex-direction:column;align-items:flex-start;padding:24px">
       <span style="font-size:32px">🍪</span>
-      <div style="font-size:15px;font-weight:600;color:var(--cream);margin:8px 0 4px">Sin pedidos de galletas para ${pmFmtDate(fecha)}</div>
+      <div style="font-size:15px;font-weight:600;color:var(--cream);margin:8px 0 4px">Sin pedidos de galletas para ${rgoTxt()}</div>
       <div style="font-size:12px;color:var(--cream2)">Total en sistema: <strong>${total}</strong> pedido(s)</div>
       ${sugerencias}
     </div>`;
@@ -699,7 +708,7 @@ function repGall(fecha) {
     <div class="rep-header">
       <div>
         <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:900;color:var(--cream)">🍪 Reporte Galletas del Día</div>
-        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${pmFmtDate(fecha)}</div>
+        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${rgoTxt()}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${repStatBox('Clientes', peds.length)}
@@ -770,24 +779,22 @@ function repGall(fecha) {
       </table>
     </div>`;
 
-  return `<div class="card" id="rep-gall-inner">${inner}</div>`;
+  return panel + `<div class="card" id="rep-gall-inner">${inner}</div>`;
 }
 
 async function repCom(fecha) {
   // Punto 7 del plan de auditoría: pedidos comerciales ahora viven local
   // en G.pedidosCom — ya no hace falta pedirlos a Supabase acá.
-  const peds = G.pedidosCom.filter(p => p.date === fecha);
-  if (!peds.length) return `<div class="ph"><span class="ph-icon">🏪</span>Sin pedidos comerciales para ${pmFmtDate(fecha)}</div>`;
+  const todos = rgoFiltrar('com', G.pedidosCom);
+  const peds = rgoSel('com', todos);
+  const panel = rgoPanel('com', todos, pmTotalCom);
+  if (!todos.length) return `<div class="ph"><span class="ph-icon">🏪</span>Sin pedidos comerciales para ${rgoTxt()}</div>`;
+  if (!peds.length) return panel + '<div class="ph"><span class="ph-icon">☑️</span>Escoge al menos un pedido de la lista</div>';
 
   const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
   const getProd = pid => prods.find(p => p.id === pid) || { nombre: pid || '(producto)', precio: 0 };
 
-  const todosOpt = `<option value="">— Todos los clientes —</option>`;
-  const cliOpts  = pmOrdenar(peds, 'cliNom').map(p => `<option value="${p.id}">${pmEsc(p.cliNom)}${p.numPed?' ('+pmEsc(p.numPed)+')':''}</option>`).join('');
-
-  const filtroEl    = document.getElementById('rep-com-filtro');
-  const filtroPedId = filtroEl ? filtroEl.value || '' : '';
-  const pedsFiltro  = filtroPedId ? peds.filter(p => String(p.id) === String(filtroPedId)) : peds;
+  const pedsFiltro = peds;
 
   let totalGlobal = 0;
   const bloques = pedsFiltro.map(p => {
@@ -813,7 +820,7 @@ async function repCom(fecha) {
         <div>
           <div style="font-weight:700;font-size:15px">${pmEsc(p.cliNom)}</div>
           <div style="font-size:11px;color:var(--cream2);margin-top:2px">
-            ${pmFmtDate(fecha)} · ${p.numPed||'pendiente'} · ${pmBadge(p.status)}
+            ${pmFmtDate(p.date)} · ${p.numPed||'pendiente'} · ${pmBadge(p.status)}
           </div>
         </div>
         <div style="font-family:'DM Mono',monospace;font-size:18px;font-weight:900;color:var(--gold)">₡${pmMoney(tot)}</div>
@@ -843,11 +850,11 @@ async function repCom(fecha) {
 
   window._repComPeds = pedsFiltro;
 
-  return `<div class="card" id="rep-com-inner">
+  return panel + `<div class="card" id="rep-com-inner">
     <div class="rep-header" style="margin-bottom:16px">
       <div>
         <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:900;color:var(--cream)">🏪 Reporte Comercial</div>
-        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${pmFmtDate(fecha)}</div>
+        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${rgoTxt()}</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${repStatBox('Pedidos', pedsFiltro.length)}
@@ -855,13 +862,6 @@ async function repCom(fecha) {
         <button class="btn btn-out btn-sm no-print" onclick="repComImprimir(window._repComPeds,'nota')">📋 Nota entrega</button>
         <button class="btn btn-gold btn-sm no-print" onclick="repComImprimir(window._repComPeds,'factura')">🧾 Factura</button>
       </div>
-    </div>
-    <div class="no-print" style="margin-bottom:16px">
-      <label style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.7px;color:var(--cream2);display:block;margin-bottom:6px">Filtrar cliente</label>
-      <select id="rep-com-filtro" onchange="repRender()"
-        style="padding:8px 12px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;width:100%;max-width:320px">
-        ${todosOpt}${cliOpts}
-      </select>
     </div>
     ${bloques}
     ${resumen}

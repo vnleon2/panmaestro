@@ -460,9 +460,10 @@
   <div class="pg-sub">Resúmenes diarios y mensuales — imprimibles como PDF</div>
   <div class="card no-print">
     <div class="row" style="align-items:flex-end;gap:10px">
-      <div class="col sm"><label>Fecha</label><input type="date" id="r-fecha" onchange="repRender()"></div>
+      <div class="col sm"><label id="r-fecha-lbl">Fecha</label><input type="date" id="r-fecha" onchange="rgoCambio()"></div>
+      <div class="col sm" id="r-hasta-col" style="display:none"><label>Hasta</label><input type="date" id="r-hasta" onchange="rgoCambio()"></div>
       <div class="col sm"><label>Mes</label><input type="month" id="r-mes" onchange="repRender()"></div>
-      <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="repRender()">Ver</button></div>
+      <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="rgoLimpiar();repRender()">Ver</button></div>
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-out" onclick="window.print()">🖨 PDF</button></div>
     </div>
   </div>
@@ -2612,7 +2613,8 @@
 
 <script src="produccion.js?v=20261026b"></script>
 
-<script src="reportes.js?v=20261111d"></script>
+<script src="reporte_rango.js?v=20261129a"></script>
+<script src="reportes.js?v=20261129a"></script>
 <script src="emision_factura.js?v=20261111e"></script>
 <script src="reporte_pedidos.js?v=20261111e"></script>
 
