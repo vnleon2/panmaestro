@@ -22,11 +22,13 @@ let _cstHojaLote = 0;    // piezas por lote elegidas a mano (0 = automático)
 const CST_HOJA_REF_MASA_G = 7000;   // si no se puede calcular por harina: masa cruda de referencia por batida
 
 // ── Cálculo (puro) ──────────────────────────────────────────
-function cstHojaDatos(p, loteSel) {
+// `over` (opcional) permite armar la hoja con una ruta que no es la guardada en Costos: es lo que usa
+// Ingeniería Industrial (ing_estandar.js) para imprimir el libro de un estándar. { ruta, lineas, programa, etiqueta }
+function cstHojaDatos(p, loteSel, over) {
   const avisos = [];
   const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
-  const ruta = _cstRutaDe(p.id);
-  const lineasRuta = ruta ? _cstRutaLineas(ruta.id) : [];
+  const ruta = over ? over.ruta : _cstRutaDe(p.id);
+  const lineasRuta = over ? (over.lineas || []) : (ruta ? _cstRutaLineas(ruta.id) : []);
   const mi = cstMasaPiezaInfo(p, ruta);
   const receta = cstRecetaProd(p);
   const limite = typeof AMAS_HARINA_MAX_G !== 'undefined' ? AMAS_HARINA_MAX_G : 4000;
@@ -35,7 +37,7 @@ function cstHojaDatos(p, loteSel) {
   else if (!receta) avisos.push(`La receta ${p.receta_cod} no existe o no está cargada`);
   if (!(mi.g > 0)) avisos.push('El producto no tiene peso ni masa por pieza: no se puede calcular el lote');
   if (receta && mi.origen !== 'ruta' && !(mi.merma > 0)) avisos.push('La receta no tiene merma: se toma la masa cruda igual al pan horneado');
-  if (!ruta || !lineasRuta.length) avisos.push('El producto no tiene ruta (se arma en Etapas y rutas)');
+  if (!ruta || !lineasRuta.length) avisos.push(over ? 'El estándar no tiene etapas' : 'El producto no tiene ruta (se arma en Etapas y rutas)');
 
   // Lote automático: piezas enteras cuya harina total cabe en la batidora
   let auto = 0, harinaPz = 0, porHarina = false;
@@ -105,7 +107,8 @@ function cstHojaDatos(p, loteSel) {
     hornoHPz: tot.hornoMinPz / 60, hornoHLote: tot.hornoMinPz * lote / 60, hornoHKg: kgPz > 0 ? tot.hornoMinPz / 60 / kgPz : null,
   };
   if (rec.pctLimite !== null && rec.pctLimite > 100) avisos.push(`El lote de ${lote} piezas lleva ${_cstNum(rec.harinaLoteG, 0)} g de harina y supera el límite de la batidora (${_cstNum(limite, 0)} g)`);
-  return { p, per, ruta, mi, receta, lote, auto, porHarina, limite, harinaPz, masaLoteG, rec, filas, resumen, avisos, kgPz };
+  return { p, per, ruta, mi, receta, lote, auto, porHarina, limite, harinaPz, masaLoteG, rec, filas, resumen, avisos, kgPz,
+    programa: over && over.programa ? over.programa : null, etiqueta: over && over.etiqueta ? over.etiqueta : '' };
 }
 
 // ── Documento imprimible ────────────────────────────────────
@@ -147,7 +150,7 @@ h1{font-size:16px;margin:0}h2{font-size:12px;margin:14px 0 4px;padding:3px 6px;b
 @media print{body{margin:6mm}h2{break-after:avoid}table{break-inside:auto}tr{break-inside:avoid}}
 </style></head><body>
 <h1>Hoja de estándares de producción</h1>
-<div class="sub">${E(p.nombre)}${p.codigo ? ' · ' + E(p.codigo) : ''} · Período ${E(d.per ? d.per.codigo : '—')}${d.per ? ' (' + E(d.per.estado) + ')' : ''} · ${E(pmHoy())}</div>
+<div class="sub">${E(p.nombre)}${p.codigo ? ' · ' + E(p.codigo) : ''}${d.etiqueta ? ' · ' + E(d.etiqueta) : ''} · Período ${E(d.per ? d.per.codigo : '—')}${d.per ? ' (' + E(d.per.estado) + ')' : ''} · ${E(pmHoy())}</div>
 
 <h2>1. Producto y lote estándar</h2>
 <table class="d"><tbody>
@@ -166,7 +169,9 @@ ${recTabla}
 ${dato('Batidora (20 qt · 1,1 HP)', `Harina por batida, incluida la de los cultivos: <b>${batidora}</b>`)}
 ${dato('Masa cruda del lote', d.masaLoteG > 0 ? N(d.masaLoteG / 1000, 2) + ' kg' : '—')}
 ${dato('Horno', d.resumen.hornoHLote > 0 ? `${N(d.resumen.hornoHLote, 2)} h de horno por lote (${N(d.resumen.hornoHPz * 60, 2)} min por pieza)` : 'sin etapas de horno en la ruta')}
+${d.programa ? dato('Programa de horneado', `<b>${d.programa.numero == null ? '' : 'P' + E(d.programa.numero) + ' · '}${E(d.programa.nombre)}</b>${d.programa.horno ? ' · ' + E(d.programa.horno) : ''}`) : ''}
 </tbody></table>
+${d.programa && typeof ihrFasesHtml === 'function' ? ihrFasesHtml(d.programa) : ''}
 
 <h2>4. Hoja de ruta</h2>
 ${rutaTabla}

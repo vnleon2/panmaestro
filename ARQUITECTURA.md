@@ -488,3 +488,10 @@ el mismo nombre base (ej. Pan Masa Madre Tartine: P013, P063, P071, P001).
 - Códigos consecutivos calculados una sola vez mirando lo local y `_sbProdMap`.
 - Bloquea peso repetido y peso ya existente en la familia. Si Supabase falla en
   alguna fila, avisa cuáles quedaron solo locales.
+
+## Ingeniería Industrial (ing_estandar.js, ing_horno.js)
+
+Módulo independiente (SQL: `sql_ingenieria.sql`; tablas `ing_programa_horno`, `ing_estandar`, `ing_estandar_etapa`; prefijos `ies` e `ihr`).
+- **Creación de estándar**: por producto, versiones borrador/vigente/archivado (un solo vigente). El estándar es la fuente de los tiempos; "Aplicar a ruta de Costos" reescribe `cost_rutas`/`cost_ruta_etapas` desde el estándar vigente. Las rutas existentes se importan una vez como v1.
+- **Libro de estándar**: es la hoja de estándares de `costos_hoja.js`; `cstHojaDatos(p, lote, over)` acepta una ruta alternativa (`over`) y un programa de horneado.
+- **Programas de horneado** (UNOX): nombre + fases en JSON (fase 0 precalentamiento; pasos con h/m/s, temperatura, vapor, ventilador 0/1/2). Cómo se pasa al horno queda por definir.

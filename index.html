@@ -127,6 +127,14 @@
     </div>
 
     <div class="nav-group">
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">🏭 Ingeniería Industrial ▾</button>
+      <div class="group-drop">
+        <button class="ntab" data-tab="pg-ing-estandar" onclick="showTab('pg-ing-estandar');pmCloseNav()">📐 Creación de estándar</button>
+        <button class="ntab" data-tab="pg-ing-horno" onclick="showTab('pg-ing-horno');pmCloseNav()">🔥 Programas de horneado</button>
+      </div>
+    </div>
+
+    <div class="nav-group">
       <button class="nav-toggle" onclick="pmToggleGroup(this)">🎯 Mercadeo ▾</button>
       <div class="group-drop">
         <button class="ntab" data-tab="pg-mercadeo" onclick="showTab('pg-mercadeo');pmCloseNav()">🎯 Mercadeo y ventas</button>
@@ -1676,6 +1684,18 @@
   <div id="hjp-res"></div>
 </div>
 
+<div class="page" id="pg-ing-estandar">
+  <div class="pg-title">📐 Creación de estándar</div>
+  <div class="pg-sub">Elegí el producto y cargá sus etapas y tiempos: de aquí sale la ruta de Costos y el libro de estándar — módulo de Ingeniería Industrial</div>
+  <div id="ies-main"></div>
+</div>
+
+<div class="page" id="pg-ing-horno">
+  <div class="pg-title">🔥 Programas de horneado</div>
+  <div class="pg-sub">Programas del horno UNOX: precalentamiento (fase 0) y pasos con tiempo, temperatura, vapor y ventilador — se guardan como JSON</div>
+  <div id="ihr-main"></div>
+</div>
+
 <!-- ═══ 📊 MPS ═══ -->
 <div class="page" id="pg-mps">
   <div class="pg-title">📊 MPS — Plan maestro de producción</div>
@@ -2623,7 +2643,9 @@
 <script src="costos_unitarios.js?v=20261114j"></script>
 <script src="mps_forecast.js?v=20261114a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
-<script src="costos_hoja.js?v=20261023a"></script>
+<script src="costos_hoja.js?v=20261129a"></script>
+<script src="ing_horno.js?v=20261129a"></script>
+<script src="ing_estandar.js?v=20261129a"></script>
 
 <script src="precio_venta.js?v=20261114a"></script>
 <script src="explosion.js?v=20261028a"></script>
