@@ -501,7 +501,7 @@ Módulo independiente (SQL: `sql_ingenieria.sql`; tablas `ing_programa_horno`, `
 Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada dato tiene un dueño y los demás módulos lo consultan.
 - **Mercadeo**: Producto (Etiquetas, Empaques), Plaza (Tienda web), Ventas (Budget de ventas; luego rolling forecast).
 - **Ingeniería Industrial**: fija estándares (Creación de estándar, Programas de horneado, Etapas y rutas). Capacidad pasará aquí al final.
-- **Producción**: MPS, Órdenes, Presupuesto de producción, MRP futuro.
+- **Producción**: MPS (incluye el Presupuesto de producción a 12 meses), Órdenes, Programa semanal, MRP futuro.
 - **Finanzas** (antes Costos): Módulo de presupuesto (consulta) y Módulo de costos; se nutre de los estándares de Ing. Industrial y del presupuesto de Ventas.
 
 ## MPS toma la demanda del rolling forecast (entrega 1)
