@@ -390,6 +390,8 @@ async function pgChgSt(id, st) {
   const prevSt = p.status;
   p.status = st; pmSave('pedidos'); pgRender();
   if (pmDB.disponible()) {
+    // Si el pedido aún se está guardando en el servidor, se espera (ver pan.js).
+    if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
     if (p._sbId) pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] pgChgSt:', e.message));
     // Crear venta al pagar
     if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
