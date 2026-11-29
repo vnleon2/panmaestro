@@ -510,3 +510,9 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 - Mes borrador: la demanda es el forecast; mes aprobado: manda lo aprobado y no se mueve (aviso si el forecast cambió).
 - «Repartir el forecast»: suma exacta por canal (mayor resto); respeta la proporción ya escrita, si no usa la mezcla real del pan de los últimos 3 meses cerrados, si no la mezcla general.
 - Sin tablas nuevas.
+
+## MPS proyectado a 12 meses (`mps_proyectado.js`, prefijo `mpp`)
+- Pestaña «MPS 12 meses» del MPS. Solo lectura, sin tablas nuevas: parte del rolling forecast (`mpfUnidades`).
+- Política: inventario final = N días (por defecto 2) de la demanda del mes siguiente (forecast ÷ días de ese mes × N). Producción = demanda + objetivo − inventario inicial (≥ 0); el inventario final real es el inicial del mes que sigue.
+- Mes en curso: inventario inicial de la hoja del MPS; si está aprobado, su demanda es lo aprobado.
+- Kg y capacidad usada con `cstBudCalcular` sobre la producción.

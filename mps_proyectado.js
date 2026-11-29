@@ -1,0 +1,154 @@
+// mps_proyectado.js — MPS · MPS proyectado a 12 meses (producción requerida por pan y mes)
+// Prefijo de función: mpp
+//
+// DISEÑO: solo lectura. Parte del rolling forecast (mps_forecast.js) y calcula, mes a mes:
+//   inventario final objetivo = (forecast del mes siguiente ÷ días de ese mes) × días de inventario  (lineal)
+//   producción del mes        = forecast del mes + inventario final objetivo − inventario inicial (nunca < 0)
+//   inventario final real     = inventario inicial + producción − forecast   (es el inicial del mes que sigue)
+// · Política: 2 días de inventario final (editable, se recuerda en este navegador).
+// · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
+//   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
+// · No escribe en ninguna tabla. Los kg y la capacidad usada salen de Costos (cstBudCalcular) sobre la PRODUCCIÓN.
+
+const MPP_LS = 'pm_mpp_dias';
+let _mppDias = 2;
+let _mppVista = 'prod';        // prod | dem | inv
+let _mppApr = null;            // { producto_id: unidades aprobadas } si el mes en curso está aprobado
+let _mppInvIni = {};           // producto_id → inventario inicial del mes en curso
+let _mppRes = null;            // último cálculo
+let _mppReq = 0;
+
+// ── Cálculo puro ────────────────────────────────────────────
+function mppDiasDelMes(ym) { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); }
+
+// pids: productos; meses: ['AAAA-MM'×12]; mesSig: el mes que sigue al último;
+// dem(pid, ym) → unidades de demanda; invIni: { pid: inventario inicial del primer mes }; dias: días de inventario final.
+function mppCalcular(pids, meses, mesSig, dem, invIni, dias) {
+  const prod = {}, inv = {}, dm = {}, obj = {};
+  pids.forEach(pid => {
+    prod[pid] = {}; inv[pid] = {}; dm[pid] = {}; obj[pid] = {};
+    let ini = Number(invIni[pid]) || 0;
+    meses.forEach((ym, i) => {
+      const sig = i + 1 < meses.length ? meses[i + 1] : mesSig;
+      const f = Math.round(dem(pid, ym)) || 0;
+      const fSig = Math.round(dem(pid, sig)) || 0;
+      const objetivo = Math.ceil(fSig / mppDiasDelMes(sig) * dias - 1e-9);
+      const p = Math.max(0, Math.ceil(f + objetivo - ini - 1e-9));
+      const fin = ini + p - f;
+      dm[pid][ym] = f; obj[pid][ym] = objetivo; prod[pid][ym] = p; inv[pid][ym] = fin;
+      ini = fin;
+    });
+  });
+  return { prod, inv, dem: dm, obj };
+}
+
+// ── Carga ───────────────────────────────────────────────────
+async function mppCargar() {
+  const root = document.getElementById('mpp-root');
+  if (!root) return;
+  const req = ++_mppReq;
+  try { const d = parseFloat(localStorage.getItem(MPP_LS)); if (d >= 0) _mppDias = d; } catch (e) { /* ok */ }
+  root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando...</div>';
+  try {
+    if (typeof mpfDatosBase !== 'function' || !(await mpfDatosBase())) { root.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>No se pudieron cargar los datos del forecast y de Costos</div>'; return; }
+    const hoy = pmHoy().slice(0, 7);
+    _mppApr = null; _mppInvIni = {};
+    const per = await pmDB.get('mps_periodos', { mes: hoy + '-01' });
+    const periodo = per && per[0];
+    if (periodo) {
+      const inv = await pmDB.get('mps_inventario', { periodo_id: periodo.id });
+      (inv || []).forEach(r => { _mppInvIni[r.producto_id] = Number(r.inv_inicial) || 0; });
+      if (periodo.estado === 'aprobado') {
+        const est = await pmDB.get('mps_estimado', { periodo_id: periodo.id });
+        _mppApr = {};
+        (est || []).forEach(r => { _mppApr[r.producto_id] = (_mppApr[r.producto_id] || 0) + (Number(r.cantidad) || 0); });
+      }
+    }
+  } catch (e) {
+    if (req !== _mppReq) return;
+    console.warn('[mppCargar]', e.message);
+    root.innerHTML = '<div class="ph" style="flex-direction:column;gap:6px"><span class="ph-icon">⚠️</span>No se pudo cargar: ' + pmEsc(e.message) + '</div>';
+    return;
+  }
+  if (req !== _mppReq) return;
+  mppRender();
+}
+
+function mppDias(v) {
+  const n = parseFloat(String(v).replace(',', '.'));
+  if (isNaN(n) || n < 0 || n > 31) { pmToast('Días de inventario: un número entre 0 y 31', 'err'); mppRender(); return; }
+  _mppDias = n;
+  try { localStorage.setItem(MPP_LS, String(n)); } catch (e) { /* ok */ }
+  mppRender();
+}
+function mppVista(v) { _mppVista = v; mppRender(); }
+
+// ── Pintado ─────────────────────────────────────────────────
+function mppRender() {
+  const root = document.getElementById('mpp-root');
+  if (!root) return;
+  if (!_cstRutProd.length) { root.innerHTML = '<div class="ph"><span class="ph-icon">🍞</span>No hay productos activos en Maestros</div>'; return; }
+  const hoy = pmHoy().slice(0, 7);
+  const meses = Array.from({ length: 12 }, (_, i) => _cstBudSumarMes(hoy, i));
+  const mesSig = _cstBudSumarMes(hoy, 12);
+  const dem = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
+  const pids = _cstRutProd.map(p => p.id);
+  const R = _mppRes = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias);
+  const M = _mppVista === 'dem' ? R.dem : _mppVista === 'inv' ? R.inv : R.prod;
+  const CEL = 'padding:4px 6px;border-bottom:1px solid #E2E8F0;font-size:12px';
+  const MONO = ";text-align:right;font-family:'DM Mono',monospace;white-space:nowrap";
+  const HEAD = 'font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--cream2)';
+  const th = (t, r) => `<th style="${CEL};${r ? 'text-align:right' : 'text-align:left'};${HEAD}">${t}</th>`;
+  const grupos = _cstBudGrupos(_cstRutProd.slice());
+  const celda = (p, ym) => {
+    const v = M[p.id][ym];
+    const tip = `Demanda ${_cstNum(R.dem[p.id][ym], 0)} · inventario final objetivo ${_cstNum(R.obj[p.id][ym], 0)} · inventario final ${_cstNum(R.inv[p.id][ym], 0)}`;
+    return `<td style="${CEL}${MONO}${v ? '' : ';color:#94A3B8'}" title="${tip}">${v ? _cstNum(v, 0) : '—'}</td>`;
+  };
+  const filas = grupos.map(g => `
+    <tr style="background:#F1F5F9"><td style="${CEL};font-weight:600">${pmEsc(g.nombre)}</td>${meses.map(() => `<td style="${CEL}"></td>`).join('')}</tr>
+    ${g.prods.map(p => `<tr><td style="${CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
+  const C = cstBudCalcular((pid, ym) => (R.prod[pid] && R.prod[pid][ym]) || 0, meses);
+  const suma = (mat, ym) => pids.reduce((a, pid) => a + (mat[pid][ym] || 0), 0);
+  const col = { ok: 'var(--green,#22A06B)', medio: '#B45309', alto: 'var(--red)' };
+  const pie = (lbl, fn, bold) => `<tr style="background:#F8FAFC"><td style="${CEL};font-weight:600">${lbl}</td>${meses.map((ym, i) => { const r = fn(ym, i); return `<td style="${CEL}${MONO};${bold ? 'font-weight:600' : ''};color:${r.c || ''}" title="${r.t || ''}">${r.v}</td>`; }).join('')}</tr>`;
+  const num = (n, d) => n > 0 ? _cstNum(n, d || 0) : '—';
+  const exceden = [];
+  C.porMes.forEach(m => { if (m.un > 0 && m.uso !== null && m.uso > 100) exceden.push(m); });
+  const th_ = `<thead><tr>${th('Unidades por mes')}${meses.map(ym => th(`${_cstBudMesTxt(ym)}${ym === hoy ? '<br><span style="font-weight:400;text-transform:none;letter-spacing:0">en curso' + (_mppApr ? ' · aprobado' : '') + '</span>' : ''}`, 1)).join('')}</tr></thead>`;
+  const titulo = { prod: 'A producir', dem: 'Demanda (forecast)', inv: 'Inventario final' }[_mppVista];
+  const avisos = [];
+  if (!C.hayTarifas) avisos.push('No hay un período con capacidad cargada en Costos: no se puede medir la capacidad.');
+  exceden.forEach(m => avisos.push(`${_cstBudMesTxt(m.ym)}: la producción usa ${_cstFmtPct(m.uso)} de la capacidad (${m.donde}).`));
+  if (C.sinMasa.length) avisos.push(`Sin masa por pieza (no suman kg): ${C.sinMasa.slice(0, 5).map(p => p.nombre).join(', ')}${C.sinMasa.length > 5 ? ` y ${C.sinMasa.length - 5} más` : ''}.`);
+  const sinSig = pids.every(pid => !dem(pid, mesSig));
+  if (sinSig && _mppDias > 0) avisos.push(`El último mes (${_cstBudMesTxt(meses[11])}) queda sin inventario final porque no hay forecast ni budget para ${_cstBudMesTxt(mesSig)}.`);
+  root.innerHTML = `
+    <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label style="font-size:12px">Inventario final (días)
+        <input type="number" min="0" max="31" step="0.5" value="${_mppDias}" onchange="mppDias(this.value)" style="width:64px;text-align:right"></label>
+      <label style="font-size:12px">Ver
+        <select onchange="mppVista(this.value)">
+          <option value="prod" ${_mppVista === 'prod' ? 'selected' : ''}>A producir</option>
+          <option value="dem" ${_mppVista === 'dem' ? 'selected' : ''}>Demanda (forecast)</option>
+          <option value="inv" ${_mppVista === 'inv' ? 'selected' : ''}>Inventario final</option>
+        </select></label>
+      <span style="flex:1"></span>
+      <b style="font-size:12px;color:var(--cream2)">${titulo} · 12 meses desde ${_cstBudMesTxt(hoy)}</b>
+    </div>
+    ${avisos.length ? `<div class="card" style="border-color:${exceden.length ? 'var(--red)' : '#B45309'}"><div class="ctitle" style="color:${exceden.length ? 'var(--red)' : '#B45309'}">Revisar</div>${avisos.map(a => `<div style="font-size:12px;margin-bottom:3px">⚠ ${pmEsc(a)}</div>`).join('')}</div>` : ''}
+    <div class="card" style="padding:0;overflow-x:auto">
+      <table style="border-collapse:collapse;min-width:1000px;width:100%">
+        ${th_}
+        <tbody>${filas}</tbody>
+        <tfoot>
+          ${pie('Total a producir (u)', ym => ({ v: num(suma(R.prod, ym)) }), 1)}
+          ${pie('Total kg de masa', (ym, i) => ({ v: num(C.porMes[i].kg, 1) }), 1)}
+          ${pie('Capacidad usada', (ym, i) => { const m = C.porMes[i], nv = _cstBudNivel(m.uso); return { v: m.un > 0 && m.uso !== null ? _cstFmtPct(m.uso) : '—', c: nv && m.un > 0 ? col[nv] : '', t: m.un > 0 && m.donde ? 'Limita: ' + m.donde : '' }; }, 1)}
+          ${pie('Demanda (u)', ym => ({ v: num(suma(R.dem, ym)) }))}
+          ${pie('Inventario final (u)', ym => ({ v: num(suma(R.inv, ym)) }))}
+        </tfoot>
+      </table>
+    </div>
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo son <b>${_mppDias} día${_mppDias === 1 ? '' : 's'}</b> de la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días), y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. Todo sale del rolling forecast: si Ventas lo corrige, esto se recalcula.</div>`;
+}
