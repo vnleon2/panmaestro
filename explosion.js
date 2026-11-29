@@ -386,11 +386,12 @@ async function exReporteHTML() {
     _exSel = primero ? primero.key : '';
   }
   const grupo = (tipo, titulo) => {
-    const lst = items.filter(i => i.tipo === tipo);
+    const lst = items.filter(i => i.tipo === tipo)
+      .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es', { sensitivity: 'base' }));
     if (!lst.length) return '';
     return `<optgroup label="${titulo}">` + lst.map(i => {
       const ok = i.recCode && _exRecPorCodigo(i.recCode);
-      return `<option value="${pmEsc(i.key)}" ${i.key === _exSel ? 'selected' : ''} ${ok ? '' : 'disabled'}>${pmEsc(i.cod)} · ${pmEsc(i.nombre)}${ok ? '' : ' (sin receta ligada)'}</option>`;
+      return `<option value="${pmEsc(i.key)}" ${i.key === _exSel ? 'selected' : ''} ${ok ? '' : 'disabled'}>${pmEsc(i.nombre)} · ${pmEsc(i.cod)}${ok ? '' : ' (sin receta ligada)'}</option>`;
     }).join('') + `</optgroup>`;
   };
   setTimeout(exPintar, 0);
