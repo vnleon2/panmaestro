@@ -524,4 +524,4 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 
 ## Presupuesto maestro (`presupuesto_maestro.js`, prefijo `pbm`)
 - Finanzas → Módulo de presupuesto → «Presupuesto maestro»: índice de consulta, sin datos ni tablas. Lista en orden (ventas, producción, materiales, compras, mano de obra, gastos de fábrica/venta/mercadeo/administración, distribución física, inversiones, estado de resultados, flujo de caja, balance) con su fuente, su estado (disponible / parcial / por programar) y el botón que abre el detalle.
-- Por programar: distribución física (transporte = gasto de venta; bodegaje = centro de costos aparte), calendario de inversiones, flujo de caja (ventas al contado) y balance. Después se mostrará la matriz de 12 meses de cada renglón y se definirá cómo se alimentan.
+- Por programar: distribución física (transporte = gasto de venta; bodegaje = gasto de fábrica, como centro de costos propio), calendario de inversiones, flujo de caja (ventas al contado) y balance. Después se mostrará la matriz de 12 meses de cada renglón y se definirá cómo se alimentan.
