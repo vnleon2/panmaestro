@@ -1873,7 +1873,12 @@
   <!-- ASIGNACIÓN POR PRODUCTO -->
   <div id="mktt-prod" style="display:none">
     <div class="sec"><h2 id="mktprod-count">Productos</h2>
-      <div class="srch" style="width:160px"><input type="text" id="mktprod-search" placeholder="Buscar..." oninput="mktProdRender()"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="mktprod-filtro" onchange="mktProdRender()" style="width:auto;min-width:200px">
+          <option value="todos">Todos</option>
+        </select>
+        <div class="srch" style="width:160px"><input type="text" id="mktprod-search" placeholder="Buscar..." oninput="mktProdRender()"></div>
+      </div>
     </div>
     <div id="mktprod-list"></div>
   </div>
@@ -2646,7 +2651,7 @@
 <script src="etiquetas_fechas.js?v=20261119a"></script>
 <script src="etiquetas_opciones.js?v=20261126a"></script>
 
-<script src="mercadeo.js?v=20261127a"></script>
+<script src="mercadeo.js?v=20261129a"></script>
 <script src="cotizador.js?v=20261127a"></script>
 <script src="cartera.js?v=20261127a"></script>
 <script src="tienda_admin.js?v=20261106a"></script>
