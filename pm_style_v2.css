@@ -2,23 +2,27 @@
    Todo va bajo body.nuevo: sin la clase, la app se ve exactamente como antes.
    Se activa desde el menú de usuario («Estilo nuevo») y se recuerda en localStorage. */
 body.nuevo{
-  --bg:#F6F7F5;--bg3:#EEF2EC;--sf:#E8EEE6;
+  /* Paleta «Pan»: verde bosque (marca) + trigo (acento) + crema (fondo) + corteza (apoyo) */
+  --bg:#FAF6EE;--bg3:#F3ECDD;--sf:#EFE6D3;
   --gold:#2E6B45;--gold2:#1F5233;
-  --cream:#16201A;--cream2:#5B6A60;
-  --border:#E3E8E1;--border2:#CFD8CC;
+  --trigo:#D9A441;--trigo-s:#F7EAC8;--corteza:#8A5A2B;--papel:#FFFEFB;
+  --cream:#1F2A22;--cream2:#6B6657;
+  --blue:#8A5A2B;
+  --border:#E8DFCC;--border2:#D9CDB4;
+  color-scheme:light;
   --r:16px;--rs:12px;
   --sombra:0 1px 2px rgba(20,35,25,.06),0 4px 14px rgba(20,35,25,.05);
   font-family:Inter,'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   font-size:15px;
 }
 /* barra superior */
-body.nuevo #topbar{background:rgba(255,255,255,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border);box-shadow:none;min-height:56px}
+body.nuevo #topbar{background:rgba(250,246,238,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border);box-shadow:none;min-height:56px}
 body.nuevo .brand{border-right:none}
 body.nuevo .brand-name{font-family:'Playfair Display',serif;font-size:16px}
 body.nuevo .brand-mod{font-size:10px;letter-spacing:1.5px;font-weight:600}
 body.nuevo .back-btn{border-right:none;width:48px;font-size:24px;border-radius:12px;margin:4px 0 4px 4px;align-self:center;height:44px}
 body.nuevo .ntab,body.nuevo .nav-toggle{font-size:12px;font-weight:600;color:var(--cream2)}
-body.nuevo .ntab.on{border-bottom-color:transparent;background:#E4F0E8;color:var(--gold);border-radius:10px;margin:8px 2px}
+body.nuevo .ntab.on{border-bottom-color:transparent;background:var(--trigo-s);color:var(--gold2);border-radius:10px;margin:8px 2px}
 body.nuevo .nav-toggle.on{color:var(--gold)}
 body.nuevo .group-drop,body.nuevo .user-drop{border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 32px rgba(20,35,25,.14)}
 body.nuevo .group-drop .ntab{border-radius:10px;margin:1px 0;padding:11px 12px}
@@ -42,9 +46,9 @@ body.nuevo .stat{padding:12px 14px}
 body.nuevo .stat-lbl{font-size:11px;letter-spacing:.06em;font-weight:600}
 body.nuevo .ped-head,body.nuevo .pp-subform{background:var(--bg3)}
 body.nuevo .rec-head{padding:15px 16px}
-body.nuevo .rec-head:hover{background:#FAFBF9}
+body.nuevo .rec-head:hover{background:#FBF7EC}
 /* filas de lista */
-body.nuevo .item-row{border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:8px;background:#fff;min-height:54px}
+body.nuevo .item-row{border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:8px;background:var(--papel);min-height:54px}
 body.nuevo .item-row:active{background:var(--bg3)}
 body.nuevo .item-name{font-size:14.5px;font-weight:600}
 /* formularios */
@@ -68,8 +72,8 @@ body.nuevo .mps-wrap{border:1px solid var(--border);border-radius:var(--r);box-s
 body.nuevo .mps-tbl{font-variant-numeric:tabular-nums}
 body.nuevo .mps-tbl th,body.nuevo .mps-tbl td{padding:9px 10px}
 body.nuevo .mps-tbl thead th{background:var(--bg3);color:var(--cream2);font-size:11.5px;letter-spacing:.04em}
-body.nuevo .mps-tbl tbody tr:nth-child(even) td{background:#FAFBF9}
-body.nuevo .mps-tbl tbody tr:nth-child(even) td:first-child{background:#FAFBF9}
+body.nuevo .mps-tbl tbody tr:nth-child(even) td{background:#FCF9F1}
+body.nuevo .mps-tbl tbody tr:nth-child(even) td:first-child{background:#FCF9F1}
 body.nuevo .mps-in{padding:8px 9px;border-radius:10px}
 body.nuevo .rep-tbl th{background:var(--bg3);padding:10px 12px;letter-spacing:.04em}
 body.nuevo .rep-tbl td{padding:10px 12px}
@@ -84,3 +88,30 @@ body.nuevo ::-webkit-scrollbar-thumb{background:var(--border2)}
   body.nuevo .page{padding:14px 12px}
   body.nuevo .pg-title{font-size:23px}
 }
+
+/* ── Paleta «Pan»: calidez en todo el sistema ── */
+body.nuevo .card,body.nuevo .stat,body.nuevo .ped-card,body.nuevo .rec-card,body.nuevo .modal,body.nuevo .ped-body{background:var(--papel)}
+body.nuevo .stat{border-left:3px solid var(--trigo)}
+body.nuevo input,body.nuevo select,body.nuevo textarea,body.nuevo .date-nav button,body.nuevo .pill{background:var(--papel)}
+body.nuevo .pill.on{background:var(--gold);color:#fff;border-color:var(--gold)}
+body.nuevo .btn-out:hover{background:var(--trigo-s)}
+body.nuevo .ctitle,body.nuevo .sep{border-color:var(--border);background-color:transparent}
+body.nuevo .sep{background:var(--border)}
+body.nuevo .ped-head:hover{background:var(--sf)}
+body.nuevo .rec-code{background:var(--trigo-s);color:var(--gold2)}
+body.nuevo .cpill{background:var(--bg3);border-color:var(--border)}
+body.nuevo .rec-body{border-top-color:var(--border)}
+body.nuevo .mps-wrap{background:var(--papel)}
+body.nuevo .mps-tbl tbody td:first-child,body.nuevo .mps-tbl tfoot td:first-child{background:var(--papel)}
+body.nuevo .mps-tbl tfoot td,body.nuevo .mps-tbl tfoot td:first-child{background:var(--bg3)}
+body.nuevo .mps-tbl th,body.nuevo .mps-tbl td{border-bottom-color:var(--border)}
+body.nuevo .mps-in{background:var(--papel);border-color:var(--border2)}
+body.nuevo .mps-in:disabled{background:var(--bg3)}
+body.nuevo .rep-tbl th{background:var(--bg3)}
+body.nuevo .rep-tbl tfoot td{background:var(--trigo-s);border-top-color:var(--trigo)}
+body.nuevo .ing-tbl{border-color:var(--border)}
+body.nuevo .group-drop,body.nuevo .user-drop,body.nuevo #nav.nav-panel{background:var(--papel)}
+body.nuevo .drop-sep{background:var(--border)}
+body.nuevo .nav-group{border-top-color:var(--border)}
+/* azules sueltos: etiquetas informativas pasan a corteza */
+body.nuevo .b1,body.nuevo .b5{background:rgba(138,90,43,.12);color:var(--corteza);border-color:var(--corteza)}
