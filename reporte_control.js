@@ -103,8 +103,15 @@ async function _rcCalcular(desde, hasta) {
     return f >= desde && f <= hasta;
   });
 
+  // Reversos «devolución sin daños» (revierte_costo): se necesita la venta original,
+  // aunque sea de otra fecha, para restar el costo de lo devuelto.
+  const idsOrigen = ventas.filter(v => v.es_reverso && v.revierte_costo && v.venta_origen_id).map(v => v.venta_origen_id);
+  const origenes = idsOrigen.length ? await _rcTraerPorIds('ventas', 'id', idsOrigen) : [];
+  const origPorId = Object.fromEntries(origenes.map(o => [String(o.id), o]));
+  const base = ventas.concat(origenes);
+
   // 2) Pedidos, líneas y productos
-  const pedIds = ventas.map(v => v.pedido_id).filter(Boolean);
+  const pedIds = base.map(v => v.pedido_id).filter(Boolean);
   const pedidos = pedIds.length ? await _rcTraerPorIds('pedidos', 'id', pedIds) : [];
   const lineas  = pedIds.length ? await _rcTraerPorIds('pedido_lineas', 'pedido_id', pedIds) : [];
   const prods   = ((await pmDB.get('productos_terminados', {})) || []).map(p => Object.assign({}, p, { nombre: pmNombreProd(p.nombre, p.peso_g) }));
@@ -112,7 +119,7 @@ async function _rcCalcular(desde, hasta) {
   // Ventas de pedidos promocionales (notas 'PRM-<id>', sin pedido_id): cliente y
   // productos salen de pedido_promo / pedido_promo_det. Solo cuentan las
   // unidades cobradas (cantidad − regalía): la regalía es gasto de mercadeo.
-  const prmIds = ventas.map(v => String(v.notas || '')).filter(n => n.startsWith('PRM-')).map(n => n.slice(4));
+  const prmIds = base.map(v => String(v.notas || '')).filter(n => n.startsWith('PRM-')).map(n => n.slice(4));
   const prmCab = prmIds.length ? await _rcTraerPorIds('pedido_promo', 'id', prmIds) : [];
   const prmDet = prmIds.length ? await _rcTraerPorIds('pedido_promo_det', 'pedido_id', prmIds) : [];
   const prmClis = prmIds.length ? ((await pmDB.get('clientes', {}, 'id,nombre')) || []) : [];
@@ -121,7 +128,7 @@ async function _rcCalcular(desde, hasta) {
   const prmLineas = {};
   prmDet.forEach(d => {
     const cant = (parseFloat(d.cantidad) || 0) - (parseFloat(d.regalia_cant) || 0);
-    if (cant > 0) (prmLineas[d.pedido_id] = prmLineas[d.pedido_id] || []).push({ producto_id: d.producto_id, cantidad: cant });
+    if (cant > 0) (prmLineas[d.pedido_id] = prmLineas[d.pedido_id] || []).push({ id: d.id, producto_id: d.producto_id, cantidad: cant });
   });
 
   const pedPorId   = Object.fromEntries(pedidos.map(p => [p.id, p]));
@@ -143,7 +150,39 @@ async function _rcCalcular(desde, hasta) {
     const ped = prm ? { numero_pedido: prm.titulo || notas, cliente_nom: prmCliPorId[prm.cliente_id] } : (v.pedido_id ? pedPorId[v.pedido_id] : null);
     const lins = prmId ? (prmLineas[prmId] || []) : (lineasPed[v.pedido_id] || []);
     let mat = 0, mo = 0, gg = 0, sinCosto = [];
-    // Un reverso (venta negativa) no vuelve a sumar costos: solo corrige la venta.
+    // Un reverso (venta negativa) no vuelve a sumar costos. Nota de crédito (prorrateo /
+    // vencimiento): el costo se queda, el pan ya se horneó. Devolución sin daños
+    // (revierte_costo): se resta el costo de lo devuelto.
+    if (v.es_reverso && v.revierte_costo) {
+      const orig = origPorId[String(v.venta_origen_id)];
+      if (orig) {
+        const oNotas = String(orig.notas || '');
+        const oPrm = oNotas.startsWith('PRM-') ? oNotas.slice(4) : null;
+        const oLins = oPrm ? (prmLineas[oPrm] || []) : (lineasPed[orig.pedido_id] || []);
+        const det = Array.isArray(v.detalle) ? v.detalle : [];
+        det.forEach(d => {
+          const k = String(d.k || '');
+          const cant = parseFloat(d.cant) || 0;
+          if (k[0] === 'L' || k[0] === 'D') {
+            const l = oLins.find(x => String(x.id) === k.slice(1));
+            if (!l) return;
+            const c = costoDe(l.producto_id);
+            if (!c) { sinCosto.push(prodPorId[l.producto_id]?.nombre || 'producto desconocido'); return; }
+            mat -= c.mat * cant; mo -= c.mo * cant; gg -= c.gg * cant;
+          } else if (k === 'total') {
+            // Reverso de todo el saldo: la parte del costo que corresponde a ese monto.
+            const tot = parseFloat(orig.total) || 0;
+            const fr = tot > 0 ? Math.min(1, Math.abs(parseFloat(v.total) || 0) / tot) : 0;
+            oLins.forEach(l => {
+              const c = costoDe(l.producto_id);
+              if (!c) { sinCosto.push(prodPorId[l.producto_id]?.nombre || 'producto desconocido'); return; }
+              const q = parseFloat(l.cantidad) || 0;
+              mat -= c.mat * q * fr; mo -= c.mo * q * fr; gg -= c.gg * q * fr;
+            });
+          }
+        });
+      }
+    }
     (v.es_reverso ? [] : lins).forEach(l => {
       const cant = parseFloat(l.cantidad) || 0;
       const c = costoDe(l.producto_id);
