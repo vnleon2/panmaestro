@@ -334,7 +334,7 @@ function mpsRender() {
   const lock = mpsBloqueado() ? 'disabled' : '';
   const celda = (p, i, col) => {
     const v = mpsValor(p.id, col);
-    return `<td><input class="mps-in" inputmode="decimal" autocomplete="off" placeholder="0" ${lock}
+    return `<td><input class="mps-in" inputmode="decimal" autocomplete="off" placeholder="" ${lock}
       data-r="${i}" data-c="${col}" data-pid="${p.id}" value="${v ? v : ''}"></td>`;
   };
   const filas = _mpsProductos.map((p, i) => `
@@ -374,13 +374,13 @@ function mpsRender() {
   mpsFiltrar();
 }
 
-// Filtro de filas: todos / solo con estimado / solo sin estimado.
+// Filtro de filas: todos / solo los que tienen estimado.
 // "Con estimado" = la suma de los canales es mayor que cero. Se aplica al
 // pulsar el botón o al redibujar la hoja, no mientras se escribe (para que
 // una fila no desaparezca bajo los dedos).
 let _mpsFiltro = 'todos';
 function mpsCambiarFiltro() {
-  _mpsFiltro = _mpsFiltro === 'todos' ? 'con' : _mpsFiltro === 'con' ? 'sin' : 'todos';
+  _mpsFiltro = _mpsFiltro === 'todos' ? 'con' : 'todos';
   mpsFiltrar();
 }
 function mpsFiltrar() {
@@ -389,14 +389,13 @@ function mpsFiltrar() {
     const tr = document.getElementById('mps-row-' + i);
     if (!tr) return;
     const tiene = MPS_CANALES.reduce((a, c) => a + mpsValor(p.id, c.id), 0) > 0;
-    const ver = _mpsFiltro === 'todos' || (_mpsFiltro === 'con' ? tiene : !tiene);
+    const ver = _mpsFiltro === 'todos' || tiene;
     tr.style.display = ver ? '' : 'none';
     if (ver) vistas++;
   });
   const b = document.getElementById('mps-btn-filtro');
   if (b) {
-    b.textContent = _mpsFiltro === 'con' ? '👁 Solo con estimado (' + vistas + ') · tocar para cambiar'
-      : _mpsFiltro === 'sin' ? '👁 Solo sin estimado (' + vistas + ') · tocar para cambiar'
+    b.textContent = _mpsFiltro === 'con' ? '👁 Solo con estimado (' + vistas + ') · tocar para ver todos'
       : '👁 Todos los panes (' + vistas + ') · tocar para filtrar';
   }
 }
@@ -424,8 +423,15 @@ function mpsActualizarTotales() {
     const kFila = mpsKilos(uFila, p.peso_g);
     uTotal += uFila; kTotal += kFila; invTotal += mpsValor(p.id, 'inv');
     if (uFila > 0) conEstimado++;
-    setTxt('mps-tot-' + i, uFila ? mpsFmt(uFila, 1) : '0');
-    setTxt('mps-kg-' + i, p.peso_g ? (kFila ? mpsFmt(kFila, 1) : '0') : '—');
+    setTxt('mps-tot-' + i, uFila ? mpsFmt(uFila, 1) : '');
+    setTxt('mps-kg-' + i, p.peso_g ? (kFila ? mpsFmt(kFila, 1) : '') : '—');
+    // Con estimado: fila en negrita. Sin estimado: sin ceros a la vista.
+    const trF = document.getElementById('mps-row-' + i);
+    if (trF) {
+      const w = uFila > 0 ? '700' : '';
+      trF.style.fontWeight = w;
+      trF.querySelectorAll('input').forEach(e => { e.style.fontWeight = w; });
+    }
     // Forecast, lo que falta repartir y lo que hay que producir
     const f = mpsForecast(p.id);
     fTotal += f;
@@ -436,7 +442,7 @@ function mpsActualizarTotales() {
     else setTxt('mps-sr-' + i, '—');
     const req = mpsRequerimiento(p.id);
     reqTotal += req; kReq += mpsKilos(req, p.peso_g);
-    setTxt('mps-req-' + i, req ? mpsFmt(req, 0) : '0', '', 'Demanda ' + mpsFmt(mpsDemanda(p.id), 0) + ' − inventario inicial ' + mpsFmt(mpsValor(p.id, 'inv'), 0));
+    setTxt('mps-req-' + i, req ? mpsFmt(req, 0) : '', '', 'Demanda ' + mpsFmt(mpsDemanda(p.id), 0) + ' − inventario inicial ' + mpsFmt(mpsValor(p.id, 'inv'), 0));
   });
   MPS_CANALES.forEach(c => {
     const dias = mpsFechasEntrega(_mpsMes, c.id, _mpsCal, _mpsExc).length;
