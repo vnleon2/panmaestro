@@ -92,6 +92,9 @@ async function mpfCargar() {
   mpfRender();
 }
 
+// Filtro de comodidad: oculta los panes con los 12 meses en cero.
+let _mpfSolo = false;
+function mpfSolo() { _mpfSolo = !_mpfSolo; mpfRender(); }
 function mpfNav(d) { _mpfInicio = _cstBudSumarMes(_mpfInicio, d); mpfCargar(); }
 function mpfHoy() { _mpfInicio = _cstBudSumarMes(_mpfHoy(), -1); mpfCargar(); }
 
@@ -156,9 +159,12 @@ function mpfRender() {
     const tip = `Budget: ${_cstNum(b, 0)}` + (ym === hoy ? ` · Real a hoy: ${_cstNum(_mpfReal_(p.id, ym), 0)}` : '');
     return `<td style="${_MPF_CEL}" title="${tip}"><input type="number" min="0" step="1" value="${f ? f.unidades : ''}" placeholder="${b > 0 ? b : '—'}" onchange="mpfSet('${p.id}','${ym}',this.value)" onfocus="this.select()" style="width:62px;text-align:right;${f ? 'font-weight:700' : ''}"></td>`;
   };
-  const filas = grupos.map(g => `
+  const conDatos = p => !_mpfSolo || meses.some(ym => (ym < hoy ? _mpfReal_(p.id, ym) : mpfUnidades(p.id, ym)) > 0);
+  let ocultos = 0;
+  grupos.forEach(g => { g.vis = g.prods.filter(conDatos); ocultos += g.prods.length - g.vis.length; });
+  const filas = grupos.filter(g => g.vis.length).map(g => `
     <tr style="background:#F1F5F9"><td style="${_MPF_CEL};font-weight:600">${pmEsc(g.nombre)}</td>${meses.map(() => `<td style="${_MPF_CEL}"></td>`).join('')}</tr>
-    ${g.prods.map(p => `<tr><td style="${_MPF_CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
+    ${g.vis.map(p => `<tr><td style="${_MPF_CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
   const pie = (id, lbl, bold) => `<tr style="background:#F8FAFC"><td style="${_MPF_CEL};font-weight:600">${lbl}</td>${meses.map((ym, i) => `<td style="${_MPF_CEL}${_MPF_MONO};${bold ? 'font-weight:600' : ''}" id="mpf-${id}-${i}">—</td>`).join('')}</tr>`;
   root.innerHTML = `
     <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -166,6 +172,7 @@ function mpfRender() {
       <b style="min-width:210px;text-align:center">${_cstBudMesTxt(meses[0])} → ${_cstBudMesTxt(meses[11])}</b>
       <button class="btn btn-out btn-sm" onclick="mpfNav(1)">▶</button>
       <button class="btn btn-out btn-sm" onclick="mpfHoy()">Hoy</button>
+      <button class="btn btn-out btn-sm" onclick="mpfSolo()" title="Oculta los panes con todos los meses en cero">${_mpfSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
       <span style="flex:1"></span>
       <button class="btn btn-out btn-sm" onclick="mpfVolverBudget()" title="Borra las correcciones de este y los próximos meses">↺ Volver todo al budget</button>
     </div>

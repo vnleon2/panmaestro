@@ -103,6 +103,9 @@ function mppDias(v) {
   mppRender();
 }
 function mppVista(v) { _mppVista = v; mppRender(); }
+// Filtro de comodidad: oculta los panes cuyos 12 meses están en cero en la vista actual.
+let _mppSolo = false;
+function mppSolo() { _mppSolo = !_mppSolo; mppRender(); }
 
 // ── Pintado ─────────────────────────────────────────────────
 function mppRender() {
@@ -122,9 +125,12 @@ function mppRender() {
     const tip = `Demanda ${_cstNum(R.dem[p.id][ym], 0)} · inventario final objetivo ${_cstNum(R.obj[p.id][ym], 0)} · inventario final ${_cstNum(R.inv[p.id][ym], 0)}`;
     return `<td style="${CEL}${MONO}${v ? '' : ';color:#94A3B8'}" title="${tip}">${v ? _cstNum(v, 0) : '—'}</td>`;
   };
-  const filas = grupos.map(g => `
+  const conDatos = p => !_mppSolo || meses.some(ym => M[p.id][ym] > 0);
+  let ocultos = 0;
+  grupos.forEach(g => { g.vis = g.prods.filter(conDatos); ocultos += g.prods.length - g.vis.length; });
+  const filas = grupos.filter(g => g.vis.length).map(g => `
     <tr style="background:#F1F5F9"><td style="${CEL};font-weight:600">${pmEsc(g.nombre)}</td>${meses.map(() => `<td style="${CEL}"></td>`).join('')}</tr>
-    ${g.prods.map(p => `<tr><td style="${CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
+    ${g.vis.map(p => `<tr><td style="${CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
   const suma = (mat, ym) => pids.reduce((a, pid) => a + (mat[pid][ym] || 0), 0);
   const col = { ok: 'var(--green,#22A06B)', medio: '#B45309', alto: 'var(--red)' };
   const pie = (lbl, fn, bold) => `<tr style="background:#F8FAFC"><td style="${CEL};font-weight:600">${lbl}</td>${meses.map((ym, i) => { const r = fn(ym, i); return `<td style="${CEL}${MONO};${bold ? 'font-weight:600' : ''};color:${r.c || ''}" title="${r.t || ''}">${r.v}</td>`; }).join('')}</tr>`;
@@ -147,6 +153,7 @@ function mppRender() {
           <option value="dem" ${_mppVista === 'dem' ? 'selected' : ''}>Demanda (forecast)</option>
           <option value="inv" ${_mppVista === 'inv' ? 'selected' : ''}>Inventario final</option>
         </select></label>
+      <button class="btn btn-out btn-sm" onclick="mppSolo()" title="Oculta los panes con todos los meses en cero">${_mppSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
       <span style="flex:1"></span>
       <b style="font-size:12px;color:var(--cream2)">${titulo} · 12 meses desde ${_cstBudMesTxt(hoy)}</b>
     </div>
