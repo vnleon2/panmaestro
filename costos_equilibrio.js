@@ -22,7 +22,7 @@ let _cstEqProd = '';              // producto de referencia (id), solo se usa si
 let _cstEqVenta = 0;              // kg que se venden hoy al mes (a mano; sirve para medir cuánto hay que crecer)
 let _cstEqMeta = 0;               // ganancia mensual que se quiere
 let _cstEqMezcla = {};            // % de los kg por producto escrito a mano (id → %)
-let _cstEqPlan = {};              // piezas del Presupuesto de producción por producto (id → piezas)
+let _cstEqPlan = {};              // piezas del Programa semanal por producto (id → piezas)
 let _cstEqPct = [50, 75, 100];    // % de la capacidad de cada escenario (conservador, esperado, alto)
 
 const _CST_EQ_CEL = 'padding:6px 8px;border-bottom:1px solid #E2E8F0;font-size:12px';
@@ -96,7 +96,7 @@ function cstEqCalcular() {
   if (!ref) ref = filas.find(f => /hogaza/i.test(f.p.nombre || '') && f.baseOk) || utiles.slice().sort((a, b) => b.contribKg - a.contribKg)[0] || filas[0] || null;
   const orden = filas.slice().sort((a, b) => (b.contribKg === null ? -Infinity : b.contribKg) - (a.contribKg === null ? -Infinity : a.contribKg));
 
-  // Mezcla de ventas (% de los kg): manual → presupuesto de producción → referencia al 100 %
+  // Mezcla de ventas (% de los kg): manual → programa semanal → referencia al 100 %
   const elegibles = filas.filter(f => f.baseOk);
   const peso = {};
   let origen = '';
@@ -128,7 +128,7 @@ function cstEqCalcular() {
     }
     if (mix.eqKg && base.capKg > 0 && mix.eqKg > base.capKg) avisos.push({ nivel: 'rojo', t: `El equilibrio de la empresa (${_cstNum(mix.eqKg, 0)} kg al mes) supera la capacidad (${_cstNum(base.capKg, 0)} kg). Hace falta subir el precio o la venta total.` });
     if (mix.metaKg && _cstEqMeta > 0 && base.capKg > 0 && mix.metaKg > base.capKg) avisos.push({ nivel: 'rojo', t: `Para ganar ${cstMoney(_cstEqMeta)} al mes se necesitan ${_cstNum(mix.metaKg, 0)} kg, más que la capacidad (${_cstNum(base.capKg, 0)} kg).` });
-    if (origen === 'ref') avisos.push({ nivel: 'amarillo', t: `No hay mezcla de ventas ni presupuesto de producción cargado: se calcula como si todo fuera ${ref.p.nombre} (100 %). Escribí abajo qué porcentaje de los kg es cada producto.` });
+    if (origen === 'ref') avisos.push({ nivel: 'amarillo', t: `No hay mezcla de ventas ni programa semanal cargado: se calcula como si todo fuera ${ref.p.nombre} (100 %). Escribí abajo qué porcentaje de los kg es cada producto.` });
     const sin = filas.filter(f => !f.baseOk && (origen === 'plan' ? Number(_cstEqPlan[f.p.id]) > 0 : false));
     if (sin.length) avisos.push({ nivel: 'amarillo', t: `${sin.length} producto${sin.length === 1 ? '' : 's'} del presupuesto no entra${sin.length === 1 ? '' : 'n'} en la mezcla por falta de datos: ${sin.slice(0, 4).map(f => f.p.nombre).join(', ')}.` });
   } else {
@@ -148,7 +148,7 @@ function cstEqCalcular() {
 }
 
 // ── Carga ───────────────────────────────────────────────────
-// Piezas por producto del Presupuesto de producción del período (sirven para armar la mezcla)
+// Piezas por producto del Programa semanal del período (sirven para armar la mezcla)
 async function cstEqCargarPlan() {
   _cstEqPlan = {};
   if (!_cstPerSel) return;
@@ -227,7 +227,7 @@ function cstEqRender() {
   const m = x => `<td style="${_CST_EQ_CEL}${_CST_EQ_MONO}">${x}</td>`;
 
   // Mezcla de ventas
-  const origenTxt = { manual: 'escrita a mano', plan: 'tomada del Presupuesto de producción del período', ref: 'sin mezcla: 100 % del producto de referencia' }[mix.origen] || 'sin datos';
+  const origenTxt = { manual: 'escrita a mano', plan: 'tomada del Programa semanal del período', ref: 'sin mezcla: 100 % del producto de referencia' }[mix.origen] || 'sin datos';
   const filasMezcla = R.filas.filter(f => f.baseOk);
   // ¿Cuánto hay que crecer? Objetivo (kg al mes) frente a lo que se vende hoy
   const objs = [];
