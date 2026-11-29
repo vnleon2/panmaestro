@@ -8,6 +8,7 @@
 // · Política: 2 días de inventario final (editable, se recuerda en este navegador).
 // · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
 //   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
+// · El mes 13 (que solo fija el inventario final del mes 12) se estima igual al mes 12 si no tiene budget ni forecast.
 // · No escribe en ninguna tabla. Los kg y la capacidad usada salen de Costos (cstBudCalcular) sobre la PRODUCCIÓN.
 
 const MPP_LS = 'pm_mpp_dias';
@@ -91,7 +92,9 @@ function mppRender() {
   const hoy = pmHoy().slice(0, 7);
   const meses = Array.from({ length: 12 }, (_, i) => _cstBudSumarMes(hoy, i));
   const mesSig = _cstBudSumarMes(hoy, 12);
-  const dem = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
+  const dem0 = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
+  // El mes 13 (solo sirve para el inventario final del mes 12) se estima igual al mes 12, salvo que ya tenga budget o forecast.
+  const dem = (pid, ym) => { if (ym !== mesSig) return dem0(pid, ym); const v = dem0(pid, ym); return v > 0 ? v : dem0(pid, meses[11]); };
   const pids = _cstRutProd.map(p => p.id);
   const R = _mppRes = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias);
   const M = _mppVista === 'dem' ? R.dem : _mppVista === 'inv' ? R.inv : R.prod;
@@ -121,8 +124,6 @@ function mppRender() {
   if (!C.hayTarifas) avisos.push('No hay un período con capacidad cargada en Costos: no se puede medir la capacidad.');
   exceden.forEach(m => avisos.push(`${_cstBudMesTxt(m.ym)}: la producción usa ${_cstFmtPct(m.uso)} de la capacidad (${m.donde}).`));
   if (C.sinMasa.length) avisos.push(`Sin masa por pieza (no suman kg): ${C.sinMasa.slice(0, 5).map(p => p.nombre).join(', ')}${C.sinMasa.length > 5 ? ` y ${C.sinMasa.length - 5} más` : ''}.`);
-  const sinSig = pids.every(pid => !dem(pid, mesSig));
-  if (sinSig && _mppDias > 0) avisos.push(`El último mes (${_cstBudMesTxt(meses[11])}) queda sin inventario final porque no hay forecast ni budget para ${_cstBudMesTxt(mesSig)}.`);
   root.innerHTML = `
     <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <label style="font-size:12px">Inventario final (días)
@@ -150,5 +151,5 @@ function mppRender() {
         </tfoot>
       </table>
     </div>
-    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo son <b>${_mppDias} día${_mppDias === 1 ? '' : 's'}</b> de la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días), y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. Todo sale del rolling forecast: si Ventas lo corrige, esto se recalcula.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo son <b>${_mppDias} día${_mppDias === 1 ? '' : 's'}</b> de la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días), y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. El mes 13 (solo para el inventario final del último mes) se estima igual al mes 12 mientras no tenga budget. Todo sale del rolling forecast: si Ventas lo corrige, esto se recalcula.</div>`;
 }
