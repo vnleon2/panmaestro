@@ -99,6 +99,7 @@
       <button class="nav-toggle" onclick="pmToggleGroup(this)">💲 Finanzas ▾</button>
       <div class="group-drop">
         <div class="drop-h">Módulo de presupuesto (consulta)</div>
+        <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()">🗂 Presupuesto maestro</button>
         <button class="ntab" data-tab="pg-costos-compras" onclick="showTab('pg-costos-compras');pmCloseNav()">🛒 Compras de materiales</button>
         <button class="ntab" data-tab="pg-costos-nomest" onclick="showTab('pg-costos-nomest');pmCloseNav()">👷 Nómina estimada</button>
         <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
@@ -1702,6 +1703,12 @@
   <div id="ihr-main"></div>
 </div>
 
+<div class="page" id="pg-presupuesto">
+  <div class="pg-title">🗂 Presupuesto maestro</div>
+  <div class="pg-sub">Los presupuestos en su orden, de las ventas a los estados financieros — consulta: cada uno lo fija su departamento fuente</div>
+  <div id="pbm-main"></div>
+</div>
+
 <div class="page" id="pg-ing-equipos">
   <div class="pg-title">⚙️ Equipos y capacidad</div>
   <div class="pg-sub">Horno, batidora y demás equipos con sus horas útiles por día y su capacidad, y qué equipo usa cada etapa — alimenta el plan de capacidad del MPS</div>
@@ -2665,6 +2672,7 @@
 <script src="mps_forecast.js?v=20261129c"></script>
 <script src="mps_proyectado.js?v=20261129c"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
+<script src="presupuesto_maestro.js?v=20261129a"></script>
 <script src="mps_capacidad.js?v=20261129a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="costos_hoja.js?v=20261129a"></script>
