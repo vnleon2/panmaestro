@@ -176,7 +176,7 @@ function _iesListaHtml() {
       <td><span class="badge">${pmEsc(IES_ESTADOS[e.estado] || e.estado)}</span></td>
       <td style="text-align:right">${(_iesLin[e.id] || []).length}</td>
       <td style="text-align:right">${_iesN(_iesHhPz(e), 2)}</td>
-      <td>${pmEsc(prog ? prog.nombre : '—')}</td></tr>`;
+      <td>${pmEsc(prog ? (prog.numero == null ? '' : 'P' + prog.numero + ' · ') + prog.nombre : '—')}</td></tr>`;
   }).join('');
   return `<div class="card">
     <div style="font-size:12px;margin-bottom:10px">${_iesEst.length} estándar${_iesEst.length === 1 ? '' : 'es'} · ${vig} vigente${vig === 1 ? '' : 's'} · ${sinEst} producto${sinEst === 1 ? '' : 's'} sin estándar</div>
@@ -301,7 +301,7 @@ function _iesEditorHtml() {
 }
 
 function ihrOpciones(actualId) {
-  return _ihrProgs.map(p => `<option value="${pmEsc(p.id)}" ${actualId && String(p.id) === String(actualId) ? 'selected' : ''}>${pmEsc(p.nombre)}</option>`).join('');
+  return _ihrProgs.map(p => `<option value="${pmEsc(p.id)}" ${actualId && String(p.id) === String(actualId) ? 'selected' : ''}>${p.numero == null ? '' : 'P' + pmEsc(p.numero) + ' · '}${pmEsc(p.nombre)}</option>`).join('');
 }
 
 function _iesLibroMarco() {

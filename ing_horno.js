@@ -53,12 +53,12 @@ function ihrBorradorDeFases(fases) {
 }
 
 function _ihrBorradorNuevo() {
-  return { id: null, nombre: '', horno: 'UNOX', notas: '', pre: { temperatura_c: null, ventilador: null }, pasos: [{ h: 0, m: 0, s: 0, temp: null, vapor: null, vent: null }] };
+  return { id: null, numero: '', nombre: '', horno: 'UNOX', notas: '', pre: { temperatura_c: null, ventilador: null }, pasos: [{ h: 0, m: 0, s: 0, temp: null, vapor: null, vent: null }] };
 }
 
 function _ihrBorradorDePrograma(p) {
   const b = ihrBorradorDeFases(p.fases);
-  return { id: p.id, nombre: p.nombre || '', horno: p.horno || 'UNOX', notas: p.notas || '', pre: b.pre, pasos: b.pasos };
+  return { id: p.id, numero: p.numero == null ? '' : p.numero, nombre: p.nombre || '', horno: p.horno || 'UNOX', notas: p.notas || '', pre: b.pre, pasos: b.pasos };
 }
 
 function ihrPrograma(id) { return _ihrProgs.find(p => _ihrId(p.id) === _ihrId(id)) || null; }
@@ -82,13 +82,13 @@ function ihrFasesHtml(prog) {
   return `<table class="t" style="margin-top:6px"><thead><tr><th>Fase</th><th class="n">Tiempo (h:mm:ss)</th><th class="n">Temperatura (°C)</th><th class="n">Vapor</th><th class="n">Ventilador</th></tr></thead><tbody>
     ${filas.join('')}
     <tr class="tot"><td>Total de horneado</td><td class="n">${_ihrHms(total)}</td><td></td><td></td><td></td></tr></tbody></table>
-    <div class="nota">Programa «${E(prog.nombre)}»${prog.horno ? ' · ' + E(prog.horno) : ''}${prog.notas ? ' · ' + E(prog.notas) : ''}</div>`;
+    <div class="nota">Programa ${prog.numero == null ? '' : 'P' + E(prog.numero) + ' '}«${E(prog.nombre)}»${prog.horno ? ' · ' + E(prog.horno) : ''}${prog.notas ? ' · ' + E(prog.notas) : ''}</div>`;
 }
 
 // ── Carga ───────────────────────────────────────────────────
 async function ihrCargar() {
   const rows = await pmDB.get('ing_programa_horno');
-  _ihrProgs = (rows || []).filter(p => p.activo !== false).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  _ihrProgs = (rows || []).filter(p => p.activo !== false).sort((a, b) => (a.numero == null ? 1e9 : a.numero) - (b.numero == null ? 1e9 : b.numero) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
 }
 
 async function ihrInit() {
@@ -110,7 +110,7 @@ function ihrRender() {
   if (_ihrDraft) { el.innerHTML = _ihrEditorHtml(); return; }
   const lista = _ihrProgs.map(p => `
     <div class="item-row" style="cursor:pointer" onclick="ihrAbrir('${_ihrId(p.id)}')">
-      <div style="flex:1;min-width:0"><div style="font-weight:600">${pmEsc(p.nombre)}</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:600">${p.numero == null ? '' : 'P' + pmEsc(p.numero) + ' · '}${pmEsc(p.nombre)}</div>
         <div style="font-size:11px;color:var(--cream2)">${pmEsc(p.horno || '')} · ${pmEsc(ihrResumen(p))}${p.notas ? ' · ' + pmEsc(p.notas) : ''}</div></div>
       <button class="btn btn-out btn-sm" onclick="event.stopPropagation();ihrAbrir('${_ihrId(p.id)}')">Abrir</button>
     </div>`).join('');
@@ -157,6 +157,7 @@ function _ihrEditorHtml() {
       <div class="ctitle" style="margin:0;flex:1">${d.id ? 'Programa de horneado' : 'Nuevo programa de horneado'}</div>
     </div>
     <div class="row">
+      <div class="col sm"><label>N.º en el horno (1–99)</label><input type="number" min="1" max="99" step="1" value="${num(d.numero)}" placeholder="Ej: 12" onchange="ihrCampo('numero',this.value)"></div>
       <div class="col" style="flex:2"><label>Nombre del programa</label><input type="text" id="ihr-nombre" value="${pmEsc(d.nombre)}" placeholder="Ej: Hogaza masa madre 800 g" onchange="ihrCampo('nombre',this.value)"></div>
       <div class="col sm"><label>Horno</label><input type="text" id="ihr-horno" value="${pmEsc(d.horno)}" onchange="ihrCampo('horno',this.value)"></div>
     </div>
@@ -271,7 +272,7 @@ function ihrAplicarJson() {
 
 // ── Guardar / clonar / eliminar ─────────────────────────────
 function _ihrFila(d) {
-  return { nombre: String(d.nombre || '').trim(), horno: String(d.horno || '').trim() || 'UNOX', notas: String(d.notas || '').trim() || null, fases: ihrFasesDeBorrador(d) };
+  return { numero: (n => n >= 1 && n <= 99 ? Math.floor(n) : null)(_ihrNum(d.numero)), nombre: String(d.nombre || '').trim(), horno: String(d.horno || '').trim() || 'UNOX', notas: String(d.notas || '').trim() || null, fases: ihrFasesDeBorrador(d) };
 }
 
 async function ihrGuardar() {
@@ -281,6 +282,10 @@ async function ihrGuardar() {
   if (!fila.nombre) { pmToast('Escribí el nombre del programa', 'err'); return; }
   if (_ihrProgs.some(p => _ihrId(p.id) !== _ihrId(d.id) && String(p.nombre).toLowerCase() === fila.nombre.toLowerCase())) {
     pmToast('Ya existe un programa con ese nombre', 'err'); return;
+  }
+  if (d.numero !== '' && d.numero !== null && fila.numero === null) { pmToast('El número del horno va de 1 a 99', 'err'); return; }
+  if (fila.numero !== null && _ihrProgs.some(p => _ihrId(p.id) !== _ihrId(d.id) && Number(p.numero) === fila.numero)) {
+    pmToast('Ya existe un programa con el número ' + fila.numero, 'err'); return;
   }
   try {
     if (d.id) await pmDB.update('ing_programa_horno', d.id, fila);
@@ -305,11 +310,11 @@ async function ihrClonar() {
   let nombre = base + ' (copia)', n = 2;
   while (_ihrProgs.some(p => String(p.nombre).toLowerCase() === nombre.toLowerCase())) nombre = base + ' (copia ' + (n++) + ')';
   try {
-    const rows = await pmDB.insert('ing_programa_horno', Object.assign(_ihrFila(d), { nombre }));
+    const rows = await pmDB.insert('ing_programa_horno', Object.assign(_ihrFila(d), { nombre, numero: null }));
     await ihrCargar();
     const nuevo = rows && rows[0] ? ihrPrograma(rows[0].id) : null;
     _ihrDraft = nuevo ? _ihrBorradorDePrograma(nuevo) : null;
-    pmToast('Copia creada ✓ — cambiale el nombre y los pasos');
+    pmToast('Copia creada ✓ — ponele nombre, número y pasos');
     ihrRender();
   } catch (e) {
     console.warn('[ihrClonar]', e.message);

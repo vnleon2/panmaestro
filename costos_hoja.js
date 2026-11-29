@@ -169,7 +169,7 @@ ${recTabla}
 ${dato('Batidora (20 qt · 1,1 HP)', `Harina por batida, incluida la de los cultivos: <b>${batidora}</b>`)}
 ${dato('Masa cruda del lote', d.masaLoteG > 0 ? N(d.masaLoteG / 1000, 2) + ' kg' : '—')}
 ${dato('Horno', d.resumen.hornoHLote > 0 ? `${N(d.resumen.hornoHLote, 2)} h de horno por lote (${N(d.resumen.hornoHPz * 60, 2)} min por pieza)` : 'sin etapas de horno en la ruta')}
-${d.programa ? dato('Programa de horneado', `<b>${E(d.programa.nombre)}</b>${d.programa.horno ? ' · ' + E(d.programa.horno) : ''}`) : ''}
+${d.programa ? dato('Programa de horneado', `<b>${d.programa.numero == null ? '' : 'P' + E(d.programa.numero) + ' · '}${E(d.programa.nombre)}</b>${d.programa.horno ? ' · ' + E(d.programa.horno) : ''}`) : ''}
 </tbody></table>
 ${d.programa && typeof ihrFasesHtml === 'function' ? ihrFasesHtml(d.programa) : ''}
 

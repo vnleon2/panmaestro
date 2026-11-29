@@ -40,6 +40,7 @@ $$ language plpgsql;
 -- ── Programas de horneado ───────────────────────────────────────
 create table if not exists ing_programa_horno (
   id uuid primary key default gen_random_uuid(),
+  numero integer check (numero is null or (numero between 1 and 99)),   -- n.º de programa en el horno
   nombre text not null,
   horno text not null default 'UNOX',
   notas text,
@@ -48,6 +49,9 @@ create table if not exists ing_programa_horno (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table ing_programa_horno add column if not exists numero integer check (numero is null or (numero between 1 and 99));
+create unique index if not exists ux_ing_programa_numero on ing_programa_horno (horno, numero) where numero is not null;
 
 -- ── Estándares (una versión por producto) ───────────────────────
 create table if not exists ing_estandar (
