@@ -10,6 +10,24 @@
 let _navStack = [];      // pantallas por las que se pasó, la última es la anterior
 let _navActual = null;
 
+// ── Estilo nuevo (opcional): clase `nuevo` en <body>, recordada en localStorage ──
+function pmAplicarEstilo() {
+  let on = false;
+  try { on = localStorage.getItem('pm_estilo') === 'nuevo'; } catch (e) { /* sin storage */ }
+  document.body.classList.toggle('nuevo', on);
+  const b = document.getElementById('btn-estilo');
+  if (b) b.textContent = on ? '↩️ Estilo anterior' : '✨ Estilo nuevo';
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = on ? '#F6F7F5' : '#FFFFFF';
+}
+function pmToggleEstilo() {
+  let on = false;
+  try { on = localStorage.getItem('pm_estilo') === 'nuevo'; localStorage.setItem('pm_estilo', on ? 'anterior' : 'nuevo'); } catch (e) { on = document.body.classList.contains('nuevo'); }
+  pmAplicarEstilo();
+  const d = document.getElementById('user-drop'); if (d) d.classList.remove('show');
+}
+document.addEventListener('DOMContentLoaded', pmAplicarEstilo);
+
 function navBotonAtras() {
   const b = document.getElementById('nav-atras');
   if (b) b.style.display = _navStack.length ? 'flex' : 'none';

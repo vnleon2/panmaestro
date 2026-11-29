@@ -10,6 +10,7 @@
 <title>Dashboard — PanMaestro</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="pm_style.css?v=20261129a">
+<link rel="stylesheet" href="pm_style_v2.css?v=20261129a">
 
 </head>
 <body>
@@ -175,6 +176,7 @@
   <div class="user-menu no-print">
     <button class="user-btn" onclick="pmToggleUserMenu(event)" title="Usuario" aria-label="Menú de usuario">👤 ▾</button>
     <div class="user-drop" id="user-drop">
+      <button id="btn-estilo" onclick="pmToggleEstilo()">✨ Estilo nuevo</button>
       <button onclick="pmLogout()">🚪 Cerrar sesión</button>
     </div>
   </div>
@@ -2692,7 +2694,7 @@
 <script src="reversos.js?v=20261118a"></script>
 <script src="plan_libre.js?v=20261127a"></script>
 
-<script src="pm_app.js?v=20261129a"></script>
+<script src="pm_app.js?v=20261129b"></script>
 
 </body>
 </html>
