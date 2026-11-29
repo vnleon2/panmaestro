@@ -338,7 +338,7 @@ function mpsRender() {
       data-r="${i}" data-c="${col}" data-pid="${p.id}" value="${v ? v : ''}"></td>`;
   };
   const filas = _mpsProductos.map((p, i) => `
-    <tr>
+    <tr id="mps-row-${i}">
       <td><b>${pmEsc(p.nombre)}</b><span class="mps-sub">${pmEsc(p.codigo || '')}${p.peso_g ? '' : ' · <span style="color:var(--red)">sin peso</span>'}</span></td>
       <td class="mps-n" id="mps-for-${i}" style="background:#F4F7F2">—</td>
       ${celda(p, i, 'comercial')}${celda(p, i, 'domestico')}${celda(p, i, 'feria')}
@@ -348,7 +348,9 @@ function mpsRender() {
       ${celda(p, i, 'inv')}
       <td class="mps-n" id="mps-req-${i}" style="font-weight:700">0</td>
     </tr>`).join('');
-  hoja.innerHTML = `<div id="mps-aviso"></div><div class="mps-wrap"><table class="mps-tbl">
+  hoja.innerHTML = `<div id="mps-aviso"></div>
+  <div style="margin-bottom:8px"><button class="btn btn-out btn-sm" id="mps-btn-filtro" onclick="mpsCambiarFiltro()"></button></div>
+  <div class="mps-wrap"><table class="mps-tbl">
     <thead><tr>
       <th>Pan</th>
       <th>Forecast<span class="mps-sub">manda el total</span></th>
