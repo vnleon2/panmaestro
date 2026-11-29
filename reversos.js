@@ -252,6 +252,11 @@ function rvsRenderDetalle() {
       '<tbody>' + filas + '</tbody></table></div>' +
       '<div class="rvs-hint" style="margin-top:6px">La regalía no se lista: nunca fue venta (es gasto de mercadeo).</div>' +
       '<div class="rvs-bar" style="margin-top:12px"><input type="text" id="rvs-motivo" placeholder="Motivo (obligatorio): ej. devolución, error de captura, pedido ficticio" style="flex:1;min-width:220px"' + (bloqueado ? ' disabled' : '') + '></div>' +
+      '<div class="rvs-bar"><label style="font-size:12px;color:var(--cream2)">Tipo de reverso</label>' +
+        '<select id="rvs-tipo" style="flex:1;min-width:220px"' + (bloqueado ? ' disabled' : '') + '>' +
+          '<option value="nc">Nota de crédito (prorrateo / vencimiento) — el costo NO se revierte</option>' +
+          '<option value="dev">Devolución sin daños — el costo SÍ se revierte</option>' +
+        '</select></div>' +
       '<div class="rvs-bar">' +
         '<span id="rvs-tot" style="font-size:15px"><b>Reverso: ₡0</b></span><span class="sp"></span>' +
         '<button class="btn btn-gold" onclick="rvsReversarSeleccion()"' + (bloqueado ? ' disabled' : '') + '>↩️ Reversar lo seleccionado</button>' +
@@ -311,7 +316,8 @@ async function rvsReversarTotal() {
 async function _rvsGuardar(monto, motivo, detalle) {
   const v = _rvs.abierta;
   if (!v || _rvs.ocupado) return;
-  if (!confirm('Reversar ' + pmMoney(Math.round(monto)) + ' de la venta a ' + (v.cliente_nom || 'cliente') + '?\n\nSe agrega un movimiento negativo; la venta original no se borra.')) return;
+  const revierteCosto = ((document.getElementById('rvs-tipo') || {}).value === 'dev');
+  if (!confirm('Reversar ' + pmMoney(Math.round(monto)) + ' de la venta a ' + (v.cliente_nom || 'cliente') + '?\n\n' + (revierteCosto ? 'Devolución sin daños: el costo de lo reversado también se revierte.' : 'Nota de crédito: el costo NO se revierte (el producto ya se horneó).') + '\nSe agrega un movimiento negativo; la venta original no se borra.')) return;
   _rvs.ocupado = true;
   try {
     // FIX (23 nov 2026): el reverso NO lleva pedido_id. La tabla ventas tiene
@@ -331,7 +337,8 @@ async function _rvsGuardar(monto, motivo, detalle) {
       es_reverso: true,
       venta_origen_id: String(v.id),
       motivo,
-      detalle
+      detalle,
+      ...(revierteCosto ? { revierte_costo: true } : {})
     });
     // El trigger fill_venta_cliente vacía cliente_nom cuando no hay pedido_id
     // (se corrige en sql_reversos_pedido_unico.sql). Mientras ese SQL no se
@@ -347,8 +354,9 @@ async function _rvsGuardar(monto, motivo, detalle) {
     _rvs.ventas = (await pmDB.ventas.listar()) || [];
     await rvsAbrir(v.id);
   } catch (e) {
+    const faltaCosto = /revierte_costo/i.test(e.message);
     const falta = /es_reverso|venta_origen_id|motivo|detalle/i.test(e.message);
-    pmToast('No se pudo reversar: ' + e.message + (falta ? ' — corré sql_reversos_envio_promo.sql en Supabase' : ''), 'err', 7000);
+    pmToast('No se pudo reversar: ' + e.message + (faltaCosto ? ' — corré sql_reversos_costo.sql en Supabase' : falta ? ' — corré sql_reversos_envio_promo.sql en Supabase' : ''), 'err', 7000);
   } finally { _rvs.ocupado = false; }
 }
 
