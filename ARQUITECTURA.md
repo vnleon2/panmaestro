@@ -503,3 +503,10 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 - **Ingeniería Industrial**: fija estándares (Creación de estándar, Programas de horneado, Etapas y rutas). Capacidad pasará aquí al final.
 - **Producción**: MPS, Órdenes, Presupuesto de producción, MRP futuro.
 - **Finanzas** (antes Costos): Módulo de presupuesto (consulta) y Módulo de costos; se nutre de los estándares de Ing. Industrial y del presupuesto de Ventas.
+
+## MPS toma la demanda del rolling forecast (entrega 1)
+- El forecast es de Ventas; el MPS solo lo consulta (`mpfDemandaMes(ym)` en `mps_forecast.js`: real si el mes pasó, si no forecast corregido o budget).
+- Hoja «Estimado del mes»: columna **Forecast** (manda el total del mes), **Sin repartir** (forecast − canales), **A producir** (demanda − inventario inicial).
+- Mes borrador: la demanda es el forecast; mes aprobado: manda lo aprobado y no se mueve (aviso si el forecast cambió).
+- «Repartir el forecast»: suma exacta por canal (mayor resto); respeta la proporción ya escrita, si no usa la mezcla real del pan de los últimos 3 meses cerrados, si no la mezcla general.
+- Sin tablas nuevas.

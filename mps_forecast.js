@@ -34,6 +34,25 @@ function mpfUnidades(pid, ym) {
 }
 function mpfEsCorregido(pid, ym) { return ym >= _mpfHoy() && !!_mpfFila(pid, ym); }
 
+// Demanda de UN mes para el MPS: { producto_id: { un, fuente } }, con la misma regla de mpfUnidades
+// (real si el mes ya pasó; si no, forecast corregido o, en su defecto, budget). No dibuja nada ni
+// necesita cargar Costos: solo lee 1 mes de cada tabla. El MPS la consulta, nunca la modifica.
+async function mpfDemandaMes(ym) {
+  const out = {};
+  if (ym < _mpfHoy()) {
+    const real = await cstRealPorMes(ym, _cstBudSumarMes(ym, 1));
+    Object.keys(real[ym] || {}).forEach(pid => { out[pid] = { un: real[ym][pid], fuente: 'real' }; });
+    return out;
+  }
+  const [bud, fc] = await Promise.all([
+    pmDB.get('cost_budget_venta', { mes: ym + '-01' }),
+    pmDB.get('mps_forecast', { mes: ym + '-01' })
+  ]);
+  (bud || []).forEach(r => { out[r.producto_id] = { un: Number(r.unidades) || 0, fuente: 'budget' }; });
+  (fc || []).forEach(r => { out[r.producto_id] = { un: Number(r.unidades) || 0, fuente: 'forecast' }; });
+  return out;
+}
+
 // ── Carga ───────────────────────────────────────────────────
 async function mpfCargar() {
   const root = document.getElementById('mpf-root');
