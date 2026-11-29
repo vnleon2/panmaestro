@@ -146,6 +146,15 @@ function mpsTab(tab, btn) {
   if (tab === 'rep' && typeof mprCargar === 'function') mprCargar();
 }
 
+// Abre el MPS directo en una pestaña (la usan los accesos de Mercadeo → Ventas:
+// el rolling forecast y las ventas reales son de Ventas, el MPS los consulta).
+async function mpsAbrirTab(tab) {
+  showTab('pg-mps');
+  try { await mpsInit(); } catch (e) { console.warn('[mpsAbrirTab]', e.message); }
+  const pill = document.querySelector('#mps-pills .pill[onclick*="\'' + tab + '\'"]');
+  mpsTab(tab, pill);
+}
+
 function mpsMesNav(d) {
   _mpsMes = mpsMesDesplazar(_mpsMes || mpsMesActual(), d);
   document.getElementById('mps-mes').value = _mpsMes;
