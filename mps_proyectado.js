@@ -44,27 +44,33 @@ function mppCalcular(pids, meses, mesSig, dem, invIni, dias) {
 }
 
 // ── Carga ───────────────────────────────────────────────────
+// Deja cargado todo lo que hace falta para calcular (sin dibujar). Devuelve false si no se pudo.
+async function mppAsegurar() {
+  try { const d = parseFloat(localStorage.getItem(MPP_LS)); if (d >= 0) _mppDias = d; } catch (e) { /* ok */ }
+  if (typeof mpfDatosBase !== 'function' || !(await mpfDatosBase())) return false;
+  const hoy = pmHoy().slice(0, 7);
+  _mppApr = null; _mppInvIni = {};
+  const per = await pmDB.get('mps_periodos', { mes: hoy + '-01' });
+  const periodo = per && per[0];
+  if (periodo) {
+    const inv = await pmDB.get('mps_inventario', { periodo_id: periodo.id });
+    (inv || []).forEach(r => { _mppInvIni[r.producto_id] = Number(r.inv_inicial) || 0; });
+    if (periodo.estado === 'aprobado') {
+      const est = await pmDB.get('mps_estimado', { periodo_id: periodo.id });
+      _mppApr = {};
+      (est || []).forEach(r => { _mppApr[r.producto_id] = (_mppApr[r.producto_id] || 0) + (Number(r.cantidad) || 0); });
+    }
+  }
+  return true;
+}
+
 async function mppCargar() {
   const root = document.getElementById('mpp-root');
   if (!root) return;
   const req = ++_mppReq;
-  try { const d = parseFloat(localStorage.getItem(MPP_LS)); if (d >= 0) _mppDias = d; } catch (e) { /* ok */ }
   root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando...</div>';
   try {
-    if (typeof mpfDatosBase !== 'function' || !(await mpfDatosBase())) { root.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>No se pudieron cargar los datos del forecast y de Costos</div>'; return; }
-    const hoy = pmHoy().slice(0, 7);
-    _mppApr = null; _mppInvIni = {};
-    const per = await pmDB.get('mps_periodos', { mes: hoy + '-01' });
-    const periodo = per && per[0];
-    if (periodo) {
-      const inv = await pmDB.get('mps_inventario', { periodo_id: periodo.id });
-      (inv || []).forEach(r => { _mppInvIni[r.producto_id] = Number(r.inv_inicial) || 0; });
-      if (periodo.estado === 'aprobado') {
-        const est = await pmDB.get('mps_estimado', { periodo_id: periodo.id });
-        _mppApr = {};
-        (est || []).forEach(r => { _mppApr[r.producto_id] = (_mppApr[r.producto_id] || 0) + (Number(r.cantidad) || 0); });
-      }
-    }
+    if (!(await mppAsegurar())) { root.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>No se pudieron cargar los datos del forecast y de Costos</div>'; return; }
   } catch (e) {
     if (req !== _mppReq) return;
     console.warn('[mppCargar]', e.message);
@@ -73,6 +79,20 @@ async function mppCargar() {
   }
   if (req !== _mppReq) return;
   mppRender();
+}
+
+// Plan de producción de los 12 meses con los datos ya cargados (lo usa también el plan de capacidad).
+function mppPlan() {
+  const hoy = pmHoy().slice(0, 7);
+  const meses = Array.from({ length: 12 }, (_, i) => _cstBudSumarMes(hoy, i));
+  const mesSig = _cstBudSumarMes(hoy, 12);
+  const dem0 = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
+  // El mes 13 (solo sirve para el inventario final del mes 12) se estima igual al mes 12, salvo que ya tenga budget o forecast.
+  const dem = (pid, ym) => { if (ym !== mesSig) return dem0(pid, ym); const v = dem0(pid, ym); return v > 0 ? v : dem0(pid, meses[11]); };
+  const pids = _cstRutProd.map(p => p.id);
+  const R = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias);
+  const C = cstBudCalcular((pid, ym) => (R.prod[pid] && R.prod[pid][ym]) || 0, meses);
+  return { hoy, meses, mesSig, dem, pids, R, C };
 }
 
 function mppDias(v) {
@@ -89,14 +109,8 @@ function mppRender() {
   const root = document.getElementById('mpp-root');
   if (!root) return;
   if (!_cstRutProd.length) { root.innerHTML = '<div class="ph"><span class="ph-icon">🍞</span>No hay productos activos en Maestros</div>'; return; }
-  const hoy = pmHoy().slice(0, 7);
-  const meses = Array.from({ length: 12 }, (_, i) => _cstBudSumarMes(hoy, i));
-  const mesSig = _cstBudSumarMes(hoy, 12);
-  const dem0 = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
-  // El mes 13 (solo sirve para el inventario final del mes 12) se estima igual al mes 12, salvo que ya tenga budget o forecast.
-  const dem = (pid, ym) => { if (ym !== mesSig) return dem0(pid, ym); const v = dem0(pid, ym); return v > 0 ? v : dem0(pid, meses[11]); };
-  const pids = _cstRutProd.map(p => p.id);
-  const R = _mppRes = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias);
+  const { hoy, meses, mesSig, dem, pids, R, C } = mppPlan();
+  _mppRes = R;
   const M = _mppVista === 'dem' ? R.dem : _mppVista === 'inv' ? R.inv : R.prod;
   const CEL = 'padding:4px 6px;border-bottom:1px solid #E2E8F0;font-size:12px';
   const MONO = ";text-align:right;font-family:'DM Mono',monospace;white-space:nowrap";
@@ -111,7 +125,6 @@ function mppRender() {
   const filas = grupos.map(g => `
     <tr style="background:#F1F5F9"><td style="${CEL};font-weight:600">${pmEsc(g.nombre)}</td>${meses.map(() => `<td style="${CEL}"></td>`).join('')}</tr>
     ${g.prods.map(p => `<tr><td style="${CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
-  const C = cstBudCalcular((pid, ym) => (R.prod[pid] && R.prod[pid][ym]) || 0, meses);
   const suma = (mat, ym) => pids.reduce((a, pid) => a + (mat[pid][ym] || 0), 0);
   const col = { ok: 'var(--green,#22A06B)', medio: '#B45309', alto: 'var(--red)' };
   const pie = (lbl, fn, bold) => `<tr style="background:#F8FAFC"><td style="${CEL};font-weight:600">${lbl}</td>${meses.map((ym, i) => { const r = fn(ym, i); return `<td style="${CEL}${MONO};${bold ? 'font-weight:600' : ''};color:${r.c || ''}" title="${r.t || ''}">${r.v}</td>`; }).join('')}</tr>`;
