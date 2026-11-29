@@ -370,7 +370,7 @@ function mktProdRender() {
     const atrActuales = (_mktProdAtr[p.id] || []).map(x => x.atributo_id);
     const atrChips = _mktAtr.map(a => `
       <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--cream2);margin-right:10px;cursor:pointer">
-        <input type="checkbox" ${atrActuales.includes(a.id) ? 'checked' : ''}
+        <input type="checkbox" data-prod="${p.id}" data-atr="${a.id}" ${atrActuales.includes(a.id) ? 'checked' : ''}
           onchange="mktProdToggleAtributo('${p.id}','${a.id}',this.checked)">
         ${pmEsc(a.nombre)}
       </label>`).join('');
@@ -471,10 +471,30 @@ async function mktProdSetEstilo(prodId, estId) {
   }
 }
 
+// Atributos mutuamente excluyentes (solo uno del par por producto).
+// Los demás (masa madre/levadura, vegano, integral...) son libres.
+const MKT_ATR_EXCLUYENTES = ['CON_GLUTEN', 'SIN_GLUTEN'];
+
 async function mktProdToggleAtributo(prodId, atrId, checked) {
   if (!_mktProdAtr[prodId]) _mktProdAtr[prodId] = [];
   try {
     if (checked) {
+      // Si es del par excluyente, quita primero el opuesto (en Supabase, en memoria y en pantalla)
+      const atr = _mktAtr.find(a => a.id === atrId);
+      if (atr && MKT_ATR_EXCLUYENTES.includes(atr.codigo)) {
+        const otrosIds = _mktAtr
+          .filter(a => MKT_ATR_EXCLUYENTES.includes(a.codigo) && a.id !== atrId)
+          .map(a => a.id);
+        for (const otroId of otrosIds) {
+          const i = _mktProdAtr[prodId].findIndex(x => x.atributo_id === otroId);
+          if (i >= 0) {
+            await pmDB.hardDelete('producto_atributo', _mktProdAtr[prodId][i].id);
+            _mktProdAtr[prodId].splice(i, 1);
+          }
+          document.querySelectorAll('input[data-prod="' + prodId + '"][data-atr="' + otroId + '"]')
+            .forEach(cb => { cb.checked = false; });
+        }
+      }
       const rows = await pmDB.insert('producto_atributo', { producto_id: prodId, atributo_id: atrId });
       if (rows?.[0]) _mktProdAtr[prodId].push({ id: rows[0].id, atributo_id: atrId });
       pmToast('Atributo agregado ✓');
