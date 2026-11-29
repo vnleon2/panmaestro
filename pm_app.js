@@ -6,7 +6,35 @@
 // tal como estaba el bloque de auth original al final de index.html.
 
 // ── TAB NAVIGATION ──────────────────────────────────────────
-function showTab(id) {
+// ── Pantalla anterior (flecha ← de la barra superior y botón/gesto «atrás» del teléfono) ──
+let _navStack = [];      // pantallas por las que se pasó, la última es la anterior
+let _navActual = null;
+
+function navBotonAtras() {
+  const b = document.getElementById('nav-atras');
+  if (b) b.style.display = _navStack.length ? 'flex' : 'none';
+}
+function navAtras() {
+  if (!_navStack.length) return;
+  try { history.back(); } catch (e) { const prev = _navStack.pop(); if (prev) showTab(prev, true); }
+}
+window.addEventListener('popstate', e => {
+  const t = e.state && e.state.tab;
+  if (!t) { const prev = _navStack.pop(); if (prev) showTab(prev, true); return; }
+  if (t === _navActual) return;
+  const i = _navStack.lastIndexOf(t);
+  if (i >= 0) _navStack.length = i; else if (_navActual) _navStack.push(_navActual);
+  showTab(t, true);
+});
+
+function showTab(id, desdeAtras) {
+  if (!desdeAtras && _navActual && _navActual !== id) {
+    _navStack.push(_navActual);
+    if (_navStack.length > 40) _navStack.shift();
+    try { history.pushState({ tab: id }, ''); } catch (e) { /* sin historial: la flecha igual funciona */ }
+  }
+  _navActual = id;
+  navBotonAtras();
   document.querySelectorAll('.page').forEach(p => {
     p.classList.remove('on');
     p.style.display = 'none';
