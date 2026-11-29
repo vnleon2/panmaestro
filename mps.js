@@ -42,6 +42,7 @@ let _mpsPerPorMes = {};      // 'YYYY-MM' -> fila de mps_periodos (solo los que 
 let _mpsProductos = [];      // panes activos [{ id, codigo, nombre, peso_g }]
 let _mpsEst = {};            // producto_id -> { comercial, domestico, feria }  (mes abierto)
 let _mpsInv = {};            // producto_id -> inventario inicial               (mes abierto)
+let _mpsFor = {};            // producto_id -> { un, fuente } demanda del rolling forecast (mes abierto, solo lectura)
 let _mpsCal = [];            // filas de mps_calendario
 let _mpsExc = [];            // filas de mps_excepciones
 let _mpsReq = 0;             // contador para descartar cargas viejas si se cambia de mes rápido
@@ -124,6 +125,62 @@ function mpsPonerValor(pid, col, v) {
   _mpsEst[pid][col] = v;
 }
 
+// Forecast del mes para un pan (0 si no hay). Es de Ventas: aquí solo se consulta.
+function mpsForecast(pid) { return Number((_mpsFor[pid] || {}).un) || 0; }
+
+function mpsTotalCanales(pid) {
+  return MPS_CANALES.reduce((a, c) => a + mpsValor(pid, c.id), 0);
+}
+
+// Demanda que usa el MPS: el total del forecast manda mientras el mes es borrador;
+// con el mes aprobado manda lo aprobado (no se mueve aunque el forecast cambie).
+// Si el pan no tiene forecast, se usa lo que haya en canales.
+function mpsDemanda(pid) {
+  const tc = mpsTotalCanales(pid);
+  if (mpsBloqueado()) return tc;
+  const f = mpsForecast(pid);
+  return f > 0 ? f : tc;
+}
+
+// Lo que hay que producir en el mes: demanda menos inventario inicial (nunca negativo).
+function mpsRequerimiento(pid) {
+  return Math.max(0, mpsDemanda(pid) - mpsValor(pid, 'inv'));
+}
+
+// Diferencia entre el forecast y lo repartido en canales (positivo = falta repartir).
+function mpsSinRepartir(pid) {
+  const f = Math.round(mpsForecast(pid));
+  return f > 0 ? f - Math.round(mpsTotalCanales(pid)) : 0;
+}
+
+// Reparte un total entero según pesos; la suma da siempre el total (método del mayor resto).
+function mpsRepartir(total, pesos) {
+  const t = Math.round(Number(total) || 0);
+  const s = pesos.reduce((a, w) => a + (Number(w) || 0), 0);
+  if (t <= 0 || s <= 0) return pesos.map(() => 0);
+  const exacto = pesos.map(w => t * (Number(w) || 0) / s);
+  const base = exacto.map(Math.floor);
+  let resto = t - base.reduce((a, b) => a + b, 0);
+  exacto.map((x, i) => ({ i, f: x - Math.floor(x) }))
+    .sort((a, b) => b.f - a.f || a.i - b.i)
+    .forEach(o => { if (resto > 0) { base[o.i]++; resto--; } });
+  return base;
+}
+
+// Filas de mps_venta_real → mezcla por canal de cada pan y mezcla general.
+function mpsMezclaDeFilas(filas) {
+  const porPan = {}, general = {};
+  MPS_CANALES.forEach(c => { general[c.id] = 0; });
+  (filas || []).forEach(r => {
+    const q = Number(r.cantidad) || 0;
+    if (!(r.canal in general) || q <= 0) return;
+    if (!porPan[r.producto_id]) { porPan[r.producto_id] = {}; MPS_CANALES.forEach(c => { porPan[r.producto_id][c.id] = 0; }); }
+    porPan[r.producto_id][r.canal] += q;
+    general[r.canal] += q;
+  });
+  return { porPan, general };
+}
+
 function mpsBloqueado() {
   const p = _mpsPerPorMes[_mpsMes];
   return !!(p && p.estado === 'aprobado');
@@ -185,11 +242,14 @@ async function mpsCargar() {
   if (!pmDB.disponible()) { pmToast('Sin conexión a Supabase', 'err'); }
   if (hoja) hoja.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando...</div>';
   try {
-    const [productos, cal, exc, per] = await Promise.all([
+    const [productos, cal, exc, per, dem] = await Promise.all([
       pmDB.productos.listarPanes(),
       pmDB.get('mps_calendario'),
       pmDB.get('mps_excepciones'),
-      pmDB.get('mps_periodos', { mes: mes + '-01' })
+      pmDB.get('mps_periodos', { mes: mes + '-01' }),
+      // El forecast es de Ventas: si no se puede leer, la hoja sigue funcionando sin esa columna.
+      (typeof mpfDemandaMes === 'function' ? mpfDemandaMes(mes) : Promise.resolve({}))
+        .catch(e => { console.warn('[mpsCargar forecast]', e.message); return {}; })
     ]);
     let est = [], inv = [];
     const periodo = (per && per[0]) || null;
@@ -208,6 +268,7 @@ async function mpsCargar() {
     _mpsExc = exc || [];
     if (periodo) _mpsPerPorMes[mes] = periodo; else delete _mpsPerPorMes[mes];
     _mpsEst = {}; _mpsInv = {};
+    _mpsFor = dem || {};
     (est || []).forEach(r => {
       if (!_mpsEst[r.producto_id]) _mpsEst[r.producto_id] = {};
       _mpsEst[r.producto_id][r.canal] = Number(r.cantidad) || 0;
@@ -277,25 +338,30 @@ function mpsRender() {
   const filas = _mpsProductos.map((p, i) => `
     <tr>
       <td><b>${pmEsc(p.nombre)}</b><span class="mps-sub">${pmEsc(p.codigo || '')}${p.peso_g ? '' : ' · <span style="color:var(--red)">sin peso</span>'}</span></td>
+      <td class="mps-n" id="mps-for-${i}" style="background:#F4F7F2">—</td>
       ${celda(p, i, 'comercial')}${celda(p, i, 'domestico')}${celda(p, i, 'feria')}
       <td class="mps-n" id="mps-tot-${i}">0</td>
+      <td class="mps-n" id="mps-sr-${i}">—</td>
       <td class="mps-n" id="mps-kg-${i}">—</td>
       ${celda(p, i, 'inv')}
+      <td class="mps-n" id="mps-req-${i}" style="font-weight:700">0</td>
     </tr>`).join('');
-  hoja.innerHTML = `<div class="mps-wrap"><table class="mps-tbl">
+  hoja.innerHTML = `<div id="mps-aviso"></div><div class="mps-wrap"><table class="mps-tbl">
     <thead><tr>
       <th>Pan</th>
+      <th>Forecast<span class="mps-sub">manda el total</span></th>
       ${MPS_CANALES.map(mpsCabeceraCanal).join('')}
-      <th>Total ud</th><th>Kilos netos</th><th>Inv. inicial<span class="mps-sub">unidades</span></th>
+      <th>Total ud<span class="mps-sub">suma canales</span></th><th>Sin repartir</th><th>Kilos netos</th><th>Inv. inicial<span class="mps-sub">unidades</span></th><th>A producir<span class="mps-sub">forecast − inv.</span></th>
     </tr></thead>
     <tbody>${filas}</tbody>
     <tfoot>
-      <tr><td>Total unidades</td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-u-${c.id}">0</td>`).join('')}<td class="mps-n" id="mps-ft-u-total">0</td><td></td><td class="mps-n" id="mps-ft-inv">0</td></tr>
-      <tr><td>Kilos netos</td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-k-${c.id}">0</td>`).join('')}<td></td><td class="mps-n" id="mps-ft-k-total">0</td><td></td></tr>
-      <tr><td>≈ ud por día de entrega</td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-d-${c.id}">—</td>`).join('')}<td></td><td></td><td></td></tr>
+      <tr><td>Total unidades</td><td class="mps-n" id="mps-ft-f">0</td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-u-${c.id}">0</td>`).join('')}<td class="mps-n" id="mps-ft-u-total">0</td><td></td><td></td><td class="mps-n" id="mps-ft-inv">0</td><td class="mps-n" id="mps-ft-req">0</td></tr>
+      <tr><td>Kilos netos</td><td></td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-k-${c.id}">0</td>`).join('')}<td></td><td></td><td class="mps-n" id="mps-ft-k-total">0</td><td></td><td class="mps-n" id="mps-ft-k-req">0</td></tr>
+      <tr><td>≈ ud por día de entrega</td><td></td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-d-${c.id}">—</td>`).join('')}<td></td><td></td><td></td><td></td><td></td></tr>
     </tfoot>
   </table></div>
   <div style="font-size:11px;color:var(--cream2);margin-top:8px">
+    El <b>forecast</b> lo fija Ventas (rolling forecast) y es el que manda: el reparto por canal es referencial y lo puedes modificar. «Repartir el forecast» lo distribuye según la mezcla real de los últimos 3 meses cerrados.
     Tab / Enter / flechas para moverte. Podés pegar un bloque desde Excel: las columnas deben ir en el orden Comercial · Doméstico · Feria · Inv. inicial.
     Los kilos salen de unidades × peso del pan (campo "Peso g" de Maestros).
   </div>`;
@@ -306,10 +372,15 @@ function mpsRender() {
 // Recalcula totales y kilos leyendo el estado en memoria; no vuelve a dibujar
 // la hoja (así no se pierde el foco ni la posición mientras se escribe).
 function mpsActualizarTotales() {
-  const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  const setTxt = (id, t, color, title) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = t; el.style.color = color || ''; el.title = title || '';
+  };
   const uCanal = { comercial: 0, domestico: 0, feria: 0 };
   const kCanal = { comercial: 0, domestico: 0, feria: 0 };
-  let uTotal = 0, kTotal = 0, invTotal = 0, conEstimado = 0;
+  let uTotal = 0, kTotal = 0, invTotal = 0, conEstimado = 0, fTotal = 0, reqTotal = 0, kReq = 0, desv = 0;
+  const FUENTE = { real: 'Vendido real', forecast: 'Forecast corregido por Ventas', budget: 'Budget (sin corrección en el forecast)' };
   _mpsProductos.forEach((p, i) => {
     let uFila = 0;
     MPS_CANALES.forEach(c => {
@@ -323,6 +394,17 @@ function mpsActualizarTotales() {
     if (uFila > 0) conEstimado++;
     setTxt('mps-tot-' + i, uFila ? mpsFmt(uFila, 1) : '0');
     setTxt('mps-kg-' + i, p.peso_g ? (kFila ? mpsFmt(kFila, 1) : '0') : '—');
+    // Forecast, lo que falta repartir y lo que hay que producir
+    const f = mpsForecast(p.id);
+    fTotal += f;
+    setTxt('mps-for-' + i, f > 0 ? mpsFmt(f, 0) : '—', '', f > 0 ? FUENTE[(_mpsFor[p.id] || {}).fuente] || '' : 'Ventas no tiene forecast ni budget para este pan');
+    const sr = mpsSinRepartir(p.id);
+    if (f > 0 && sr === 0) setTxt('mps-sr-' + i, '✓', 'var(--green)', 'Los canales suman el forecast');
+    else if (f > 0) { desv++; setTxt('mps-sr-' + i, (sr > 0 ? '+' : '') + mpsFmt(sr, 0), 'var(--red)', sr > 0 ? 'Faltan ' + sr + ' ud por repartir en canales' : 'Los canales se pasan del forecast por ' + (-sr) + ' ud'); }
+    else setTxt('mps-sr-' + i, '—');
+    const req = mpsRequerimiento(p.id);
+    reqTotal += req; kReq += mpsKilos(req, p.peso_g);
+    setTxt('mps-req-' + i, req ? mpsFmt(req, 0) : '0', '', 'Demanda ' + mpsFmt(mpsDemanda(p.id), 0) + ' − inventario inicial ' + mpsFmt(mpsValor(p.id, 'inv'), 0));
   });
   MPS_CANALES.forEach(c => {
     const dias = mpsFechasEntrega(_mpsMes, c.id, _mpsCal, _mpsExc).length;
@@ -330,15 +412,27 @@ function mpsActualizarTotales() {
     setTxt('mps-ft-k-' + c.id, mpsFmt(kCanal[c.id], 1));
     setTxt('mps-ft-d-' + c.id, dias ? mpsFmt(uCanal[c.id] / dias, 1) : '—');
   });
+  setTxt('mps-ft-f', mpsFmt(fTotal, 0));
   setTxt('mps-ft-u-total', mpsFmt(uTotal, 1));
   setTxt('mps-ft-k-total', mpsFmt(kTotal, 1));
   setTxt('mps-ft-inv', mpsFmt(invTotal, 1));
+  setTxt('mps-ft-req', mpsFmt(reqTotal, 0));
+  setTxt('mps-ft-k-req', mpsFmt(kReq, 1));
   const stats = document.getElementById('mps-stats');
   if (stats) {
     stats.innerHTML = `
-      <div class="stat"><div class="stat-lbl">Unidades del mes</div><div class="stat-val">${mpsFmt(uTotal, 1)}</div></div>
-      <div class="stat"><div class="stat-lbl">Kilos netos</div><div class="stat-val">${mpsFmt(kTotal, 1)}</div></div>
+      <div class="stat"><div class="stat-lbl">Forecast del mes</div><div class="stat-val">${mpsFmt(fTotal, 0)}</div><div class="stat-sub">unidades · Ventas</div></div>
+      <div class="stat"><div class="stat-lbl">A producir</div><div class="stat-val">${mpsFmt(reqTotal, 0)}</div><div class="stat-sub">${mpsFmt(kReq, 1)} kg netos</div></div>
+      <div class="stat"><div class="stat-lbl">Unidades por canal</div><div class="stat-val">${mpsFmt(uTotal, 1)}</div><div class="stat-sub">${mpsFmt(kTotal, 1)} kg netos</div></div>
       <div class="stat"><div class="stat-lbl">Panes con estimado</div><div class="stat-val">${conEstimado}</div><div class="stat-sub">de ${_mpsProductos.length}</div></div>`;
+  }
+  // Aviso: el forecast manda; si los canales no lo suman, se dice
+  const av = document.getElementById('mps-aviso');
+  if (av) {
+    const cuando = desv === 1 ? '1 pan' : desv + ' panes';
+    if (desv && mpsBloqueado()) av.innerHTML = `<div class="card" style="border-color:#B45309;padding:8px 12px;margin-bottom:8px;font-size:12px;color:#B45309">⚠ Mes aprobado: el forecast de hoy difiere de lo aprobado en ${cuando}. El mes no se mueve; si quieres alinearlo, reábrelo.</div>`;
+    else if (desv) av.innerHTML = `<div class="card" style="border-color:var(--red);padding:8px 12px;margin-bottom:8px;font-size:12px;color:var(--red)">⚠ ${cuando} con los canales distintos al forecast. El total del mes lo manda el forecast: usa «Repartir el forecast» o ajusta los canales a mano.</div>`;
+    else av.innerHTML = '';
   }
 }
 
@@ -356,6 +450,8 @@ function mpsEncabezado() {
   if (btnA) btnA.textContent = aprobado ? '🔓 Reabrir' : '✔ Aprobar mes';
   const btnC = document.getElementById('mps-btn-copiar');
   if (btnC) btnC.disabled = aprobado;
+  const btnR = document.getElementById('mps-btn-repartir');
+  if (btnR) btnR.disabled = aprobado;
   const tit = document.getElementById('mps-mes-txt');
   if (tit) tit.textContent = _mpsMes ? mpsMesTxt(_mpsMes) : '';
 }
@@ -520,6 +616,61 @@ async function mpsCopiarAnterior() {
   } catch (e) {
     pmToast('No se pudo copiar: ' + e.message, 'err');
   }
+}
+
+// ── Repartir el forecast por canal ──
+// Mezcla real por canal de los últimos 3 meses cerrados (los 3 anteriores al mes en curso).
+async function mpsMezclaReal() {
+  const hoy = mpsMesActual();
+  const desde = mpsMesDesplazar(hoy, -3);
+  const filas = [];
+  for (let off = 0; ; off += 1000) {
+    const r = await pmDB.get('mps_venta_real', {}, `*&fecha=gte.${desde}-01&fecha=lt.${hoy}-01&order=fecha.asc&limit=1000&offset=${off}`);
+    (r || []).forEach(x => filas.push(x));
+    if (!r || r.length < 1000) break;
+  }
+  return mpsMezclaDeFilas(filas);
+}
+
+// Distribuye el forecast de cada pan entre los canales para que sumen exacto el total.
+// Si el pan ya tenía un reparto, se respeta su proporción; si no, se usa la mezcla real
+// del pan, y si tampoco tiene historia, la mezcla general. Todo queda modificable.
+async function mpsRepartirForecast() {
+  if (mpsBloqueado()) return;
+  const mes = _mpsMes;
+  const pend = _mpsProductos.filter(p => mpsSinRepartir(p.id) !== 0);
+  if (!pend.length) { pmToast(Object.keys(_mpsFor).length ? 'Nada que repartir: los canales ya suman el forecast' : 'Ventas no tiene forecast para este mes', 'ok'); return; }
+  let mezcla;
+  try { mezcla = await mpsMezclaReal(); }
+  catch (e) { pmToast('No se pudo leer el historial por canal: ' + e.message, 'err'); return; }
+  if (mes !== _mpsMes) return;
+  const conPrevio = pend.filter(p => mpsTotalCanales(p.id) > 0).length;
+  if (conPrevio && !confirm(`Se ajustarán ${pend.length} panes para que los canales sumen el forecast (${conPrevio} ya tenían cantidades: se mantiene su proporción). ¿Continuar?`)) return;
+  const cambios = [];
+  let porHistoria = 0, porProporcion = 0, porGeneral = 0, sinBase = 0;
+  const sumaW = w => MPS_CANALES.reduce((a, c) => a + (w[c.id] || 0), 0);
+  pend.forEach(p => {
+    const actual = {}; MPS_CANALES.forEach(c => { actual[c.id] = mpsValor(p.id, c.id); });
+    let pesos;
+    if (sumaW(actual) > 0) { pesos = actual; porProporcion++; }
+    else if (mezcla.porPan[p.id] && sumaW(mezcla.porPan[p.id]) > 0) { pesos = mezcla.porPan[p.id]; porHistoria++; }
+    else if (sumaW(mezcla.general) > 0) { pesos = mezcla.general; porGeneral++; }
+    else { sinBase++; return; }
+    const rep = mpsRepartir(mpsForecast(p.id), MPS_CANALES.map(c => pesos[c.id] || 0));
+    MPS_CANALES.forEach((c, i) => {
+      if (rep[i] === mpsValor(p.id, c.id)) return;
+      mpsPonerValor(p.id, c.id, rep[i]);
+      cambios.push({ pid: p.id, col: c.id, v: rep[i] });
+    });
+  });
+  mpsRender();
+  if (cambios.length) mpsGuardar(cambios);
+  const partes = [];
+  if (porHistoria) partes.push(porHistoria + ' por su mezcla real');
+  if (porProporcion) partes.push(porProporcion + ' por su proporción actual');
+  if (porGeneral) partes.push(porGeneral + ' por la mezcla general (sin historia propia)');
+  if (sinBase) partes.push(sinBase + ' sin historia de ventas: reparte a mano');
+  pmToast('Forecast repartido ✓ ' + partes.join(' · '), sinBase ? 'err' : 'ok', 6000);
 }
 
 // ── Aprobar / reabrir el mes ──
