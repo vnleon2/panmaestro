@@ -371,6 +371,34 @@ function mpsRender() {
   </div>`;
   mpsActualizarTotales();
   mpsEncabezado();
+  mpsFiltrar();
+}
+
+// Filtro de filas: todos / solo con estimado / solo sin estimado.
+// "Con estimado" = la suma de los canales es mayor que cero. Se aplica al
+// pulsar el botón o al redibujar la hoja, no mientras se escribe (para que
+// una fila no desaparezca bajo los dedos).
+let _mpsFiltro = 'todos';
+function mpsCambiarFiltro() {
+  _mpsFiltro = _mpsFiltro === 'todos' ? 'con' : _mpsFiltro === 'con' ? 'sin' : 'todos';
+  mpsFiltrar();
+}
+function mpsFiltrar() {
+  let vistas = 0;
+  _mpsProductos.forEach((p, i) => {
+    const tr = document.getElementById('mps-row-' + i);
+    if (!tr) return;
+    const tiene = MPS_CANALES.reduce((a, c) => a + mpsValor(p.id, c.id), 0) > 0;
+    const ver = _mpsFiltro === 'todos' || (_mpsFiltro === 'con' ? tiene : !tiene);
+    tr.style.display = ver ? '' : 'none';
+    if (ver) vistas++;
+  });
+  const b = document.getElementById('mps-btn-filtro');
+  if (b) {
+    b.textContent = _mpsFiltro === 'con' ? '👁 Solo con estimado (' + vistas + ') · tocar para cambiar'
+      : _mpsFiltro === 'sin' ? '👁 Solo sin estimado (' + vistas + ') · tocar para cambiar'
+      : '👁 Todos los panes (' + vistas + ') · tocar para filtrar';
+  }
 }
 
 // Recalcula totales y kilos leyendo el estado en memoria; no vuelve a dibujar
