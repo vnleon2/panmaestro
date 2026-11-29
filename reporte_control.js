@@ -319,28 +319,50 @@ async function rcBuscarPedido(ventaId) {
   const f = _rcPorId[ventaId];
   if (!f) return;
   try {
-    const nom = encodeURIComponent(String(f.cliente || '').replace(/[,()*%]/g, ' ').trim());
-    const cands = await pmDB.get('pedidos', {}, `*&tipo=eq.${f.tipoRaw}&cliente_nom=ilike.${nom}`) || [];
-    if (!cands.length) { pmToast('No hay pedidos de ' + f.cliente + ' de tipo ' + f.tipoRaw, 'err'); return; }
-    const ids = cands.map(p => p.id);
-    const [lins, vend] = await Promise.all([_rcTraerPorIds('pedido_lineas', 'pedido_id', ids), _rcTraerPorIds('ventas', 'pedido_id', ids)]);
-    const ocupados = new Set((vend || []).map(v => v.pedido_id));
-    const sub = {};
-    lins.forEach(l => { sub[l.pedido_id] = (sub[l.pedido_id] || 0) + (parseFloat(l.precio_applied) || 0) * (parseFloat(l.cantidad) || 0); });
-    const buenos = cands.filter(p => {
-      if (ocupados.has(p.id)) return false;
-      const s = sub[p.id] || 0;
-      const conEnvio = typeof pmTotalDesde === 'function' ? pmTotalDesde(s, Number(p.envio_monto) || 0) : s;
-      return Math.abs(s - f.venta) <= 1 || Math.abs(conEnvio - f.venta) <= 1;
-    });
-    if (!buenos.length) { pmToast('No encontré un pedido de ' + f.cliente + ' por ' + pmMoney(Math.round(f.venta)) + ' sin venta', 'err'); return; }
-    const txt = p => `${p.numero_pedido || '(sin número)'} · tomado ${_rcFmtFecha(String(p.fecha || '').slice(0, 10))}${p.fecha_entrega ? ' · entrega ' + _rcFmtFecha(String(p.fecha_entrega).slice(0, 10)) : ''}`;
+    const limpio = String(f.cliente || '').replace(/[,()*%]/g, ' ').trim();
+    const palabra = (limpio.split(/\s+/).find(w => w.length >= 3) || limpio);
+    const dia = f.fecha || pmHoy();
+    const desdeF = typeof pmSumarDias === 'function' ? pmSumarDias(dia, -60) : '2000-01-01';
+    const hastaF = typeof pmSumarDias === 'function' ? pmSumarDias(dia, 2) : '2999-12-31';
+    // 1) mismo tipo y nombre parecido (contiene la primera palabra); 2) si no, mismo tipo en ±60 días
+    let cands = palabra ? (await pmDB.get('pedidos', {}, `*&tipo=eq.${f.tipoRaw}&cliente_nom=ilike.*${encodeURIComponent(palabra)}*`) || []) : [];
+    let porNombre = true;
+    const calcular = async lista => {
+      const ids = lista.map(p => p.id);
+      const [lins, vend] = await Promise.all([_rcTraerPorIds('pedido_lineas', 'pedido_id', ids), _rcTraerPorIds('ventas', 'pedido_id', ids)]);
+      const ocupados = new Set((vend || []).map(v => v.pedido_id));
+      const sub = {};
+      lins.forEach(l => { sub[l.pedido_id] = (sub[l.pedido_id] || 0) + (parseFloat(l.precio_applied) || 0) * (parseFloat(l.cantidad) || 0); });
+      const libres = lista.filter(p => !ocupados.has(p.id));
+      const iguales = libres.filter(p => {
+        const t = sub[p.id] || 0;
+        const conEnvio = typeof pmTotalDesde === 'function' ? pmTotalDesde(t, Number(p.envio_monto) || 0) : t;
+        return Math.abs(t - f.venta) <= 1 || Math.abs(conEnvio - f.venta) <= 1;
+      });
+      calcular.libres = libres;
+      calcular.sub = sub;
+      return iguales;
+    };
+    let buenos = cands.length ? await calcular(cands) : [];
+    // Si corregiste el pedido después de cobrarlo, el monto ya no coincide: se ofrecen los
+    // pedidos de ese cliente que todavía no tienen venta, marcando la diferencia.
+    const libresNombre = cands.length ? (calcular.libres || []).slice() : [];
+    const subNombre = Object.assign({}, calcular.sub || {});
+    let aproximado = false;
+    if (!buenos.length) {
+      porNombre = false;
+      cands = await pmDB.get('pedidos', {}, `*&tipo=eq.${f.tipoRaw}&fecha=gte.${desdeF}&fecha=lte.${hastaF}`) || [];
+      buenos = cands.length ? await calcular(cands) : [];
+    }
+    if (!buenos.length && libresNombre.length) { buenos = libresNombre; aproximado = true; porNombre = true; }
+    const txt = p => `${p.cliente_nom || '(sin cliente)'} · ${p.numero_pedido || '(sin número)'}${aproximado ? ' · hoy suma ' + pmMoney(Math.round(subNombre[p.id] || 0)) + ' (la venta fue ' + pmMoney(Math.round(f.venta)) + ')' : ''} · tomado ${_rcFmtFecha(String(p.fecha || '').slice(0, 10))}${p.fecha_entrega ? ' · entrega ' + _rcFmtFecha(String(p.fecha_entrega).slice(0, 10)) : ''}`;
     let elegido = buenos[0];
     if (buenos.length > 1) {
-      const n = parseInt(prompt('Hay ' + buenos.length + ' pedidos posibles de ' + f.cliente + '. Escribe el número de la opción:\n\n' + buenos.map((p, i) => (i + 1) + ') ' + txt(p)).join('\n')), 10);
+      const n = parseInt(prompt('Hay ' + buenos.length + ' pedidos posibles por ese monto' + (porNombre ? ' de ' + f.cliente : '') + '. Escribe el número de la opción:\n\n' + buenos.map((p, i) => (i + 1) + ') ' + txt(p)).join('\n')), 10);
       if (!n || !buenos[n - 1]) return;
       elegido = buenos[n - 1];
-    } else if (!confirm('Vincular la venta de ' + f.cliente + ' (' + pmMoney(Math.round(f.venta)) + ') con el pedido:\n\n' + txt(elegido))) return;
+    } else if (buenos.length === 1 && !confirm((aproximado ? 'OJO: el monto del pedido cambió desde que se cobró.\n\n' : '') + 'Vincular la venta de ' + f.cliente + ' (' + pmMoney(Math.round(f.venta)) + ') con el pedido:\n\n' + txt(elegido))) return;
+    if (!buenos.length) { pmToast('No encontré un pedido de tipo ' + f.tipoRaw + ' por ' + pmMoney(Math.round(f.venta)) + ' sin venta (revisé ±60 días)', 'err'); return; }
     await pmDB.update('ventas', ventaId, { pedido_id: elegido.id });
     pmToast('Venta vinculada al pedido ✓', 'ok');
     rcActualizar();
