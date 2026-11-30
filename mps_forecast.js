@@ -2,7 +2,7 @@
 // Prefijo de función: mpf
 //
 // DISEÑO: el MPS como rolling forecast, con la misma matriz del Budget de ventas (Costos).
-//   · Meses ya vividos: se llenan solos con lo realmente vendido (mps_venta_real), sin canales; no se editan.
+//   · Meses ya vividos: se llenan solos con lo realmente VENDIDO = PAGADO (ventas_reales_matriz), sin canales; no se editan.
 //   · Mes en curso y siguientes: valen lo que diga el budget hasta que se corrijan a mano. Lo corregido
 //     queda en mps_forecast (sql_mps_forecast.sql). Borrar la celda vuelve al budget.
 //   · El budget NUNCA cambia solo: aquí solo se lee.

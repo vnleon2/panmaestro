@@ -143,18 +143,22 @@ async function cstBudAsegurarCostos() {
   return true;
 }
 
-// Ventas reales (mps_venta_real) sumadas por mes y producto, de 'desde' (incluido) a 'hasta' (excluido), 'AAAA-MM'.
-// Devuelve { 'AAAA-MM': { producto_id: unidades } }. Lee de 1000 en 1000 para no quedarse corto.
+// Ventas REALES = PAGADAS (regla contable: venta real = pedido pagado, en el mes de fecha_pago; los reversos restan),
+// por mes y producto, de 'desde' (incluido) a 'hasta' (excluido), 'AAAA-MM'.
+// Sale de la consulta ventas_reales_matriz(año) (sql_ventas_reales.sql), la misma del reporte Ventas reales.
+// Devuelve { 'AAAA-MM': { producto_id: unidades } }.
 async function cstRealPorMes(desde, hasta) {
   const out = {};
-  for (let off = 0; ; off += 1000) {
-    const rows = await pmDB.get('mps_venta_real', {}, `*&fecha=gte.${desde}-01&fecha=lt.${hasta}-01&order=fecha.asc&limit=1000&offset=${off}`);
+  if (!(hasta > desde)) return out;
+  const a0 = parseInt(desde.slice(0, 4), 10), a1 = parseInt(_cstBudSumarMes(hasta, -1).slice(0, 4), 10);
+  for (let a = a0; a <= a1; a++) {
+    const rows = await pmDB.rpc('ventas_reales_matriz', { p_anio: a });
     (rows || []).forEach(r => {
-      const ym = String(r.fecha).slice(0, 7);
+      const ym = String(r.mes).slice(0, 7);
+      if (ym < desde || ym >= hasta) return;
       const m = out[ym] = out[ym] || {};
-      m[r.producto_id] = (m[r.producto_id] || 0) + (Number(r.cantidad) || 0);
+      m[r.producto_id] = (m[r.producto_id] || 0) + (Number(r.unidades) || 0);
     });
-    if (!rows || rows.length < 1000) break;
   }
   return out;
 }
