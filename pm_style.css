@@ -243,4 +243,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .mps-in:disabled{background:#F4F7F2;color:#7a8a7e}
 .mps-in::placeholder{color:#C3CFC0}
 .mps-n{font-family:'DM Mono',monospace;text-align:right}
+/* las cajas de captura van pegadas a la derecha de su columna y el pie se corre lo que ocupa la caja
+   (padding 7 + borde 1), para que el número del total caiga justo debajo del número digitado */
+.mps-tbl td.mps-ci{text-align:right}
+.mps-tbl tfoot td.mps-fi{padding-right:16px}
 .mps-sub{display:block;font-weight:400;font-size:10px;letter-spacing:0;text-transform:none;color:#5F6F63}
