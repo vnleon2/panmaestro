@@ -79,6 +79,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
+        <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
         <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Programa semanal</button>
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
         <button class="ntab" data-tab="pg-prod" onclick="showTab('pg-prod');pmCloseNav()">🔥 Producción</button>
@@ -2406,6 +2407,20 @@
   <div id="vrl-tabla"></div>
 </div>
 
+<!-- ═══ 📈 Reporte de producción del mes: requerido (MPS) contra órdenes emitidas ═══ -->
+<div class="page" id="pg-reporte-prod">
+  <div class="pg-title">📈 Reporte de producción</div>
+  <div class="pg-sub">Estimado de venta y de producción del mes contra la venta real y la producción real (órdenes de producción emitidas), con lo que falta por producir y el cumplimiento.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:170px"><label>Mes</label><select id="rpd-mes" onchange="rpdSetMes(this.value)"></select></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" id="rpd-b-filtro" onclick="rpdToggleFiltro()">🙈 Ocultar productos sin movimiento</button></div>
+    </div>
+    <div id="rpd-resumen" style="font-size:11px;color:var(--cream2);margin-top:8px"></div>
+  </div>
+  <div id="rpd-tabla"></div>
+</div>
+
 <!-- ═══ 📊 Reporte de ventas: cuota del mes y del año contra el rolling forecast ═══ -->
 <div class="page" id="pg-reporte-ventas">
   <div class="pg-title">📊 Reporte de ventas</div>
@@ -2719,6 +2734,7 @@
 <script src="costos_budget.js?v=20261114c"></script>
 <script src="ventas_reales.js?v=20261129a"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
+<script src="reporte_produccion.js?v=20261129a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>
