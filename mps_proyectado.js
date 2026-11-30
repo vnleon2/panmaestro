@@ -7,7 +7,7 @@
 //   inventario final real     = inventario inicial + producción − forecast   (es el inicial del mes que sigue)
 // · Política: 2 días de inventario final (editable, se recuerda en este navegador). Base por defecto = PROMEDIO DE VENTA
 //   REAL (pagada) DE LOS 6 MESES COMPLETOS ANTERIORES al mes en curso: objetivo = 2 × (unidades vendidas ÷ días de esos 6 meses),
-//   igual todos los meses. La otra base (forecast del mes siguiente ÷ días × días) sigue disponible en el selector.
+//   igual todos los meses, y SOLO para panes con historial y con estimado (> 0) en el mes siguiente; si ese mes es cero → objetivo 0. La otra base (forecast del mes siguiente ÷ días × días) sigue disponible en el selector.
 // · La ventana arranca en el mes en curso y va 12 meses hacia adelante: NUNCA mira hacia atrás (los meses pasados son real, no plan).
 // · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
 //   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
@@ -40,8 +40,10 @@ function mppCalcular(pids, meses, mesSig, dem, invIni, dias, tasa) {
       const sig = i + 1 < meses.length ? meses[i + 1] : mesSig;
       const f = Math.round(dem(pid, ym)) || 0;
       const fSig = Math.round(dem(pid, sig)) || 0;
-      // tasa (unidades/día) → objetivo fijo; sin tasa → forecast del mes siguiente ÷ días de ese mes
-      const objetivo = tasa ? Math.max(0, Math.ceil((Number(tasa[pid]) || 0) * dias - 1e-9))
+      // Con tasa (unidades/día de la venta real de 6 meses): el colchón solo se da si el pan TIENE HISTORIAL (tasa > 0)
+      // y TIENE ESTIMADO para el mes siguiente (fSig > 0). Si el mes que sigue es cero, el objetivo es cero.
+      // Sin tasa → forecast del mes siguiente ÷ días de ese mes.
+      const objetivo = tasa ? (fSig > 0 ? Math.max(0, Math.ceil((Number(tasa[pid]) || 0) * dias - 1e-9)) : 0)
                             : Math.ceil(fSig / mppDiasDelMes(sig) * dias - 1e-9);
       const p = Math.max(0, Math.ceil(f + objetivo - ini - 1e-9));
       const fin = ini + p - f;
@@ -120,7 +122,8 @@ function mppPlan() {
   const mesSig = _cstBudSumarMes(hoy, 12);
   const dem0 = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
   // El mes 13 (solo sirve para el inventario final del mes 12) se estima igual al mes 12, salvo que ya tenga budget o forecast.
-  const dem = (pid, ym) => { if (ym !== mesSig) return dem0(pid, ym); const v = dem0(pid, ym); return v > 0 ? v : dem0(pid, meses[11]); };
+  // Con la base de promedio de 6 meses NO se inventa el mes 13: si no tiene budget ni forecast, el pan no recibe colchón en el mes 12.
+  const dem = (pid, ym) => { if (ym !== mesSig || mppUsaProm6()) return dem0(pid, ym); const v = dem0(pid, ym); return v > 0 ? v : dem0(pid, meses[11]); };
   const pids = _cstRutProd.map(p => p.id);
   const R = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias, mppUsaProm6() ? _mppTasa : null);
   const C = cstBudCalcular((pid, ym) => (R.prod[pid] && R.prod[pid][ym]) || 0, meses);
@@ -216,6 +219,6 @@ function mppRender() {
       </table>
     </div>
     <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo son <b>${_mppDias} día${_mppDias === 1 ? '' : 's'}</b> ${mppUsaProm6()
-      ? `de la <b>venta real promedio de los 6 meses completos anteriores</b> (${_cstBudMesTxt(_mppTasaInfo.desde)} a ${_cstBudMesTxt(_mppTasaInfo.hasta)}, ${_mppTasaInfo.dias} días; pagada, con reversos restando), igual todos los meses`
+      ? `de la <b>venta real promedio de los 6 meses completos anteriores</b> (${_cstBudMesTxt(_mppTasaInfo.desde)} a ${_cstBudMesTxt(_mppTasaInfo.hasta)}, ${_mppTasaInfo.dias} días; pagada, con reversos restando), igual todos los meses, y solo para el pan que tiene historial de venta y estimado en el mes siguiente (si el mes que sigue es cero, no hay colchón)`
       : `de la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días)${_mppBase === 'prom6' ? ' — no se pudo leer la venta real, se usa el forecast' : ''}`}, y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. El mes 13 (solo para el inventario final del último mes) se estima igual al mes 12 mientras no tenga budget. Todo sale del rolling forecast: si Ventas lo corrige, esto se recalcula.</div>`;
 }
