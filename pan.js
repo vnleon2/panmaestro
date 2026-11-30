@@ -552,8 +552,10 @@ async function ppChgStatus(id, st) {
     // Crear venta al pagar
     if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
       const refId = 'PAN-' + id;
-      const exist = await pmDB.get('ventas', { notas: refId }).catch(()=>[]);
-      if (!exist || !exist.length) {
+      let exist;
+      try { exist = await pmDB.ventas.dePedido(p._sbId, refId); }
+      catch(e) { console.warn('[pmDB] ppVenta buscar:', e.message); pmToast('⚠️ No se pudo verificar la venta del pedido: ' + e.message, 'err'); return; }
+      if (!exist.length) {
         const total = pmTotalPan(p);
         try {
           await pmDB.ventas.crear({
@@ -581,10 +583,13 @@ async function ppChgStatus(id, st) {
     if (prevSt === 'Pagado' || prevSt === 'en recepción pagado') {
       if (st !== 'Pagado' && st !== 'en recepción pagado') {
         const refId = 'PAN-' + id;
-        const exist = await pmDB.get('ventas', { notas: refId }).catch(()=>[]);
-        if (exist && exist.length) {
-          await pmDB.hardDelete('ventas', exist[0].id).catch(e => console.warn('[pmDB] ppVenta anular:', e.message));
-          pmToast('Venta anulada', 'ok');
+        try {
+          const exist = await pmDB.ventas.dePedido(p._sbId, refId);
+          for (const v of exist) await pmDB.hardDelete('ventas', v.id);
+          if (exist.length) pmToast('Venta anulada', 'ok');
+        } catch(e) {
+          console.warn('[pmDB] ppVenta anular:', e.message);
+          pmToast('⚠️ No se pudo anular la venta del pedido: ' + e.message, 'err');
         }
       }
     }
@@ -637,8 +642,8 @@ async function _ppSyncVentaTotal(ped) {
   if (!(st.includes('pagado') || st.includes('recepción'))) return;
   const refId = 'PAN-' + ped.id;
   try {
-    const exist = await pmDB.get('ventas', { notas: refId });
-    if (exist && exist.length) {
+    const exist = await pmDB.ventas.dePedido(ped._sbId, refId);
+    if (exist.length) {
       await pmDB.update('ventas', exist[0].id, { total: pmTotalPan(ped) });
     }
   } catch (e) {
@@ -883,8 +888,8 @@ function ppDel(id) {
     const st = (p.status || '').toLowerCase();
     if (st.includes('pagado') || st.includes('recepción')) {
       const refId = 'PAN-' + id;
-      pmDB.get('ventas', { notas: refId }).then(exist => {
-        if (exist && exist.length) return pmDB.hardDelete('ventas', exist[0].id);
+      pmDB.ventas.dePedido(p._sbId, refId).then(async exist => {
+        for (const v of exist) await pmDB.hardDelete('ventas', v.id);
       }).catch(e => console.warn('[pmDB] ppDel venta huérfana:', e.message));
     }
   }

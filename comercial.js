@@ -360,8 +360,10 @@ async function pcChgSt(pedId, st) {
     // Crear venta al marcar Pagado / En recepción pagado
     if ((st === 'Pagado' || st === 'En recepción pagado') && prevSt !== st) {
       const refId = 'COM-' + pedId;
-      const exist = await pmDB.get('ventas', { notas: refId }).catch(()=>[]);
-      if (!exist || !exist.length) {
+      let exist;
+      try { exist = await pmDB.ventas.dePedido(p._sbId, refId); }
+      catch(e) { console.warn('[pmDB] pcVenta buscar:', e.message); pmToast('⚠️ No se pudo verificar la venta del pedido: ' + e.message, 'err'); return; }
+      if (!exist.length) {
         try {
           await pmDB.ventas.crear({
             pedido_id:   p._sbId || null,
@@ -382,10 +384,13 @@ async function pcChgSt(pedId, st) {
     // Anular venta al desmarcar Pagado
     if ((prevSt === 'Pagado' || prevSt === 'En recepción pagado') && st !== prevSt) {
       const refId = 'COM-' + pedId;
-      const exist = await pmDB.get('ventas', { notas: refId }).catch(()=>[]);
-      if (exist && exist.length) {
-        await pmDB.hardDelete('ventas', exist[0].id).catch(e => console.warn('[pmDB] pcVenta anular:', e.message));
-        pmToast('Venta anulada', 'ok');
+      try {
+        const exist = await pmDB.ventas.dePedido(p._sbId, refId);
+        for (const v of exist) await pmDB.hardDelete('ventas', v.id);
+        if (exist.length) pmToast('Venta anulada', 'ok');
+      } catch(e) {
+        console.warn('[pmDB] pcVenta anular:', e.message);
+        pmToast('⚠️ No se pudo anular la venta del pedido: ' + e.message, 'err');
       }
     }
   })().catch(e => console.warn('[pmDB] pcChgSt error:', e.message));
