@@ -502,6 +502,8 @@ const pmDB = (() => {
     hardDelete,
     hardDeleteMany,
     upsert,
+    // Llama una función de la base (rest/v1/rpc/<fn>) con un objeto de parámetros
+    rpc: (fn, args) => _fetch('rpc/' + fn, { method: 'POST', body: JSON.stringify(args || {}) }),
 
     // Módulos de dominio
     ingredientes,

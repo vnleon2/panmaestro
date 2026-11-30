@@ -148,7 +148,7 @@
         <div class="drop-h">Ventas</div>
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
         <button class="ntab" onclick="mpsAbrirTab('for');pmCloseNav()">🔭 Rolling forecast</button>
-        <button class="ntab" onclick="mpsAbrirTab('ven');pmCloseNav()">💰 Ventas reales</button>
+        <button class="ntab" data-tab="pg-ventas-reales" onclick="showTab('pg-ventas-reales');pmCloseNav()">💰 Ventas reales</button>
       </div>
     </div>
 
@@ -1744,7 +1744,7 @@
     <button class="pill" onclick="mpsTab('pro',this)">🗓 MPS 12 meses</button>
     <button class="pill" onclick="mpsTab('cap',this)">🏭 Capacidad</button>
     <button class="pill" onclick="mpsTab('for',this)">🔭 Rolling forecast</button>
-    <button class="pill" onclick="mpsTab('ven',this)">💰 Ventas reales</button>
+    <button class="pill" onclick="mpsTab('ven',this)">📦 Ventas por entrega</button>
     <button class="pill" onclick="mpsTab('bal',this)">⚖️ Balance diario</button>
     <button class="pill" onclick="mpsTab('rep',this)">📑 Reporte del mes</button>
     <button class="pill" onclick="mpsTab('cal',this)">📅 Calendario de entregas</button>
@@ -2385,6 +2385,29 @@
   <div id="cstrp-hoja"></div>
 </div>
 
+<!-- ═══ 💰 Ventas reales (pagadas) por producto y mes ═══ -->
+<div class="page" id="pg-ventas-reales">
+  <div class="pg-title">💰 Ventas reales</div>
+  <div class="pg-sub">Lo que realmente se vendió: pedidos <b>pagados</b>, por producto y por mes del año. Los reversos restan en el mes en que se hacen.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:150px"><label>Año</label>
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-out" onclick="vrlAnioNav(-1)" aria-label="Año anterior">◀</button>
+          <input type="number" id="vrl-anio" min="2000" max="2100" step="1" style="text-align:center;width:84px" onchange="vrlSetAnio(this.value)">
+          <button class="btn btn-out" onclick="vrlAnioNav(1)" aria-label="Año siguiente">▶</button>
+        </div></div>
+      <div class="col" style="flex:none"><label>Orden</label>
+        <div style="display:flex;gap:4px"><button class="btn btn-out" id="vrl-b-cod" onclick="vrlSetOrden('cod')">Por código</button><button class="btn btn-out" id="vrl-b-alfa" onclick="vrlSetOrden('alfa')">A→Z</button></div></div>
+      <div class="col" style="flex:none"><label>Cifras</label>
+        <div style="display:flex;gap:4px"><button class="btn btn-out" id="vrl-b-un" onclick="vrlSetModo('un')">Unidades</button><button class="btn btn-out" id="vrl-b-col" onclick="vrlSetModo('col')">₡ Colones</button></div></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" id="vrl-b-filtro" onclick="vrlToggleFiltro()">🙈 Ocultar productos sin venta</button></div>
+    </div>
+    <div id="vrl-resumen" style="font-size:11px;color:var(--cream2);margin-top:8px"></div>
+  </div>
+  <div id="vrl-tabla"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Budget de ventas ═══ -->
 <div class="page" id="pg-costos-budget">
   <div class="pg-title">📈 Budget de ventas</div>
@@ -2674,6 +2697,7 @@
 <script src="costos_reportes.js?v=20261114b"></script>
 <script src="costos_equilibrio.js?v=20261129a"></script>
 <script src="costos_budget.js?v=20261114c"></script>
+<script src="ventas_reales.js?v=20261129a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>
