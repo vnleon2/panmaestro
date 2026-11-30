@@ -5,14 +5,16 @@
 //   inventario final objetivo = (forecast del mes siguiente ÷ días de ese mes) × días de inventario  (lineal)
 //   producción del mes        = forecast del mes + inventario final objetivo − inventario inicial (nunca < 0)
 //   inventario final real     = inventario inicial + producción − forecast   (es el inicial del mes que sigue)
-// · Política: 2 días de inventario final (editable, se recuerda en este navegador).
+// · Política: inventario final = 0 días por ahora (cocina oculta: se produce lo que se vende, producción = rolling − inventario inicial).
+//   Sigue siendo editable (se recuerda en este navegador) por si más adelante se quiere colchón.
+// · La ventana arranca en el mes en curso y va 12 meses hacia adelante: NUNCA mira hacia atrás (los meses pasados son real, no plan).
 // · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
 //   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
 // · El mes 13 (que solo fija el inventario final del mes 12) se estima igual al mes 12 si no tiene budget ni forecast.
 // · No escribe en ninguna tabla. Los kg y la capacidad usada salen de Costos (cstBudCalcular) sobre la PRODUCCIÓN.
 
 const MPP_LS = 'pm_mpp_dias';
-let _mppDias = 2;
+let _mppDias = 0;
 let _mppVista = 'prod';        // prod | dem | inv
 let _mppApr = null;            // { producto_id: unidades aprobadas } si el mes en curso está aprobado
 let _mppInvIni = {};           // producto_id → inventario inicial del mes en curso
