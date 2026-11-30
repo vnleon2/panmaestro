@@ -358,7 +358,10 @@ function opgPintarLista() {
     </div>
     <div id="opg-filas">${_opgFilas.map(_opgFilaHTML).join('')}</div>
     <div class="opg-pie">
-      <button class="btn btn-out btn-sm" onclick="opgAgregar()">+ Agregar pan</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-out btn-sm" onclick="opgAgregar()">+ Agregar pan</button>
+        <button class="btn btn-out btn-sm" onclick="opgCargarVendidoMes()" title="Una fila por pan con todas las unidades de los pedidos del mes en curso (pagados o no, con las regalías de los promocionales)">📥 Cargar lo pedido del mes</button>
+      </div>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
         <span class="opg-mu" id="opg-tot"></span>
         <button class="btn btn-gold" id="opg-btn-gen" onclick="opgGenerar()">Generar órdenes</button>
@@ -366,6 +369,57 @@ function opgPintarLista() {
     </div>`;
   _opgFilas.forEach((f, i) => opgPintarCalc(i));
   opgPintarPie();
+}
+
+// Pura: TODAS las unidades de los pedidos del mes 'AAAA-MM' por código de pan, mayores a cero, ordenadas por código.
+// Cuenta lo que se produjo, esté pagado o no, y las regalías de los promocionales (también se hornean).
+// pedidos = pedidos con pedido_lineas(producto_id,cantidad); promos = pedido_promo con pedido_promo_det(producto_id,cantidad)
+// (los anulados ya vienen fuera); prods = productos_terminados (id, codigo, peso_g). Se excluyen los de peso ≤ 5 g (cargos como el envío).
+function opgPedidoDelMes(pedidos, promos, prods) {
+  const info = {}; (prods || []).forEach(p => { info[p.id] = { cod: String(p.codigo || '').trim(), peso: Number(p.peso_g) || 0 }; });
+  const suma = {};
+  const sumar = (pid, c) => {
+    const i = info[pid]; if (!i || !i.cod || i.peso <= 5) return;
+    suma[i.cod] = (suma[i.cod] || 0) + (Number(c) || 0);
+  };
+  (pedidos || []).forEach(o => (o.pedido_lineas || []).forEach(l => sumar(l.producto_id, l.cantidad)));
+  (promos || []).forEach(o => { if (o.estado === 'anulado') return; (o.pedido_promo_det || []).forEach(l => sumar(l.producto_id, l.cantidad)); });
+  return Object.keys(suma).filter(c => suma[c] > 0.004)
+    .sort((a, b) => a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' }))
+    .map(c => ({ cod: c, uds: Math.round(suma[c] * 100) / 100 }));
+}
+
+// Carga en el generador TODO lo pedido en el mes en curso (por fecha de entrega; si el pedido no la tiene, por su fecha),
+// pagado o no, con las regalías de los promocionales: una fila por pan con sus unidades.
+// El peso queda vacío = el peso objetivo del maestro; la masa cruda la calcula el motor con la merma de la receta.
+// Las filas que ya tenías con otro pan se conservan; las del mismo pan se reemplazan.
+async function opgCargarVendidoMes() {
+  if (_opgOcupado) return;
+  _opgOcupado = true;
+  try {
+    const ym = pmHoy().slice(0, 7);
+    const [y, m] = ym.split('-').map(Number);
+    const ini = ym + '-01', fin = `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+    const selP = 'id,fecha,fecha_entrega,pedido_lineas(producto_id,cantidad)';
+    const [pA, pB, promos, prods] = await Promise.all([
+      pmDB.get('pedidos', {}, `${selP}&fecha_entrega=gte.${ini}&fecha_entrega=lte.${fin}&limit=1000`),
+      pmDB.get('pedidos', {}, `${selP}&fecha_entrega=is.null&fecha=gte.${ini}&fecha=lte.${fin}&limit=1000`),
+      pmDB.get('pedido_promo', {}, `id,estado,fecha_entrega,pedido_promo_det(producto_id,cantidad)&estado=neq.anulado&fecha_entrega=gte.${ini}&fecha_entrega=lte.${fin}&limit=1000`),
+      pmDB.get('productos_terminados', {})
+    ]);
+    const vend = opgPedidoDelMes([].concat(pA || [], pB || []), promos || [], prods);
+    if (!vend.length) { pmToast('No hay pedidos en este mes', 'err'); return; }
+    const mapa = new Map(vend.map(v => [v.cod.toUpperCase(), v.uds]));
+    const previas = _opgFilas.filter(f => String(f.cod || '').trim() && !mapa.has(String(f.cod).trim().toUpperCase()));
+    _opgFilas = previas.concat(vend.map(v => ({ cod: v.cod, fecha: '', uds: String(v.uds), peso: '' })));
+    _opgFilas.push(_opgFilaNueva());
+    opgPintarLista(); opgPintarRes();
+    const sin = vend.filter(v => { const it = _opgBuscar(v.cod); return !it || !it.recCode || !_exRecPorCodigo(it.recCode); });
+    const tot = vend.reduce((a, v) => a + v.uds, 0);
+    pmToast(`Cargados ${vend.length} panes (${opgF(tot)} u) pedidos en el mes` + (sin.length ? ` · sin receta ligada: ${sin.map(s => s.cod).join(', ')}` : ''), sin.length ? 'warn' : 'ok', sin.length ? 9000 : 4000);
+  } catch (e) {
+    pmToast('No se pudo cargar lo pedido: ' + e.message, 'err');
+  } finally { _opgOcupado = false; }
 }
 
 function opgAgregar() {
