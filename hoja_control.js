@@ -53,7 +53,7 @@ function hcpRenderLista() {
       <div style="font-size:12px;color:#5F6F63">${pmEsc(h.fecha)} · ${pmEsc(h.producto_nombre || 'Sin producto')}${h.op_numero ? ' · ' + pmEsc(h.op_numero) : ''}</div>
     </div>`).join('') || '<div class="card" style="color:#5F6F63">Aún no hay hojas. Crea la primera.</div>';
   document.getElementById('hcp-main').innerHTML =
-    '<div class="row" style="margin-bottom:12px"><button class="btn btn-gold" onclick="hcpNueva()">➕ Nueva hoja</button></div>' + filas;
+    '<div class="row" style="margin-bottom:12px"><button class="btn btn-gold" onclick="hcpNueva()">➕ Nueva hoja</button><button class="btn btn-out" onclick="hcpImprimir(true)">🖨️ Hoja en blanco</button></div>' + filas;
 }
 
 async function hcpNueva() {
@@ -104,6 +104,7 @@ function hcpRenderDetalle() {
   <div class="row" style="margin-bottom:10px">
     <button class="btn btn-out btn-sm" onclick="hcpInit()">← Hojas</button>
     <b style="font-size:16px;align-self:center">${pmEsc(h.numero)}</b>
+    <button class="btn btn-out btn-sm" onclick="hcpImprimir(false)">🖨️ Imprimir</button>
     <select style="width:auto" onchange="hcpGuardar('estado', this.value, 'text')">
       ${['abierta', 'cerrada', 'anulada'].map(s => `<option ${h.estado === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
   </div>
@@ -310,4 +311,61 @@ async function hcpBorrar(tabla, id) {
     else _hcp.lotes = _hcp.lotes.filter(l => l.id !== id);
     hcpRenderDetalle();
   } catch (e) { pmToast('No se pudo borrar: ' + e.message, 'err'); }
+}
+
+// ── Impresión ───────────────────────────────────────────────────
+// hcpImprimir(false) imprime la hoja abierta; hcpImprimir(true) imprime una
+// hoja en blanco (renglones para anotar a mano en el obrador).
+function hcpImprimir(enBlanco) {
+  const h = enBlanco ? {} : (_hcp.cur || {});
+  const v = x => (x == null || enBlanco) ? '' : pmEsc(x);
+  const linea = (t, x) => `<td class="k">${t}</td><td>${v(x)}</td>`;
+  const dedoTxt = { rapido: 'rápido', lento: 'lento', no_vuelve: 'no vuelve' };
+  const lotes = enBlanco ? [] : _hcp.lotes;
+  const evs = enBlanco ? [] : _hcp.eventos;
+  const filasLotes = Array.from({ length: Math.max(4, lotes.length) }, (_, i) => {
+    const l = lotes[i] || {};
+    return `<tr><td>${l.lote ?? ''}</td><td>${pmEsc(l.tapa || '')}</td><td>${pmEsc(l.descripcion || '')}</td><td>${l.peso_g ?? ''}</td><td>${l.testigo_base_mm ?? ''}</td></tr>`;
+  }).join('');
+  const filasEv = Array.from({ length: Math.max(22, evs.length + 4) }, (_, i) => {
+    const e = evs[i];
+    if (!e) return '<tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+    const c = hcpCrecimiento(e);
+    return `<tr><td>${_hcpHM(e.hora)}</td><td>${pmEsc(e.etapa)}</td><td>${e.lote ?? ''}</td><td>${e.temp_masa_c ?? ''}</td>
+      <td>${e.testigo_mm ?? ''}</td><td>${c != null ? c.toFixed(0) + ' %' : ''}</td><td>${dedoTxt[e.dedo] || ''}</td><td>${pmEsc(e.nota || '')}</td></tr>`;
+  }).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${enBlanco ? 'Hoja de control de proceso' : pmEsc(h.numero)}</title>
+  <style>
+   @page{size:letter;margin:10mm}
+   body{font-family:Arial,sans-serif;font-size:11px;color:#111}
+   h1{font-size:16px;margin:0 0 6px;display:flex;justify-content:space-between}
+   table{width:100%;border-collapse:collapse;margin-bottom:8px}
+   td,th{border:1px solid #444;padding:3px 5px;height:18px;text-align:left;vertical-align:top}
+   th{background:#EEE;font-size:10px}.k{background:#F4F4F4;width:14%;font-weight:700;font-size:10px}
+   h2{font-size:12px;margin:6px 0 3px}
+  </style></head><body>
+  <h1><span>🌡️ Hoja de control de proceso</span><span>${enBlanco ? 'N.º ________' : pmEsc(h.numero)}</span></h1>
+  <table>
+   <tr>${linea('Fecha', h.fecha)}${linea('Orden prod.', h.op_numero)}${linea('Operario', h.operario)}</tr>
+   <tr>${linea('Producto', h.producto_nombre)}${linea('Cliente', h.cliente_nom)}${linea('Lote harina', h.harina_lote)}</tr>
+   <tr>${linea('Masa pedida g', h.masa_pedida_g)}${linea('Merma %', h.merma_pct)}${linea('Masa inicial g', h.masa_inicial_g)}</tr>
+   <tr>${linea('Levain relación', h.levain_relacion)}${linea('% levain', h.levain_pct)}${linea('Refresco hora', h.levain_refresco_hora)}</tr>
+   <tr>${linea('Temp levain °C', h.levain_temp_c)}${linea('Estado levain', h.levain_estado)}${linea('Objetivo testigo %', h.objetivo_testigo_pct)}</tr>
+   <tr>${linea('Ambiente °C', h.temp_ambiente_c)}${linea('Agua °C', h.agua_temp_c)}<td class="k"></td><td></td></tr>
+  </table>
+  <h2>Lotes</h2>
+  <table><thead><tr><th style="width:8%">Lote</th><th>Tapa</th><th>Descripción</th><th>Peso g</th><th>Testigo base mm</th></tr></thead><tbody>${filasLotes}</tbody></table>
+  <h2>Registro del proceso</h2>
+  <table><thead><tr><th style="width:8%">Hora</th><th>Etapa</th><th style="width:6%">Lote</th><th style="width:8%">Temp °C</th><th style="width:9%">Testigo mm</th><th style="width:8%">Crec.</th><th style="width:10%">Dedo</th><th>Nota</th></tr></thead><tbody>${filasEv}</tbody></table>
+  <h2>Horneado y resultado</h2>
+  <table>
+   <tr>${linea('Horno °C', h.horno_temp_c)}${linea('Tiempo min', h.horno_min)}${linea('Vapor', h.vapor)}</tr>
+   <tr>${linea('Greñado 1-5', h.res_grenado)}${linea('Color 1-5', h.res_color)}${linea('Miga 1-5', h.res_miga)}</tr>
+   <tr>${linea('Sabor 1-5', h.res_sabor)}<td class="k">Notas</td><td colspan="3">${v(h.res_notas || h.notas)}</td></tr>
+  </table>
+  <script>window.onload=function(){window.print()}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
+  w.document.write(html);
+  w.document.close();
 }
