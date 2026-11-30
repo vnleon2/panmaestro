@@ -148,6 +148,7 @@
         <div class="drop-h">Ventas</div>
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
         <button class="ntab" onclick="mpsAbrirTab('for');pmCloseNav()">🔭 Rolling forecast</button>
+        <button class="ntab" data-tab="pg-reporte-ventas" onclick="showTab('pg-reporte-ventas');pmCloseNav()">📊 Reporte de ventas</button>
         <button class="ntab" data-tab="pg-ventas-reales" onclick="showTab('pg-ventas-reales');pmCloseNav()">💰 Ventas reales</button>
       </div>
     </div>
@@ -2405,6 +2406,28 @@
   <div id="vrl-tabla"></div>
 </div>
 
+<!-- ═══ 📊 Reporte de ventas: cuota del mes y del año contra el rolling forecast ═══ -->
+<div class="page" id="pg-reporte-ventas">
+  <div class="pg-title">📊 Reporte de ventas</div>
+  <div class="pg-sub">Venta real (pagada) contra el estimado del rolling forecast, por producto: cuota del mes, acumulado del año y lo que falta por cubrir.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:150px"><label>Año</label>
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-out" onclick="rvtAnioNav(-1)" aria-label="Año anterior">◀</button>
+          <input type="number" id="rvt-anio" min="2000" max="2100" step="1" style="text-align:center;width:84px" onchange="rvtSetAnio(this.value)">
+          <button class="btn btn-out" onclick="rvtAnioNav(1)" aria-label="Año siguiente">▶</button>
+        </div></div>
+      <div class="col sm" style="min-width:130px"><label>Mes</label><select id="rvt-mes" onchange="rvtSetMes(this.value)"></select></div>
+      <div class="col" style="flex:none"><label>Orden</label>
+        <div style="display:flex;gap:4px"><button class="btn btn-out" id="rvt-b-cod" onclick="rvtSetOrden('cod')">Por código</button><button class="btn btn-out" id="rvt-b-alfa" onclick="rvtSetOrden('alfa')">A→Z</button></div></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" id="rvt-b-filtro" onclick="rvtToggleFiltro()">🙈 Ocultar productos sin venta ni estimado</button></div>
+    </div>
+    <div id="rvt-resumen" style="font-size:11px;color:var(--cream2);margin-top:8px"></div>
+  </div>
+  <div id="rvt-tabla"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Budget de ventas ═══ -->
 <div class="page" id="pg-costos-budget">
   <div class="pg-title">📈 Budget de ventas</div>
@@ -2695,6 +2718,7 @@
 <script src="costos_equilibrio.js?v=20261129a"></script>
 <script src="costos_budget.js?v=20261114c"></script>
 <script src="ventas_reales.js?v=20261129a"></script>
+<script src="reporte_ventas.js?v=20261129a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>
