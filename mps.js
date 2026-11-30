@@ -334,7 +334,7 @@ function mpsRender() {
   const lock = mpsBloqueado() ? 'disabled' : '';
   const celda = (p, i, col) => {
     const v = mpsValor(p.id, col);
-    return `<td><input class="mps-in" inputmode="decimal" autocomplete="off" placeholder="" ${lock}
+    return `<td class="mps-ci"><input class="mps-in" inputmode="decimal" autocomplete="off" placeholder="" ${lock}
       data-r="${i}" data-c="${col}" data-pid="${p.id}" value="${v ? v : ''}"></td>`;
   };
   const filas = _mpsProductos.map((p, i) => `
@@ -359,9 +359,9 @@ function mpsRender() {
     </tr></thead>
     <tbody>${filas}</tbody>
     <tfoot>
-      <tr><td>Total unidades</td><td class="mps-n" id="mps-ft-f">0</td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-u-${c.id}">0</td>`).join('')}<td class="mps-n" id="mps-ft-u-total">0</td><td></td><td></td><td class="mps-n" id="mps-ft-inv">0</td><td class="mps-n" id="mps-ft-req">0</td></tr>
-      <tr><td>Kilos netos</td><td></td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-k-${c.id}">0</td>`).join('')}<td></td><td></td><td class="mps-n" id="mps-ft-k-total">0</td><td></td><td class="mps-n" id="mps-ft-k-req">0</td></tr>
-      <tr><td>≈ ud por día de entrega</td><td></td>${MPS_CANALES.map(c => `<td class="mps-n" id="mps-ft-d-${c.id}">—</td>`).join('')}<td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>Total unidades</td><td class="mps-n" id="mps-ft-f">0</td>${MPS_CANALES.map(c => `<td class="mps-n mps-fi" id="mps-ft-u-${c.id}">0</td>`).join('')}<td class="mps-n" id="mps-ft-u-total">0</td><td></td><td></td><td class="mps-n mps-fi" id="mps-ft-inv">0</td><td class="mps-n" id="mps-ft-req">0</td></tr>
+      <tr><td>Kilos netos</td><td></td>${MPS_CANALES.map(c => `<td class="mps-n mps-fi" id="mps-ft-k-${c.id}">0</td>`).join('')}<td></td><td></td><td class="mps-n" id="mps-ft-k-total">0</td><td></td><td class="mps-n" id="mps-ft-k-req">0</td></tr>
+      <tr><td>≈ ud por día de entrega</td><td></td>${MPS_CANALES.map(c => `<td class="mps-n mps-fi" id="mps-ft-d-${c.id}">—</td>`).join('')}<td></td><td></td><td></td><td></td><td></td></tr>
     </tfoot>
   </table></div>
   <div style="font-size:11px;color:var(--cream2);margin-top:8px">
