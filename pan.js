@@ -199,10 +199,11 @@ function ppAdd() {
   const fecha = pvFechaNuevo('pan');
   const cli = document.getElementById('pp-cli').value.trim();
   if (!cli) { pmToast('Ingresá el nombre del cliente','err'); return; }
-  // Fecha de entrega (opcional). El campo NO se limpia al agregar, porque
+  // Fecha de entrega (OBLIGATORIA). El campo NO se limpia al agregar, porque
   // normalmente se anotan varios pedidos seguidos para la misma entrega.
   const entregaEl = document.getElementById('pp-entrega');
   const fechaEntrega = (entregaEl && entregaEl.value) || '';
+  if (!fechaEntrega) { pmToast('La fecha de entrega es obligatoria','err'); if (entregaEl) entregaEl.focus(); return; }
   const newPed = { id:pmId(), date:fecha, cli, status:G.estados[0]||'Pedido', lineas:[] };
   if (fechaEntrega) newPed.fechaEntrega = fechaEntrega;
   G.pedidosPan.push(newPed);
@@ -466,12 +467,17 @@ function ppListo(id) {
   document.getElementById('pp-cli').focus();
 }
 
-// Cambiar la fecha de entrega de un pedido ya creado (vacío = sin fecha de
-// entrega, se produce el día en que se tomó). Local primero, luego Supabase.
+// Cambiar la fecha de entrega de un pedido ya creado (no puede quedar vacía).
+// Local primero, luego Supabase.
 function ppSetEntrega(id, v) {
   const p = G.pedidosPan.find(x => x.id === id);
   if (!p) return;
-  if (v) p.fechaEntrega = v; else delete p.fechaEntrega;
+  if (!v) {   // la fecha de entrega es obligatoria: no se puede dejar vacía
+    pmToast('La fecha de entrega es obligatoria','err'); ppRender();
+    setTimeout(() => { const b = document.getElementById('pb-' + id); if (b) b.style.display = 'block'; }, 20);
+    return;
+  }
+  p.fechaEntrega = v;
   pmSave('pedidos');
   ppRender();
   setTimeout(() => { const b = document.getElementById('pb-' + id); if (b) b.style.display = 'block'; }, 20);

@@ -667,7 +667,12 @@ function pvSetEntrega(kind, id, v) {
   const cfg = PV_CFG[kind];
   const p = cfg.arr().find(x => x.id === id);
   if (!p) return;
-  if (v) p.fechaEntrega = v; else delete p.fechaEntrega;
+  if (!v) {   // la fecha de entrega es obligatoria: no se puede dejar vacía
+    pmToast('La fecha de entrega es obligatoria', 'err'); pvRender(kind);
+    setTimeout(() => { const b = document.getElementById(cfg.bodyPrefix + id); if (b) b.style.display = 'block'; }, 20);
+    return;
+  }
+  p.fechaEntrega = v;
   pmSave(cfg.saveKey || 'pedidos');
   pvRender(kind);
   setTimeout(() => { const b = document.getElementById(cfg.bodyPrefix + id); if (b) b.style.display = 'block'; }, 20);

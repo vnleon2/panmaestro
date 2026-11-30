@@ -131,10 +131,11 @@ function pgAdd() {
   const fecha = pvFechaNuevo('galleta');
   const cli = document.getElementById('pg-cli').value.trim();
   if (!cli) { pmToast('Ingresá el nombre del cliente','err'); return; }
-  // Fecha de entrega (opcional). El campo NO se limpia al agregar, porque
+  // Fecha de entrega (OBLIGATORIA). El campo NO se limpia al agregar, porque
   // normalmente se anotan varios pedidos seguidos para la misma entrega.
   const entregaEl = document.getElementById('pg-entrega');
   const fechaEntrega = (entregaEl && entregaEl.value) || '';
+  if (!fechaEntrega) { pmToast('La fecha de entrega es obligatoria','err'); if (entregaEl) entregaEl.focus(); return; }
   const newPed = { id:pmId(), date:fecha, cli, status:G.estados[0]||'Pedido', lineas:[] };
   if (fechaEntrega) newPed.fechaEntrega = fechaEntrega;
   G.pedidosGalletas.push(newPed);

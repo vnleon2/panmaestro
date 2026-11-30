@@ -63,9 +63,10 @@ function pcAdd() {
   // Si se está viendo por entrega, el selector de fecha es el día de entrega:
   // el pedido nuevo se crea con la fecha de hoy.
   const fecha  = pvFechaNuevo('com');
-  // Entrega (opcional). No se limpia al agregar: normalmente se anotan varios
+  // Entrega (OBLIGATORIA). No se limpia al agregar: normalmente se anotan varios
   // pedidos seguidos para la misma entrega.
   const fechaEntrega = (document.getElementById('pc-entrega') || {}).value || '';
+  if (!fechaEntrega) { pmToast('La fecha de entrega es obligatoria', 'err'); const e = document.getElementById('pc-entrega'); if (e) e.focus(); return; }
   const sel    = document.getElementById('pc-cli-sel');
   const cliId  = sel.value;
   const cliNom = sel.options[sel.selectedIndex]?.dataset?.nom || '';
@@ -211,12 +212,17 @@ function pcSetMetodoPago(id, v) {
   if (p) { p.metodoPago = v; pmSave('comercial'); }
 }
 
-// Cambiar la fecha de entrega de un pedido ya creado (vacío = sin fecha de
-// entrega, cuenta el día en que se tomó). Local primero, luego Supabase.
+// Cambiar la fecha de entrega de un pedido ya creado (no puede quedar vacía).
+// Local primero, luego Supabase.
 function pcSetEntrega(pedId, v) {
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
-  if (v) p.fechaEntrega = v; else delete p.fechaEntrega;
+  if (!v) {   // la fecha de entrega es obligatoria: no se puede dejar vacía
+    pmToast('La fecha de entrega es obligatoria', 'err'); pcRender();
+    setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
+    return;
+  }
+  p.fechaEntrega = v;
   pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
   pmToast(v ? `Entrega: ${pmFmtDate(v)} ✓` : 'Fecha de entrega quitada ✓');
