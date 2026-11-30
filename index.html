@@ -79,6 +79,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
+        <button class="ntab" data-tab="pg-listado-prod" onclick="showTab('pg-listado-prod');pmCloseNav()">📝 Pedidos por producir</button>
         <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
         <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Programa semanal</button>
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
@@ -227,7 +228,7 @@
     <div class="ctitle">Nuevo pedido <span id="pp-tot-badge" style="font-size:12px;font-weight:400;color:var(--gold);margin-left:8px"></span></div>
     <div class="row">
       <div class="col sm"><label id="pp-fecha-lbl">Fecha del pedido</label><input type="date" id="pp-fecha" onchange="pvFechaCambio('pan')"></div>
-      <div class="col sm"><label>Entrega (opcional)</label><input type="date" id="pp-entrega" oninput="this.dataset.auto='0'" title="Fecha en que el cliente necesita el pan. Si la dejás vacía, se produce el mismo día del pedido."></div>
+      <div class="col sm"><label>Entrega (obligatoria)</label><input type="date" id="pp-entrega" required oninput="this.dataset.auto='0'" title="Fecha en que el cliente necesita el pan. Es obligatoria."></div>
       <div class="col"><label>Cliente</label><input type="text" id="pp-cli" placeholder="Nombre del cliente" onkeydown="if(event.key==='Enter')ppAdd()"></div>
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="ppAdd()">+ Agregar</button></div>
     </div>
@@ -282,7 +283,7 @@
     <div class="ctitle">Nuevo pedido <span id="pg-tot-badge" style="font-size:12px;font-weight:400;color:var(--gold);margin-left:8px"></span></div>
     <div class="row">
       <div class="col sm"><label id="pg-fecha-lbl">Fecha</label><input type="date" id="pg-fecha" onchange="pvFechaCambio('galleta')"></div>
-      <div class="col sm"><label>Entrega (opcional)</label><input type="date" id="pg-entrega" oninput="this.dataset.auto='0'" title="Fecha en que el cliente necesita las galletas. Si la dejás vacía, el pedido no tiene fecha de entrega."></div>
+      <div class="col sm"><label>Entrega (obligatoria)</label><input type="date" id="pg-entrega" required oninput="this.dataset.auto='0'" title="Fecha en que el cliente necesita las galletas. Es obligatoria."></div>
       <div class="col"><label>Cliente</label><input type="text" id="pg-cli" placeholder="Nombre del cliente" onkeydown="if(event.key==='Enter')pgAdd()"></div>
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="pgAdd()">+ Agregar</button></div>
     </div>
@@ -304,7 +305,7 @@
     <div class="ctitle" style="margin-bottom:12px">Nuevo pedido comercial <span id="pc-tot-badge" style="font-size:12px;font-weight:400;color:var(--gold);margin-left:8px"></span></div>
     <div class="row">
       <div class="col sm"><label id="pc-fecha-lbl">Fecha del pedido</label><input type="date" id="pc-fecha" onchange="pvFechaCambio('com')"></div>
-      <div class="col sm"><label>Entrega</label><input type="date" id="pc-entrega" oninput="this.dataset.auto='0'" title="Fecha en que se entrega al comercio (martes o sábado). Si la dejás vacía, cuenta la fecha del pedido."></div>
+      <div class="col sm"><label>Entrega (obligatoria)</label><input type="date" id="pc-entrega" required oninput="this.dataset.auto='0'" title="Fecha en que se entrega al comercio (martes o sábado). Es obligatoria."></div>
       <div class="col">
         <label>Cliente</label>
         <select id="pc-cli-sel" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px">
@@ -2407,6 +2408,22 @@
   <div id="vrl-tabla"></div>
 </div>
 
+<!-- ═══ 📝 Pedidos por producir: listado para planear la producción (por pan, pedidos, kilos netos y total por receta) ═══ -->
+<div class="page" id="pg-listado-prod">
+  <div class="pg-title">📝 Pedidos por producir</div>
+  <div class="pg-sub">Por cada pan, los pedidos que lo piden (con cliente y fecha de entrega), sus unidades y kilos netos; al final, los kilos netos por receta para llevar a la Hoja del panadero.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="lpp-desde" onchange="lppSetRango()"></div>
+      <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="lpp-hasta" onchange="lppSetRango()"></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="lppLimpiarRango()">Ver todas las fechas</button></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="lppCargar()">🔄 Actualizar</button></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-gold" onclick="lppImprimir()">🖨 Imprimir</button></div>
+    </div>
+  </div>
+  <div id="lpp-hoja"></div>
+</div>
+
 <!-- ═══ 📈 Reporte de producción del mes: requerido (MPS) contra órdenes emitidas ═══ -->
 <div class="page" id="pg-reporte-prod">
   <div class="pg-title">📈 Reporte de producción</div>
@@ -2735,6 +2752,7 @@
 <script src="ventas_reales.js?v=20261129a"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
 <script src="reporte_produccion.js?v=20261129a"></script>
+<script src="listado_produccion.js?v=20261129a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>

@@ -1,0 +1,250 @@
+// listado_produccion.js — LISTADO PARA PLANEAR LA PRODUCCIÓN (pedidos por producir) (prefijo lpp)
+//
+// PARA QUÉ: antes de armar la Hoja del panadero y de emitir órdenes de producción, ver de un vistazo QUÉ se pidió:
+//   por cada pan (código y nombre) los pedidos que lo piden (número, cliente, tipo y fecha de entrega), la suma de
+//   unidades y los KILOS NETOS (unidades × peso objetivo del maestro, SIN merma); y al final el total por RECETA
+//   en kilos netos, que es lo que se lleva a la Hoja del panadero (ella aplica la merma una sola vez por receta).
+//
+// QUÉ ENTRA (todo lo que todavía está por producir):
+//   · Pedidos regulares (pan y galletas) y comerciales con estatus "Pedido" (el primer estado, antes de "En proceso").
+//   · Pedidos promocionales CONFIRMADOS (no borrador ni anulados): cuentan TODAS las unidades pedidas, regalía incluida,
+//     porque también se hornea.
+//   · Productos de peso ≤ 5 g (cargos como el envío) no cuentan.
+// Los kilos netos de cada pan usan el peso objetivo del maestro (el mismo que usa la Hoja del panadero).
+// Un pan sin receta ligada muestra sus unidades pero sin kilos, y se avisa.
+// Solo LEE: no escribe nada. Parámetros opcionales: entrega desde / hasta.
+
+let _lppDatos = null;      // { pedidos, promos, prods }
+let _lppDesde = '';
+let _lppHasta = '';
+let _lppEstado = 'Pedido';
+let _lppReq = 0;
+
+const LPP_TIPO = { pan: 'Pan', galleta: 'Galleta', comercial: 'Comercial', promo: 'Promocional' };
+
+// ═══════════════════════════════════════════════════════════
+// FUNCIONES PURAS (se prueban sin pantalla)
+// ═══════════════════════════════════════════════════════════
+
+// ¿entra el pedido por su fecha de entrega? (sin fecha: entra siempre; se avisa en la lista)
+function lppEnRango(entrega, desde, hasta) {
+  if (!entrega) return true;
+  const e = String(entrega).slice(0, 10);
+  if (desde && e < desde) return false;
+  if (hasta && e > hasta) return false;
+  return true;
+}
+
+// pedidos: pedidos con pedido_lineas(producto_id,cantidad) ya filtrados por estatus;
+// promos: pedido_promo con pedido_promo_det(producto_id,cantidad) (ya sin borradores ni anulados);
+// prods: productos_terminados (id, codigo, nombre, peso_g);
+// info(cod) → { nombre, peso (g objetivo del maestro), recCode, recNombre } | null  (la pone la pantalla)
+// clientes: { id: nombre } para los promocionales.
+function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta) {
+  const porId = {}; (prods || []).forEach(p => { porId[p.id] = p; });
+  const panes = new Map();
+  const sumar = (pid, uds, ped) => {
+    const p = porId[pid]; if (!p) return;
+    if ((Number(p.peso_g) || 0) <= 5) return;            // cargos (envío)
+    const cod = String(p.codigo || '').trim(); if (!cod) return;
+    const u = Number(uds) || 0; if (u <= 0) return;
+    let g = panes.get(cod);
+    if (!g) {
+      const i = (info && info(cod)) || null;
+      g = { cod, nombre: (i && i.nombre) || p.nombre || cod, peso: (i && i.peso > 0 ? i.peso : Number(p.peso_g)) || 0,
+            recCode: i ? i.recCode || '' : '', recNombre: i ? i.recNombre || '' : '', pedidos: [], uds: 0, kg: 0 };
+      panes.set(cod, g);
+    }
+    const prev = g.pedidos.find(x => x.id === ped.id);
+    if (prev) prev.uds += u; else g.pedidos.push({ id: ped.id, num: ped.num, cliente: ped.cliente, tipo: ped.tipo, entrega: ped.entrega, uds: u });
+    g.uds += u;
+  };
+
+  (pedidos || []).forEach(o => {
+    if (!lppEnRango(o.fecha_entrega, desde, hasta)) return;
+    const tipo = o.tipo === 'galleta' ? 'galleta' : o.tipo === 'comercial' ? 'comercial' : 'pan';
+    const ped = { id: 'P' + o.id, num: o.numero_pedido || 'sin número', cliente: o.cliente_nom || '', tipo, entrega: o.fecha_entrega || '' };
+    (o.pedido_lineas || []).forEach(l => sumar(l.producto_id, l.cantidad, ped));
+  });
+  (promos || []).forEach(o => {
+    if (o.estado === 'anulado' || o.estado === 'borrador') return;
+    if (!lppEnRango(o.fecha_entrega, desde, hasta)) return;
+    const ped = { id: 'R' + o.id, num: 'PRM · ' + (o.titulo || 'promocional'), cliente: (clientes && clientes[o.cliente_id]) || '', tipo: 'promo', entrega: o.fecha_entrega || '' };
+    (o.pedido_promo_det || []).forEach(l => sumar(l.producto_id, l.cantidad, ped));   // TODO lo pedido, regalía incluida
+  });
+
+  const orden = (a, b) => String(a.entrega || '9999').localeCompare(String(b.entrega || '9999')) || String(a.num).localeCompare(String(b.num), 'es', { numeric: true });
+  const lista = [...panes.values()].sort((a, b) => a.cod.localeCompare(b.cod, 'es', { numeric: true, sensitivity: 'base' }));
+  lista.forEach(g => { g.pedidos.sort(orden); g.kg = g.recCode && g.peso > 0 ? g.uds * g.peso / 1000 : null; });
+
+  // total por receta: los panes que comparten receta se suman en una sola línea
+  const recs = new Map();
+  lista.forEach(g => {
+    if (!g.recCode) return;
+    let r = recs.get(g.recCode);
+    if (!r) { r = { recCode: g.recCode, recNombre: g.recNombre, panes: [], uds: 0, kg: 0 }; recs.set(g.recCode, r); }
+    r.panes.push(g.cod); r.uds += g.uds; r.kg += g.kg || 0;
+  });
+  const recetas = [...recs.values()].sort((a, b) => String(a.recCode).localeCompare(String(b.recCode), 'es', { numeric: true }));
+  const sinReceta = lista.filter(g => !g.recCode);
+  return {
+    panes: lista, recetas, sinReceta,
+    totalUds: lista.reduce((a, g) => a + g.uds, 0),
+    totalKg: recetas.reduce((a, r) => a + r.kg, 0),
+    nPedidos: new Set(lista.flatMap(g => g.pedidos.map(p => p.id))).size,
+    sinFecha: new Set(lista.flatMap(g => g.pedidos.filter(p => !p.entrega).map(p => p.id))).size
+  };
+}
+
+function lppKg(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function lppUd(v) { return Number(v).toLocaleString('es-CR', { maximumFractionDigits: 1 }); }
+function lppFecha(iso) {
+  const p = String(iso || '').slice(0, 10).split('-').map(Number);
+  if (p.length < 3 || !p[0]) return 'sin fecha';
+  return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// ═══════════════════════════════════════════════════════════
+// CARGA
+// ═══════════════════════════════════════════════════════════
+
+async function lppInit() { await lppCargar(); }
+
+function lppSetRango() {
+  _lppDesde = (document.getElementById('lpp-desde') || {}).value || '';
+  _lppHasta = (document.getElementById('lpp-hasta') || {}).value || '';
+  lppRender();
+}
+function lppLimpiarRango() {
+  _lppDesde = ''; _lppHasta = '';
+  const d = document.getElementById('lpp-desde'), h = document.getElementById('lpp-hasta');
+  if (d) d.value = ''; if (h) h.value = '';
+  lppRender();
+}
+
+async function lppCargar() {
+  const req = ++_lppReq;
+  const out = document.getElementById('lpp-hoja');
+  if (out) out.innerHTML = '<div class="card" style="color:var(--cream2);font-size:13px">Cargando los pedidos por producir…</div>';
+  try {
+    if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache && typeof _sbCosteoCargar === 'function') {
+      try { await _sbCosteoCargar(); } catch (e) { console.warn('[lppCargar]', e.message); }
+    }
+    // el primer estado del flujo (orden 1) es el de "pedido por producir"
+    try {
+      const es = await pmDB.get('estados_pedido', {}, 'nombre,orden&order=orden.asc&limit=1');
+      if (es && es[0] && es[0].nombre) _lppEstado = es[0].nombre;
+    } catch (e) { /* queda 'Pedido' */ }
+    const selP = 'id,numero_pedido,fecha,fecha_entrega,cliente_nom,tipo,status,pedido_lineas(producto_id,cantidad)';
+    const [pedidos, promos, prods, clientes] = await Promise.all([
+      pmDB.get('pedidos', {}, `${selP}&status=eq.${encodeURIComponent(_lppEstado)}&limit=1000`),
+      pmDB.get('pedido_promo', {}, 'id,titulo,cliente_id,fecha_entrega,estado,pedido_promo_det(producto_id,cantidad)&estado=eq.confirmado&limit=1000'),
+      pmDB.get('productos_terminados', {}),
+      pmDB.get('clientes', {}, 'id,nombre&limit=1000')
+    ]);
+    if (req !== _lppReq) return;
+    const nom = {}; (clientes || []).forEach(c => { nom[c.id] = c.nombre; });
+    _lppDatos = { pedidos: pedidos || [], promos: promos || [], prods: prods || [], clientes: nom };
+    lppRender();
+  } catch (e) {
+    if (req !== _lppReq) return;
+    if (out) out.innerHTML = `<div class="card" style="color:var(--red);font-size:13px">No se pudo cargar el listado: ${pmEsc(e.message)}</div>`;
+  }
+}
+
+// peso objetivo, receta y nombre de un pan, con las mismas funciones que usa la Hoja del panadero
+function lppInfo(cod) {
+  const item = _exItems().find(i => String(i.cod).toUpperCase() === String(cod).toUpperCase());
+  if (!item) return null;
+  const r = item.recCode ? _exRecPorCodigo(item.recCode) : null;
+  return { nombre: item.nombre, peso: _exPesoDefecto(item), recCode: r ? r.code : '', recNombre: r ? r.name : '' };
+}
+
+function lppArmar() {
+  if (!_lppDatos) return null;
+  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta);
+}
+
+// ═══════════════════════════════════════════════════════════
+// PANTALLA E IMPRESIÓN
+// ═══════════════════════════════════════════════════════════
+
+const _LPP_CSS = `
+.lpp-hoja{background:#fff;color:#111418;font-family:Arial,Helvetica,sans-serif;font-size:13px;padding:14px;border-radius:8px}
+.lpp-hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111418;padding-bottom:8px;margin-bottom:10px}
+.lpp-hd .a{font-size:20px;font-weight:700}.lpp-hd .b{font-size:11px;color:#4A5058}
+.lpp-pan{break-inside:avoid;page-break-inside:avoid;margin-bottom:12px}
+.lpp-t{width:100%;border-collapse:collapse;font-size:12px}
+.lpp-t th,.lpp-t td{border:1px solid #111418;padding:4px 8px;text-align:left}
+.lpp-t th{background:#E9EAEC;font-size:11px}
+.lpp-t td.n,.lpp-t th.n{text-align:right;white-space:nowrap;font-family:'Courier New',monospace}
+.lpp-t tr.pan td{background:#DDE3EA;font-weight:700;font-size:13px}
+.lpp-t tr.sub td{background:#F3F4F6;font-weight:700}
+.lpp-t tr.tot td{background:#111418;color:#fff;font-weight:700}
+.lpp-h3{font-size:13px;font-weight:700;margin:16px 0 4px;break-after:avoid;page-break-after:avoid}
+.lpp-aviso{border:1px solid #B3261E;color:#B3261E;padding:6px 9px;margin:8px 0;font-size:12px}
+.lpp-nota{font-size:11px;color:#4A5058;margin-top:6px}
+`;
+
+function _lppHojaHTML(R) {
+  const rango = _lppDesde || _lppHasta ? ` · entrega ${_lppDesde ? 'desde ' + _lppDesde : ''}${_lppHasta ? ' hasta ' + _lppHasta : ''}` : '';
+  const bloques = R.panes.map(g => `
+    <div class="lpp-pan"><table class="lpp-t">
+      <tr class="pan"><td colspan="5">${pmEsc(g.cod)} · ${pmEsc(g.nombre)}${g.peso ? ' · ' + lppUd(g.peso) + ' g' : ''}${g.recCode ? '' : ' <span style="color:#B3261E">· sin receta ligada</span>'}</td></tr>
+      <tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Entrega</th><th class="n">Unidades</th></tr>
+      ${g.pedidos.map(p => `<tr><td>${pmEsc(p.num)}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td class="n">${lppUd(p.uds)}</td></tr>`).join('')}
+      <tr class="sub"><td colspan="4">Total ${pmEsc(g.cod)} · kilos netos = unidades × peso objetivo</td><td class="n">${lppUd(g.uds)} u · ${lppKg(g.kg)} kg</td></tr>
+    </table></div>`).join('');
+  const recetas = R.recetas.length ? `
+    <div class="lpp-h3">TOTAL POR RECETA · kilos netos requeridos (lo que va a la Hoja del panadero)</div>
+    <table class="lpp-t">
+      <tr><th>Receta</th><th>Panes que la usan</th><th class="n">Unidades</th><th class="n">Kilos netos</th></tr>
+      ${R.recetas.map(r => `<tr><td>${pmEsc(r.recCode)} · ${pmEsc(r.recNombre)}</td><td>${pmEsc(r.panes.join(', '))}</td><td class="n">${lppUd(r.uds)}</td><td class="n"><b>${lppKg(r.kg)}</b></td></tr>`).join('')}
+      <tr class="tot"><td colspan="2">TOTAL GENERAL</td><td class="n">${lppUd(R.totalUds)}</td><td class="n">${lppKg(R.totalKg)} kg</td></tr>
+    </table>
+    <div class="lpp-nota">Kilos netos = unidades × peso objetivo del maestro, sin merma. La Hoja del panadero aplica la merma una sola vez por receta.</div>` : '';
+  const avisos = [];
+  if (R.sinReceta.length) avisos.push(`Sin receta ligada (no suman kilos): ${R.sinReceta.map(g => g.cod + ' ' + g.nombre).join(', ')}.`);
+  if (R.sinFecha) avisos.push(`${R.sinFecha} pedido${R.sinFecha === 1 ? '' : 's'} sin fecha de entrega.`);
+  return `
+    <div class="lpp-hd"><div><div class="a">Pedidos por producir</div><div class="b">Estatus "${pmEsc(_lppEstado)}" + promocionales confirmados${pmEsc(rango)}</div></div>
+      <div class="b" style="text-align:right">${R.nPedidos} pedido${R.nPedidos === 1 ? '' : 's'} · ${R.panes.length} pan${R.panes.length === 1 ? '' : 'es'} · ${lppUd(R.totalUds)} u</div></div>
+    ${bloques}${recetas}
+    ${avisos.map(a => `<div class="lpp-aviso">${pmEsc(a)}</div>`).join('')}`;
+}
+
+function lppRender() {
+  const out = document.getElementById('lpp-hoja');
+  if (!out) return;
+  if (!document.getElementById('lpp-style')) {
+    const st = document.createElement('style'); st.id = 'lpp-style'; st.textContent = _LPP_CSS; document.head.appendChild(st);
+  }
+  const R = lppArmar();
+  if (!R) return;
+  if (!R.panes.length) {
+    out.innerHTML = `<div class="card" style="color:var(--cream2);font-size:13px">No hay pedidos con estatus "${pmEsc(_lppEstado)}" ni promocionales confirmados${_lppDesde || _lppHasta ? ' en ese rango de entrega' : ''}.</div>`;
+    return;
+  }
+  out.innerHTML = `<div class="lpp-hoja">${_lppHojaHTML(R)}</div>`;
+}
+
+function lppImprimir() {
+  const R = lppArmar();
+  if (!R || !R.panes.length) { pmToast('No hay pedidos por producir para imprimir', 'err'); return; }
+  const w = window.open('', '_blank', 'width=900,height=1000');
+  if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Pedidos por producir</title>
+    <style>
+      @page{size:letter;margin:1.2cm}
+      body{margin:0;padding:14px;background:#fff}
+      .tb{margin-bottom:12px}.tb button{font-size:12px;padding:6px 14px;cursor:pointer}
+      @media print{.tb{display:none}body{padding:0}}
+      ${_LPP_CSS}
+      .lpp-hoja{padding:0}
+    </style></head><body>
+    <div class="tb"><button onclick="window.print()">🖨 Imprimir / guardar PDF</button></div>
+    <div class="lpp-hoja">${_lppHojaHTML(R)}</div>
+  </body></html>`);
+  w.document.close();
+  w.focus();
+}
