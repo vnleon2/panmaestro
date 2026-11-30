@@ -358,7 +358,10 @@ function opgPintarLista() {
     </div>
     <div id="opg-filas">${_opgFilas.map(_opgFilaHTML).join('')}</div>
     <div class="opg-pie">
-      <button class="btn btn-out btn-sm" onclick="opgAgregar()">+ Agregar pan</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-out btn-sm" onclick="opgAgregar()">+ Agregar pan</button>
+        <button class="btn btn-out btn-sm" onclick="opgCargarVendidoMes()" title="Una fila por pan con lo vendido (pagado) en el mes en curso">📥 Cargar lo vendido del mes</button>
+      </div>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
         <span class="opg-mu" id="opg-tot"></span>
         <button class="btn btn-gold" id="opg-btn-gen" onclick="opgGenerar()">Generar órdenes</button>
@@ -366,6 +369,48 @@ function opgPintarLista() {
     </div>`;
   _opgFilas.forEach((f, i) => opgPintarCalc(i));
   opgPintarPie();
+}
+
+// Pura: lo vendido (pagado) del mes 'AAAA-MM' por código de pan, mayor a cero, ordenado por código.
+// filas = ventas_reales_matriz; prods = productos_terminados (id, codigo). Devuelve [{ cod, uds }].
+function opgVendidoDelMes(filas, prods, ym) {
+  const cod = {}; (prods || []).forEach(p => { cod[p.id] = String(p.codigo || '').trim(); });
+  const suma = {};
+  (filas || []).forEach(f => {
+    if (String(f.mes).slice(0, 7) !== ym) return;
+    const c = cod[f.producto_id]; if (!c) return;
+    suma[c] = (suma[c] || 0) + (Number(f.unidades) || 0);
+  });
+  return Object.keys(suma).filter(c => suma[c] > 0.004)
+    .sort((a, b) => a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' }))
+    .map(c => ({ cod: c, uds: Math.round(suma[c] * 100) / 100 }));
+}
+
+// Carga en el generador TODO lo vendido (pagado) en el mes en curso: una fila por pan con sus unidades.
+// El peso queda vacío = el peso objetivo del maestro; la masa cruda la calcula el motor con la merma de la receta.
+// Las filas que ya tenías con otro pan se conservan; las del mismo pan se reemplazan.
+async function opgCargarVendidoMes() {
+  if (_opgOcupado) return;
+  _opgOcupado = true;
+  try {
+    const ym = pmHoy().slice(0, 7);
+    const [filas, prods] = await Promise.all([
+      pmDB.rpc('ventas_reales_matriz', { p_anio: parseInt(ym.slice(0, 4), 10) }),
+      pmDB.get('productos_terminados', {})
+    ]);
+    const vend = opgVendidoDelMes(Array.isArray(filas) ? filas : [], prods, ym);
+    if (!vend.length) { pmToast('No hay ventas pagadas en este mes', 'err'); return; }
+    const mapa = new Map(vend.map(v => [v.cod.toUpperCase(), v.uds]));
+    const previas = _opgFilas.filter(f => String(f.cod || '').trim() && !mapa.has(String(f.cod).trim().toUpperCase()));
+    _opgFilas = previas.concat(vend.map(v => ({ cod: v.cod, fecha: '', uds: String(v.uds), peso: '' })));
+    _opgFilas.push(_opgFilaNueva());
+    opgPintarLista(); opgPintarRes();
+    const sin = vend.filter(v => { const it = _opgBuscar(v.cod); return !it || !it.recCode || !_exRecPorCodigo(it.recCode); });
+    const tot = vend.reduce((a, v) => a + v.uds, 0);
+    pmToast(`Cargados ${vend.length} panes (${opgF(tot)} u) vendidos en el mes` + (sin.length ? ` · sin receta ligada: ${sin.map(s => s.cod).join(', ')}` : ''), sin.length ? 'warn' : 'ok', sin.length ? 9000 : 4000);
+  } catch (e) {
+    pmToast('No se pudo cargar lo vendido: ' + e.message, 'err');
+  } finally { _opgOcupado = false; }
 }
 
 function opgAgregar() {
