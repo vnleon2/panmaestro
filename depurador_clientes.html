@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Depurador de clientes · PanMaestro</title>
+<style>
+:root{--verde:#2E6B45;--verde2:#245736;--trigo:#E9D8A6;--crema:#FBF7EE;--corteza:#8B5E3C;--gris:#6b6b6b;--borde:#e4dccb;--rojo:#b3402f;--ambar:#b7791f}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--crema);color:#2a2a2a;font-size:15px}
+header{background:var(--verde);color:#fff;padding:12px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;flex:1}
+header button{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:8px;padding:7px 10px;font-size:13px}
+main{max-width:900px;margin:0 auto;padding:12px}
+.tabs{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}
+.tab{border:1px solid var(--borde);background:#fff;border-radius:999px;padding:7px 13px;font-size:14px;color:#333}
+.tab.on{background:var(--verde);color:#fff;border-color:var(--verde)}
+.card{background:#fff;border:1px solid var(--borde);border-radius:12px;padding:12px;margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--gris);font-size:13px}
+.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
+.b-seguro{background:#dff1e6;color:#1d5a35}.b-probable{background:#fff2cc;color:#8a5a00}
+.b-ambiguo{background:#fde0d9;color:#9a2f1f}.b-ninguno{background:#eee;color:#555}.b-regla{background:#e3ebfa;color:#26407d}
+button.p{background:var(--verde);color:#fff;border:0;border-radius:8px;padding:9px 13px;font-size:14px}
+button.s{background:#fff;color:var(--verde);border:1px solid var(--verde);border-radius:8px;padding:8px 12px;font-size:14px}
+button.d{background:#fff;color:var(--rojo);border:1px solid var(--rojo);border-radius:8px;padding:8px 12px;font-size:14px}
+button:disabled{opacity:.5}
+select,input[type=text],input[type=email],input[type=password]{width:100%;padding:9px;border:1px solid #cfc6b2;border-radius:8px;font-size:15px;background:#fff}
+#login{max-width:360px;margin:60px auto;padding:20px}
+#login .card{padding:18px}
+label{font-size:13px;color:var(--gris);display:block;margin:8px 0 3px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:600px){.grid2{grid-template-columns:1fr}}
+.pair{border:1px solid var(--borde);border-radius:10px;padding:10px;background:var(--crema)}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:90%;z-index:9}
+.err{color:var(--rojo);font-size:14px;margin-top:8px}
+h2{font-size:16px;margin:4px 0}
+code{background:#f1ece0;padding:1px 5px;border-radius:5px}
+.chip{display:inline-block;border:1px solid var(--verde);background:#f1f7f3;color:#1d4a2e;border-radius:10px;padding:6px 10px;font-size:13px;margin:3px 4px 3px 0;text-align:left}
+.chip small{display:block;color:var(--gris);font-size:11px}
+.chip.ya{border-color:#bbb;background:#f3f3f3;color:#555}
+.filebtn{display:inline-block;background:#fff;color:var(--verde);border:1px solid var(--verde);border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer}
+details.crear{margin-top:8px;border-top:1px dashed var(--borde);padding-top:6px}
+details.crear summary{cursor:pointer;color:var(--verde);font-weight:600}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+@media(max-width:600px){.grid3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <div class="card">
+    <h2>🧹 Depurador de clientes</h2>
+    <p class="muted">Entra con la misma cuenta de PanMaestro.</p>
+    <label>Correo</label><input type="email" id="lg-mail" autocomplete="username">
+    <label>Contraseña</label><input type="password" id="lg-pass" autocomplete="current-password">
+    <div style="margin-top:12px"><button class="p" id="lg-go" style="width:100%">Entrar</button></div>
+    <div class="err" id="lg-err"></div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>🧹 Depurador de clientes</h1>
+    <button id="btn-recargar">↻ Recargar datos</button>
+    <button id="btn-salir">Salir</button>
+  </header>
+  <main>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="ped">Pedidos sin vincular</button>
+      <button class="tab" data-t="dup">Duplicados</button>
+      <button class="tab" data-t="reg">Reglas</button>
+    </div>
+    <div id="resumen" class="muted"></div>
+    <div id="vista"></div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/*LOGIC_START*/
+// ---------- utilidades de texto ----------
+const norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+const STOP = new Set(('vecino vecina vecinos vecinas de del la el en azenza axenza towers tower apto apt ex amiga amigo ' +
+  'mama trabaja venezolana agente seguros cineasta locales supermercado recomendado recepcion y con sr sra dra lic licda ' +
+  'san joaquin epa pan cliente').split(' '));
+const core = s => norm(s).split(' ').filter(t => t && !STOP.has(t) && !/^\d{2,4}$/.test(t) && t.length > 1);
+function aptOf(s) {
+  const n = norm(s); let m, last = ''; const re = /(^|\s)(\d{4})(?=\s|$)/g;
+  while ((m = re.exec(n))) last = m[2];
+  if (last) return last;
+  const m2 = n.match(/(^|\s)(\d{2}) (\d{2})(?=\s|$)/);
+  return m2 ? m2[2] + m2[3] : '';
+}
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m || !n) return 0;
+  const d = Array.from({ length: m + 1 }, (_, i) => { const r = Array(n + 1).fill(0); r[0] = i; return r; });
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return 1 - d[m][n] / Math.max(m, n);
+}
+// similitud entre dos palabras: 1 igual · 0.9 prefijo (solo si el apto coincide) · 0.7 casi igual (Levenshtein)
+function tokSim(a, b, aptEq) {
+  if (a === b) return 1;
+  if (aptEq && Math.min(a.length, b.length) >= 2 && (a.startsWith(b) || b.startsWith(a))) return 0.9;
+  if (a.length >= 4 && b.length >= 4 && lev(a, b) >= 0.8) return 0.7;
+  return 0;
+}
+function prepararCliente(c) {
+  c._apto = aptOf(c.direccion_envio || c.direccion || '') || aptOf(c.nombre);
+  c._tel = (c.telefono || '').replace(/\D/g, '').slice(-8);
+  return c;
+}
+function scoreName(nom, apto, cli) {
+  const pc = core(nom), cc = core(cli.nombre);
+  if (!pc.length || !cc.length) return 0;
+  const ca = cli._apto || '';
+  if (apto && ca && apto !== ca) return 0;                       // aptos distintos = personas distintas
+  const aptEq = !!(apto && ca && apto === ca);
+  const rest = pc.slice(1);
+  let s0 = tokSim(pc[0], cc[0], aptEq);
+  // «Ma Fernanda» ~ «María Fernanda»: prefijo corto, solo vale si las demás palabras también coinciden
+  if (!s0 && rest.length && Math.min(pc[0].length, cc[0].length) >= 2 && (pc[0].startsWith(cc[0]) || cc[0].startsWith(pc[0]))) s0 = 0.8;
+  if (!s0) return 0;
+  let score = s0;
+  if (rest.length) {                                              // todas las demás palabras deben aparecer
+    const ok = rest.every(t => cc.slice(1).some(u => tokSim(t, u, aptEq) >= 0.7));
+    if (!ok) return 0;
+    score += 0.5;
+  }
+  if (aptEq) score += 0.4;
+  return score;
+}
+function sugerir(nomPed, clientes, aliases) {
+  const key = norm(nomPed);
+  if (aliases[key]) {
+    const c = clientes.find(x => x.codigo === aliases[key]);
+    if (c) return { nivel: 'seguro', motivo: 'Regla confirmada', cands: [{ c, score: 9 }] };
+  }
+  const apto = aptOf(nomPed);
+  const cands = clientes.filter(c => c.activo !== false).map(c => ({ c, score: scoreName(nomPed, apto, c) }))
+    .filter(x => x.score > 0).sort((a, b) => b.score - a.score);
+  if (!cands.length) return { nivel: 'ninguno', cands: [] };
+  const top = cands[0], second = cands[1];
+  if (second && top.score - second.score < 0.35) return { nivel: 'ambiguo', cands: cands.slice(0, 6) };
+  const fuerte = top.score >= 1.4 || (top.score >= 1.0 && core(nomPed).length === 1);
+  return { nivel: fuerte ? 'seguro' : 'probable', cands: cands.slice(0, 6) };
+}
+function parejaDuplicada(a, b) {
+  if (a._tel && a._tel === b._tel) return 9;
+  return Math.max(scoreName(a.nombre, a._apto, b), scoreName(b.nombre, b._apto, a));
+}
+const parKey = (x, y) => [x, y].sort().join('|');
+const SEMILLA_DISTINTOS = ['CLI-0130|CLI-0131', 'CLI-0023|CLI-0079', 'CLI-0061|CLI-0142', 'CLI-0127|CLI-0128'];
+const SEMILLA_ALIAS = { 'sergio': 'CLI-0128', 'sergio 1705': 'CLI-0128', 'sebastian': 'CLI-0013', 'gelga': 'CLI-0023' };
+
+// ---------- contactos (.vcf) ----------
+function decodeQP(s) {
+  const b = [], enc = new TextEncoder();
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '=' && /^[0-9A-Fa-f]{2}$/.test(s.substr(i + 1, 2))) { b.push(parseInt(s.substr(i + 1, 2), 16)); i += 2; }
+    else { const code = s.charCodeAt(i); if (code < 128) b.push(code); else enc.encode(ch).forEach(x => b.push(x)); }
+  }
+  return new TextDecoder('utf-8').decode(new Uint8Array(b));
+}
+function normTel(t) {
+  const raw = (t || '').trim(), d = raw.replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('506') && d.length === 11) return d.slice(3);
+  if (d.length === 8) return d;
+  return (raw.startsWith('+') || d.length > 8) ? '+' + d : d;
+}
+function parseVCF(text) {
+  const src = text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n'), lines = [];
+  for (let i = 0; i < src.length; i++) {          // une los saltos suaves de quoted-printable, solo en esas líneas
+    let l = src[i];
+    if (/^[^:]*QUOTED-PRINTABLE[^:]*:/i.test(l)) while (l.endsWith('=') && i + 1 < src.length) l = l.slice(0, -1) + src[++i];
+    lines.push(l);
+  }
+  const out = []; let cur = null;
+  for (const l of lines) {
+    if (/^BEGIN:VCARD/i.test(l)) { cur = { fn: '', n: '', note: '', tels: [] }; continue; }
+    if (/^END:VCARD/i.test(l)) { if (cur) { const fn = cur.fn || cur.n; if (fn || cur.tels.length) out.push({ n: fn, t: cur.tels, x: cur.note }); } cur = null; continue; }
+    if (!cur) continue;
+    const i = l.indexOf(':'); if (i < 0) continue;
+    const head = l.slice(0, i), prop = head.split(';')[0].toUpperCase();
+    if (!['FN', 'N', 'TEL', 'NOTE'].includes(prop)) continue;
+    let val = l.slice(i + 1);
+    if (/QUOTED-PRINTABLE/i.test(head)) { try { val = decodeQP(val); } catch (e) { } }
+    if (prop === 'FN') cur.fn = val.trim();
+    else if (prop === 'N') cur.n = val.split(';').filter(Boolean).reverse().join(' ').trim();
+    else if (prop === 'NOTE') cur.note = val.trim().slice(0, 160);
+    else { const t = normTel(val); if (t && !cur.tels.includes(t)) cur.tels.push(t); }
+  }
+  return out;
+}
+const RUIDO = new Set(('vecino vecina vecinos vecinas exvecino exvecina vec8no de del en azenza axenza towers tower apto apt trabaja ' +
+  'venezolana agente seguros locales amiga amigo ex mama cineasta licda lic sr sra dra recomendado supermercado').split(' '));
+const PARTICULAS = new Set(['de', 'del', 'la', 'von', 'van', 'y', 'da', 'dos']);
+function limpiaContacto(fn) {
+  const s = (fn || '').split(',')[0].replace(/[^\p{L}\p{N}\s.\-]/gu, ' ');
+  const toks = s.split(/\s+/).map(t => t.replace(/^[.\-]+|[.\-]+$/g, '')).filter(t => t && !RUIDO.has(norm(t)) && !/^\d{2,4}$/.test(t));
+  return toks.map(w => PARTICULAS.has(w.toLowerCase()) ? w.toLowerCase()
+    : ((w === w.toLowerCase() || (w === w.toUpperCase() && w.length > 3)) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w)).join(' ');
+}
+function sugerirContactos(nomPed, contactos, max) {
+  const apto = aptOf(nomPed), out = [];
+  for (const c of contactos) {
+    if (!c.n) continue;
+    const s = scoreName(nomPed, apto, { nombre: c.n, _apto: aptOf(c.n) });
+    if (s > 0) out.push({ c, score: s });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, max || 4);
+}
+function siguienteCodigo(clientes) {
+  let mx = 0;
+  clientes.forEach(c => { const m = /^CLI-(\d+)$/.exec(c.codigo || ''); if (m) mx = Math.max(mx, +m[1]); });
+  return 'CLI-' + String(mx + 1).padStart(4, '0');
+}
+/*LOGIC_END*/
+
+// ---------- configuración ----------
+const SB_URL = 'https://xmhokxmuxfkfypttvkjz.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhtaG9reG11eGZrZnlwdHR2a2p6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2NjEyMjEsImV4cCI6MjA5NzIzNzIyMX0.KroTgDpPIPeEKFoU_ur1AtqKub6UrvYyIjvBoVdzbug';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+function ls(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch (e) { return def; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 3500); }
+
+// ---------- estado ----------
+let clientes = [], pedidos = [], tab = 'ped', filtro = 'todos';
+const reglas = () => ({
+  alias: Object.assign({}, SEMILLA_ALIAS, ls('dc_alias', {})),
+  distintos: new Set([...SEMILLA_DISTINTOS, ...ls('dc_distintos', [])]),
+  ignorar: new Set(ls('dc_ignorar', []))
+});
+
+async function fetchAll(tabla, cols) {
+  let out = [], from = 0;
+  for (;;) {
+    const { data, error } = await sb.from(tabla).select(cols).range(from, from + 999);
+    if (error) throw error;
+    out = out.concat(data); if (data.length < 1000) break; from += 1000;
+  }
+  return out;
+}
+async function cargar() {
+  $('vista').innerHTML = '<p class="muted">Cargando…</p>';
+  try {
+    clientes = (await fetchAll('clientes', 'id,codigo,nombre,telefono,direccion,direccion_envio,notas,tipo,activo')).map(prepararCliente);
+    pedidos = await fetchAll('pedidos', 'id,cliente_id,cliente_nom,tipo,fecha,status,total');
+  } catch (e) { $('vista').innerHTML = '<div class="err">No pude cargar: ' + esc(e.message || e) + '</div>'; return; }
+  pintar();
+}
+
+// ---------- pedidos sin vincular ----------
+function grupos() {
+  const R = reglas(), g = {};
+  pedidos.filter(p => !p.cliente_id && (p.cliente_nom || '').trim()).forEach(p => {
+    const k = norm(p.cliente_nom); if (!k || R.ignorar.has(k)) return;
+    (g[k] = g[k] || { key: k, nombres: new Set(), peds: [] });
+    g[k].nombres.add(p.cliente_nom.trim()); g[k].peds.push(p);
+  });
+  return Object.values(g).map(x => Object.assign(x, { sug: sugerir([...x.nombres][0], clientes, R.alias) }))
+    .sort((a, b) => b.peds.length - a.peds.length);
+}
+const NIVEL = { seguro: 'Seguro', probable: 'Probable', ambiguo: 'Ambiguo', ninguno: 'Sin candidato' };
+let contactos = ls('dc_contactos', []);
+const sugMap = {};
+const cliPorTel = tels => clientes.find(x => x.activo !== false && x._tel && tels.some(t => t.replace(/\D/g, '').slice(-8) === x._tel));
+const dirDe = (txt, apto) => (apto || /azenza|axenza/i.test(txt)) ? 'Azenza' + (apto ? ', apto ' + apto : '') : '';
+function vistaPedidos() {
+  const gs = grupos(), cuenta = n => gs.filter(g => g.sug.nivel === n).length;
+  const lista = gs.filter(g => filtro === 'todos' || g.sug.nivel === filtro);
+  $('resumen').textContent = gs.length + ' nombres distintos en pedidos sin cliente vinculado · ' +
+    gs.reduce((a, g) => a + g.peds.length, 0) + ' pedidos';
+  let h = `<div class="card row"><span>📇 Contactos cargados: <strong>${contactos.length}</strong></span>
+    <label class="filebtn">${contactos.length ? 'Cambiar archivo .vcf' : 'Cargar mis contactos (.vcf)'}<input type="file" id="f-vcf" accept=".vcf,text/vcard,text/x-vcard" hidden></label>
+    ${contactos.length ? '<button class="s" id="b-olvidar">Olvidar contactos</button>' : ''}
+    <span class="muted">Se leen en tu navegador; no se suben a ningún lado.</span></div>`;
+  h += '<div class="tabs">' + ['todos', 'seguro', 'probable', 'ambiguo', 'ninguno'].map(f =>
+    `<button class="tab ${filtro === f ? 'on' : ''}" data-f="${f}">${f === 'todos' ? 'Todos (' + gs.length + ')' : NIVEL[f] + ' (' + cuenta(f) + ')'}</button>`).join('') + '</div>';
+  const seg = gs.filter(g => g.sug.nivel === 'seguro');
+  if (seg.length) h += `<div class="card row"><span>${seg.length} grupos «Seguro» (${seg.reduce((a, g) => a + g.peds.length, 0)} pedidos)</span><button class="p" id="btn-lote">Vincular todos los seguros</button></div>`;
+  h += '<datalist id="dl-clientes">' + clientes.filter(c => c.activo !== false).map(c =>
+    `<option value="${esc(c.codigo)} · ${esc(c.nombre)}${c._apto ? ' · apto ' + esc(c._apto) : ''}"></option>`).join('') + '</datalist>';
+  if (!lista.length) h += '<p class="muted">Nada en esta lista. 🎉</p>';
+  lista.forEach(g => {
+    const nomPed = [...g.nombres][0];
+    const fechas = g.peds.map(p => p.fecha).filter(Boolean).sort();
+    const tipos = [...new Set(g.peds.map(p => p.tipo))].join(', ');
+    const sel = g.sug.cands.map((x, i) => `<option value="${esc(x.c.id)}" ${i === 0 && g.sug.nivel !== 'ambiguo' ? 'selected' : ''}>${esc(x.c.codigo)} · ${esc(x.c.nombre)}${x.c._apto ? ' · apto ' + esc(x.c._apto) : ''}</option>`).join('');
+    const sugs = contactos.length ? sugerirContactos(nomPed, contactos, 4) : [];
+    sugMap[g.key] = sugs;
+    const chips = sugs.map((s, i) => {
+      const c = s.c, ya = cliPorTel(c.t), ap = aptOf(c.n);
+      return ya ? `<span class="chip ya">✔ ya es cliente: ${esc(ya.codigo)} · ${esc(ya.nombre)}</span><button class="s ch-vinc" data-id="${esc(ya.id)}">Vincular a ese</button>`
+        : `<button class="chip ch-ct" data-i="${i}">${esc(limpiaContacto(c.n))} · ${esc(c.t[0] || 'sin tel')}${ap ? ' · apto ' + esc(ap) : ''}<small>contacto: ${esc(c.n)}</small></button>`;
+    }).join('');
+    const apPed = aptOf(nomPed);
+    h += `<div class="card" data-g="${esc(g.key)}">
+      <div class="row"><strong>Nombre en el pedido: «${esc([...g.nombres].join(' / '))}»</strong>
+        <span class="badge b-${g.sug.nivel === 'seguro' && g.sug.motivo ? 'regla' : g.sug.nivel}">${esc(g.sug.motivo || NIVEL[g.sug.nivel])}</span></div>
+      <div class="muted">${g.peds.length} pedido(s) · ${esc(tipos)} · ${esc(fechas[0] || '')}${fechas.length > 1 ? ' → ' + esc(fechas[fechas.length - 1]) : ''}</div>
+      <div class="grid2">
+        <div><label>Cliente existente sugerido</label><select class="sel">${sel || '<option value="">— sin candidatos —</option>'}</select></div>
+        <div><label>…o buscar otro (código o nombre)</label><input type="text" class="otro" list="dl-clientes" placeholder="CLI-0128 · …"></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="p b-vincular">Vincular</button>
+        <button class="s b-ignorar">Ignorar este nombre</button>
+        <label style="margin:0"><input type="checkbox" class="ren"> poner también el nombre oficial en el pedido</label>
+      </div>
+      ${contactos.length ? `<div style="margin-top:8px"><div class="muted">De tus contactos:</div>${chips || '<span class="muted">sin coincidencias en tus contactos</span>'}</div>` : ''}
+      <details class="crear" ${g.sug.nivel === 'ninguno' ? 'open' : ''}><summary>➕ Crear cliente nuevo con este nombre</summary>
+        <div class="grid3">
+          <div><label>Nombre</label><input type="text" class="cr-nombre" value="${esc(limpiaContacto(nomPed) || nomPed)}"></div>
+          <div><label>Teléfono</label><input type="text" class="cr-tel" inputmode="tel" placeholder="8 dígitos"></div>
+          <div><label>Dirección</label><input type="text" class="cr-dir" value="${esc(dirDe(nomPed, apPed))}" placeholder="Azenza, apto 1305"></div>
+        </div>
+        <div class="grid2"><div><label>Tipo</label><select class="cr-tipo"><option value="regular">regular</option><option value="comercial">comercial</option></select></div>
+          <div><label>Notas</label><input type="text" class="cr-notas" placeholder="opcional"></div></div>
+        <div class="row" style="margin-top:8px"><button class="p cr-go">Crear cliente</button>
+          <label style="margin:0"><input type="checkbox" class="cr-vinc" checked> y vincular los ${g.peds.length} pedido(s) a él</label></div>
+      </details></div>`;
+  });
+  $('vista').innerHTML = h;
+  $('vista').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; vistaPedidos(); });
+  const lote = $('btn-lote'); if (lote) lote.onclick = () => vincularLote(seg);
+  $('f-vcf').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { contactos = parseVCF(await f.text()); lsSet('dc_contactos', contactos); toast(contactos.length + ' contactos cargados'); }
+    catch (err) { toast('No pude leer ese archivo'); }
+    vistaPedidos();
+  };
+  const ol = $('b-olvidar'); if (ol) ol.onclick = () => { contactos = []; try { localStorage.removeItem('dc_contactos'); } catch (e) { } vistaPedidos(); };
+  $('vista').querySelectorAll('.card[data-g]').forEach(card => {
+    const key = card.dataset.g, q = c => card.querySelector(c);
+    q('.b-vincular').onclick = () => {
+      const otro = q('.otro').value.trim();
+      let cli = null;
+      if (otro) { const cod = otro.split('·')[0].trim(); cli = clientes.find(c => c.codigo === cod) || clientes.find(c => norm(c.nombre) === norm(otro)); if (!cli) return toast('No encontré ese cliente'); }
+      else { const id = q('.sel').value; cli = clientes.find(c => c.id === id); }
+      if (!cli) return toast('Elige un cliente');
+      vincularGrupo(key, cli, q('.ren').checked);
+    };
+    q('.b-ignorar').onclick = () => { const ig = ls('dc_ignorar', []); ig.push(key); lsSet('dc_ignorar', ig); vistaPedidos(); };
+    card.querySelectorAll('.ch-ct').forEach(b => b.onclick = () => {
+      const c = sugMap[key][+b.dataset.i].c, ap = aptOf(c.n);
+      q('.cr-nombre').value = limpiaContacto(c.n); q('.cr-tel').value = c.t[0] || '';
+      q('.cr-dir').value = dirDe(c.n, ap); q('.cr-notas').value = 'Contacto: ' + c.n.slice(0, 80);
+      q('details.crear').open = true; q('.cr-nombre').focus();
+    });
+    card.querySelectorAll('.ch-vinc').forEach(b => b.onclick = () => { const cli = clientes.find(c => c.id === b.dataset.id); if (cli) vincularGrupo(key, cli, false); });
+    q('.cr-go').onclick = () => crearCliente(key, { nombre: q('.cr-nombre').value, tel: q('.cr-tel').value, dir: q('.cr-dir').value.trim(), tipo: q('.cr-tipo').value, notas: q('.cr-notas').value.trim() }, q('.cr-vinc').checked);
+  });
+}
+async function crearCliente(key, f, vincular) {
+  const nombre = f.nombre.trim(); if (!nombre) return toast('Falta el nombre');
+  const tel = normTel(f.tel), tail = tel.replace(/\D/g, '').slice(-8);
+  const dTel = tel && clientes.find(c => c.activo !== false && c._tel && c._tel === tail);
+  if (dTel && !confirm('Ya existe ' + dTel.codigo + ' · ' + dTel.nombre + ' con ese teléfono.\n¿Crear otro de todas formas?')) return;
+  const dNom = clientes.find(c => c.activo !== false && norm(c.nombre) === norm(nombre));
+  if (dNom && !confirm('Ya existe ' + dNom.codigo + ' · ' + dNom.nombre + ' con ese nombre.\n¿Crear otro de todas formas?')) return;
+  const fila = { nombre, telefono: tel || null, tipo: f.tipo || 'regular', direccion: f.dir || null, direccion_envio: f.dir || null, notas: f.notas || 'Creado con el depurador de clientes' };
+  let res;
+  for (let intento = 0; intento < 2; intento++) {
+    fila.codigo = siguienteCodigo(clientes);
+    res = await sb.from('clientes').insert(fila).select().single();
+    if (!res.error) break;
+    if (res.error.code !== '23505') break;                       // código repetido: refresco la lista y reintento
+    clientes = (await fetchAll('clientes', 'id,codigo,nombre,telefono,direccion,direccion_envio,notas,tipo,activo')).map(prepararCliente);
+  }
+  if (res.error) return toast('No pude crear el cliente: ' + res.error.message);
+  const nuevo = prepararCliente(res.data); clientes.push(nuevo);
+  toast('Creado ' + nuevo.codigo + ' · ' + nuevo.nombre);
+  if (vincular) await vincularGrupo(key, nuevo, false); else vistaPedidos();
+}
+async function vincularGrupo(key, cli, renombrar) {
+  const g = grupos().find(x => x.key === key); if (!g) return;
+  const ids = g.peds.map(p => p.id), upd = { cliente_id: cli.id };
+  if (renombrar) upd.cliente_nom = cli.nombre;
+  let hechos = 0;
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { data, error } = await sb.from('pedidos').update(upd).in('id', chunk).select('id');
+    if (error) return toast('Error: ' + error.message);
+    hechos += data.length;
+  }
+  if (hechos !== ids.length) { toast('Ojo: solo se actualizaron ' + hechos + ' de ' + ids.length); }
+  pedidos.forEach(p => { if (ids.includes(p.id)) { p.cliente_id = cli.id; if (renombrar) p.cliente_nom = cli.nombre; } });
+  const al = ls('dc_alias', {}); al[key] = cli.codigo; lsSet('dc_alias', al);   // la regla queda para la próxima vez
+  toast(hechos + ' pedido(s) vinculados a ' + cli.nombre); vistaPedidos();
+}
+async function vincularLote(seg) {
+  if (!confirm('Vincular ' + seg.length + ' grupos «Seguro» a su cliente sugerido?')) return;
+  for (const g of seg) { const cli = g.sug.cands[0].c; await vincularGrupo(g.key, cli, false); }
+}
+
+// ---------- duplicados ----------
+function vistaDuplicados() {
+  const R = reglas(), act = clientes.filter(c => c.activo !== false), pares = [];
+  for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
+    const a = act[i], b = act[j];
+    if (R.distintos.has(parKey(a.codigo, b.codigo))) continue;
+    const s = parejaDuplicada(a, b); if (s >= 0.7) pares.push({ a, b, s });
+  }
+  pares.sort((x, y) => y.s - x.s);
+  $('resumen').textContent = pares.length + ' pareja(s) por revisar entre ' + act.length + ' clientes activos';
+  const n = id => pedidos.filter(p => p.cliente_id === id).length;
+  const ficha = c => `<div class="pair"><strong>${esc(c.codigo)} · ${esc(c.nombre)}</strong><div class="muted">${esc(c.telefono || 'sin teléfono')} · ${esc(c.direccion_envio || c.direccion || 'sin dirección')}<br>${n(c.id)} pedido(s) vinculados · ${esc(c.tipo || '')}</div></div>`;
+  let h = pares.length ? '' : '<p class="muted">Sin duplicados pendientes. 🎉</p>';
+  pares.forEach((p, i) => {
+    h += `<div class="card" data-i="${i}"><div class="row"><span class="badge ${p.s >= 1.4 ? 'b-ambiguo' : 'b-probable'}">${p.s >= 9 ? 'Mismo teléfono' : p.s >= 1.4 ? 'Muy parecidos' : 'Parecidos'}</span></div>
+      <div class="grid2" style="margin-top:8px">${ficha(p.a)}${ficha(p.b)}</div>
+      <div class="row" style="margin-top:8px"><button class="s b-dist">Son distintos</button>
+      <button class="d b-uniA">Unir: conservar ${esc(p.a.codigo)}</button><button class="d b-uniB">Unir: conservar ${esc(p.b.codigo)}</button></div></div>`;
+  });
+  $('vista').innerHTML = h;
+  $('vista').querySelectorAll('.card[data-i]').forEach(card => {
+    const p = pares[+card.dataset.i];
+    card.querySelector('.b-dist').onclick = () => { const d = ls('dc_distintos', []); d.push(parKey(p.a.codigo, p.b.codigo)); lsSet('dc_distintos', d); vistaDuplicados(); };
+    card.querySelector('.b-uniA').onclick = () => unir(p.a, p.b);
+    card.querySelector('.b-uniB').onclick = () => unir(p.b, p.a);
+  });
+}
+async function unir(keep, dup) {
+  if (!confirm('Unir ' + dup.codigo + ' (' + dup.nombre + ') dentro de ' + keep.codigo + ' (' + keep.nombre + ')?\nSus pedidos pasan al que se conserva y el otro queda inactivo.')) return;
+  for (const t of ['precios_cliente', 'cotizacion', 'pedido_promo']) {
+    const { count, error } = await sb.from(t).select('*', { count: 'exact', head: true }).eq('cliente_id', dup.id);
+    if (error) return toast('Error revisando ' + t + ': ' + error.message);
+    if (count > 0) return alert(dup.codigo + ' tiene ' + count + ' registro(s) en «' + t + '». No lo uno solo: muévelos primero desde PanMaestro.');
+  }
+  const { data: moved, error: e1 } = await sb.from('pedidos').update({ cliente_id: keep.id }).eq('cliente_id', dup.id).select('id');
+  if (e1) return toast('Error moviendo pedidos: ' + e1.message);
+  const parche = {};
+  if (!keep.telefono && dup.telefono) parche.telefono = dup.telefono;
+  if (!keep.direccion_envio && dup.direccion_envio) { parche.direccion_envio = dup.direccion_envio; parche.direccion = dup.direccion_envio; }
+  parche.notas = ((keep.notas || '') + ' · Unido con ' + dup.codigo + ' ' + dup.nombre).trim();
+  const { error: e2 } = await sb.from('clientes').update(parche).eq('id', keep.id);
+  if (e2) return toast('Error actualizando el cliente: ' + e2.message);
+  const { data: off, error: e3 } = await sb.from('clientes').update({ activo: false, notas: ((dup.notas || '') + ' · Unido a ' + keep.codigo).trim() }).eq('id', dup.id).select('id');
+  if (e3 || !off || !off.length) return toast('No pude desactivar ' + dup.codigo);
+  toast('Unidos. ' + (moved || []).length + ' pedido(s) movidos.'); await cargar();
+}
+
+// ---------- reglas ----------
+function vistaReglas() {
+  const al = ls('dc_alias', {}), di = ls('dc_distintos', []);
+  $('resumen').textContent = 'Lo que ya decidiste, para que la herramienta no vuelva a preguntarlo. Se guarda en este navegador.';
+  let h = '<div class="card"><h2>Nombres → cliente</h2><div class="muted">Base: ' + Object.entries(SEMILLA_ALIAS).map(([k, v]) => esc(k) + ' → ' + esc(v)).join(' · ') + '</div>';
+  Object.entries(al).forEach(([k, v]) => h += `<div class="row"><code>${esc(k)}</code> → ${esc(v)} <button class="s" data-a="${esc(k)}">quitar</button></div>`);
+  h += '</div><div class="card"><h2>Parejas que son personas distintas</h2><div class="muted">Base: ' + SEMILLA_DISTINTOS.map(esc).join(' · ') + '</div>';
+  di.forEach(k => h += `<div class="row"><code>${esc(k)}</code> <button class="s" data-d="${esc(k)}">quitar</button></div>`);
+  h += '</div><div class="card row"><button class="s" id="b-exp">Exportar reglas</button><button class="s" id="b-imp">Importar reglas</button></div>';
+  $('vista').innerHTML = h;
+  $('vista').querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const x = ls('dc_alias', {}); delete x[b.dataset.a]; lsSet('dc_alias', x); vistaReglas(); });
+  $('vista').querySelectorAll('[data-d]').forEach(b => b.onclick = () => { lsSet('dc_distintos', ls('dc_distintos', []).filter(k => k !== b.dataset.d)); vistaReglas(); });
+  $('b-exp').onclick = () => { const t = JSON.stringify({ alias: ls('dc_alias', {}), distintos: ls('dc_distintos', []), ignorar: ls('dc_ignorar', []) }); prompt('Copia este texto:', t); };
+  $('b-imp').onclick = () => { const t = prompt('Pega aquí las reglas exportadas:'); if (!t) return; try { const o = JSON.parse(t); lsSet('dc_alias', o.alias || {}); lsSet('dc_distintos', o.distintos || []); lsSet('dc_ignorar', o.ignorar || []); vistaReglas(); } catch (e) { toast('Texto no válido'); } };
+}
+
+function pintar() {
+  document.querySelectorAll('#tabs .tab').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  if (tab === 'ped') vistaPedidos(); else if (tab === 'dup') vistaDuplicados(); else vistaReglas();
+}
+
+// ---------- sesión ----------
+async function entrar() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) { $('login').hidden = true; $('app').hidden = false; cargar(); }
+  else { $('login').hidden = false; $('app').hidden = true; }
+}
+$('lg-go').onclick = async () => {
+  $('lg-err').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('lg-mail').value.trim(), password: $('lg-pass').value });
+  if (error) $('lg-err').textContent = 'No pude entrar: ' + error.message; else entrar();
+};
+$('lg-pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('lg-go').click(); });
+$('btn-salir').onclick = async () => { await sb.auth.signOut(); entrar(); };
+$('btn-recargar').onclick = cargar;
+document.querySelectorAll('#tabs .tab').forEach(b => b.onclick = () => { tab = b.dataset.t; pintar(); });
+entrar();
+</script>
+</body>
+</html>
