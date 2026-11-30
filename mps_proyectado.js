@@ -5,8 +5,9 @@
 //   inventario final objetivo = (forecast del mes siguiente ÷ días de ese mes) × días de inventario  (lineal)
 //   producción del mes        = forecast del mes + inventario final objetivo − inventario inicial (nunca < 0)
 //   inventario final real     = inventario inicial + producción − forecast   (es el inicial del mes que sigue)
-// · Política: inventario final = 0 días por ahora (cocina oculta: se produce lo que se vende, producción = rolling − inventario inicial).
-//   Sigue siendo editable (se recuerda en este navegador) por si más adelante se quiere colchón.
+// · Política: 2 días de inventario final (editable, se recuerda en este navegador). Base por defecto = PROMEDIO DE VENTA
+//   REAL (pagada) DE LOS 6 MESES COMPLETOS ANTERIORES al mes en curso: objetivo = 2 × (unidades vendidas ÷ días de esos 6 meses),
+//   igual todos los meses. La otra base (forecast del mes siguiente ÷ días × días) sigue disponible en el selector.
 // · La ventana arranca en el mes en curso y va 12 meses hacia adelante: NUNCA mira hacia atrás (los meses pasados son real, no plan).
 // · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
 //   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
@@ -14,7 +15,11 @@
 // · No escribe en ninguna tabla. Los kg y la capacidad usada salen de Costos (cstBudCalcular) sobre la PRODUCCIÓN.
 
 const MPP_LS = 'pm_mpp_dias';
-let _mppDias = 0;
+let _mppDias = 2;
+const MPP_LS_BASE = 'pm_mpp_base';
+let _mppBase = 'prom6';        // prom6 = promedio de venta real de 6 meses | fc = forecast del mes siguiente
+let _mppTasa = {};             // producto_id → unidades por día (promedio de los 6 meses completos anteriores)
+let _mppTasaInfo = null;       // { desde, hasta, dias } de la ventana del promedio; null si no se pudo leer
 let _mppVista = 'prod';        // prod | dem | inv
 let _mppApr = null;            // { producto_id: unidades aprobadas } si el mes en curso está aprobado
 let _mppInvIni = {};           // producto_id → inventario inicial del mes en curso
@@ -26,7 +31,7 @@ function mppDiasDelMes(ym) { const [y, m] = ym.split('-').map(Number); return ne
 
 // pids: productos; meses: ['AAAA-MM'×12]; mesSig: el mes que sigue al último;
 // dem(pid, ym) → unidades de demanda; invIni: { pid: inventario inicial del primer mes }; dias: días de inventario final.
-function mppCalcular(pids, meses, mesSig, dem, invIni, dias) {
+function mppCalcular(pids, meses, mesSig, dem, invIni, dias, tasa) {
   const prod = {}, inv = {}, dm = {}, obj = {};
   pids.forEach(pid => {
     prod[pid] = {}; inv[pid] = {}; dm[pid] = {}; obj[pid] = {};
@@ -35,7 +40,9 @@ function mppCalcular(pids, meses, mesSig, dem, invIni, dias) {
       const sig = i + 1 < meses.length ? meses[i + 1] : mesSig;
       const f = Math.round(dem(pid, ym)) || 0;
       const fSig = Math.round(dem(pid, sig)) || 0;
-      const objetivo = Math.ceil(fSig / mppDiasDelMes(sig) * dias - 1e-9);
+      // tasa (unidades/día) → objetivo fijo; sin tasa → forecast del mes siguiente ÷ días de ese mes
+      const objetivo = tasa ? Math.max(0, Math.ceil((Number(tasa[pid]) || 0) * dias - 1e-9))
+                            : Math.ceil(fSig / mppDiasDelMes(sig) * dias - 1e-9);
       const p = Math.max(0, Math.ceil(f + objetivo - ini - 1e-9));
       const fin = ini + p - f;
       dm[pid][ym] = f; obj[pid][ym] = objetivo; prod[pid][ym] = p; inv[pid][ym] = fin;
@@ -49,6 +56,7 @@ function mppCalcular(pids, meses, mesSig, dem, invIni, dias) {
 // Deja cargado todo lo que hace falta para calcular (sin dibujar). Devuelve false si no se pudo.
 async function mppAsegurar() {
   try { const d = parseFloat(localStorage.getItem(MPP_LS)); if (d >= 0) _mppDias = d; } catch (e) { /* ok */ }
+  try { const b = localStorage.getItem(MPP_LS_BASE); if (b === 'prom6' || b === 'fc') _mppBase = b; } catch (e) { /* ok */ }
   if (typeof mpfDatosBase !== 'function' || !(await mpfDatosBase())) return false;
   const hoy = pmHoy().slice(0, 7);
   _mppApr = null; _mppInvIni = {};
@@ -63,7 +71,29 @@ async function mppAsegurar() {
       (est || []).forEach(r => { _mppApr[r.producto_id] = (_mppApr[r.producto_id] || 0) + (Number(r.cantidad) || 0); });
     }
   }
+  await mppCargarTasa(hoy);
   return true;
+}
+
+// Promedio de venta real (pagada) de los 6 meses COMPLETOS anteriores al mes en curso, en unidades por día.
+// Lee ventas_reales_matriz(año) (sql_ventas_reales.sql). Si no se puede leer, la base cae al forecast.
+async function mppCargarTasa(hoy) {
+  _mppTasa = {}; _mppTasaInfo = null;
+  try {
+    const meses = Array.from({ length: 6 }, (_, i) => _cstBudSumarMes(hoy, i - 6));   // hoy-6 … hoy-1
+    const anios = Array.from(new Set(meses.map(m => parseInt(m.slice(0, 4), 10))));
+    const lotes = await Promise.all(anios.map(a => pmDB.rpc('ventas_reales_matriz', { p_anio: a })));
+    const dias = meses.reduce((a, m) => a + mppDiasDelMes(m), 0);
+    const set = new Set(meses);
+    const suma = {};
+    lotes.forEach(l => (l || []).forEach(f => {
+      if (set.has(String(f.mes).slice(0, 7))) suma[f.producto_id] = (suma[f.producto_id] || 0) + (Number(f.unidades) || 0);
+    }));
+    Object.keys(suma).forEach(pid => { _mppTasa[pid] = Math.max(0, suma[pid]) / dias; });
+    _mppTasaInfo = { desde: meses[0], hasta: meses[5], dias };
+  } catch (e) {
+    console.warn('[mppCargarTasa]', e.message);   // sin la consulta: la base cae al forecast
+  }
 }
 
 async function mppCargar() {
@@ -92,9 +122,16 @@ function mppPlan() {
   // El mes 13 (solo sirve para el inventario final del mes 12) se estima igual al mes 12, salvo que ya tenga budget o forecast.
   const dem = (pid, ym) => { if (ym !== mesSig) return dem0(pid, ym); const v = dem0(pid, ym); return v > 0 ? v : dem0(pid, meses[11]); };
   const pids = _cstRutProd.map(p => p.id);
-  const R = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias);
+  const R = mppCalcular(pids, meses, mesSig, dem, _mppInvIni, _mppDias, mppUsaProm6() ? _mppTasa : null);
   const C = cstBudCalcular((pid, ym) => (R.prod[pid] && R.prod[pid][ym]) || 0, meses);
   return { hoy, meses, mesSig, dem, pids, R, C };
+}
+
+function mppUsaProm6() { return _mppBase === 'prom6' && !!_mppTasaInfo; }
+function mppBase(v) {
+  _mppBase = v === 'fc' ? 'fc' : 'prom6';
+  try { localStorage.setItem(MPP_LS_BASE, _mppBase); } catch (e) { /* ok */ }
+  mppRender();
 }
 
 function mppDias(v) {
@@ -149,6 +186,11 @@ function mppRender() {
     <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <label style="font-size:12px">Inventario final (días)
         <input type="number" min="0" max="31" step="0.5" value="${_mppDias}" onchange="mppDias(this.value)" style="width:64px;text-align:right"></label>
+      <label style="font-size:12px">Base del inventario
+        <select onchange="mppBase(this.value)">
+          <option value="prom6" ${_mppBase === 'prom6' ? 'selected' : ''}>Promedio de venta de 6 meses</option>
+          <option value="fc" ${_mppBase === 'fc' ? 'selected' : ''}>Forecast del mes siguiente</option>
+        </select></label>
       <label style="font-size:12px">Ver
         <select onchange="mppVista(this.value)">
           <option value="prod" ${_mppVista === 'prod' ? 'selected' : ''}>A producir</option>
@@ -173,5 +215,7 @@ function mppRender() {
         </tfoot>
       </table>
     </div>
-    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo son <b>${_mppDias} día${_mppDias === 1 ? '' : 's'}</b> de la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días), y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. El mes 13 (solo para el inventario final del último mes) se estima igual al mes 12 mientras no tenga budget. Todo sale del rolling forecast: si Ventas lo corrige, esto se recalcula.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo son <b>${_mppDias} día${_mppDias === 1 ? '' : 's'}</b> ${mppUsaProm6()
+      ? `de la <b>venta real promedio de los 6 meses completos anteriores</b> (${_cstBudMesTxt(_mppTasaInfo.desde)} a ${_cstBudMesTxt(_mppTasaInfo.hasta)}, ${_mppTasaInfo.dias} días; pagada, con reversos restando), igual todos los meses`
+      : `de la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días)${_mppBase === 'prom6' ? ' — no se pudo leer la venta real, se usa el forecast' : ''}`}, y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. El mes 13 (solo para el inventario final del último mes) se estima igual al mes 12 mientras no tenga budget. Todo sale del rolling forecast: si Ventas lo corrige, esto se recalcula.</div>`;
 }
