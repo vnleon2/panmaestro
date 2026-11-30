@@ -419,6 +419,24 @@ const pmDB = (() => {
     // pero se puede crear manualmente si es necesario:
     crear:    (datos)        => insert('ventas', datos),
     editar:   (id, d)        => update('ventas', id, d),
+    // Venta(s) ACTIVAS de un pedido. La CLAVE es el uuid del pedido (pedido_id):
+    // es único y es el mismo en todos los dispositivos. `notas` (COM-/PAN-/GALL-
+    // + id local) es solo rastro de quién la tocó: el id local se inventa por
+    // dispositivo, así que NUNCA debe ser el índice de búsqueda. Solo se usa de
+    // respaldo para ventas viejas que no tengan pedido_id. Si la consulta falla
+    // lanza el error (quien llama NO debe asumir «no existe»). Excluye reversos.
+    dePedido: async (sbId, refNotas) => {
+      if (sbId) {
+        const r = await get('ventas', { pedido_id: sbId });
+        const v = (r || []).filter(x => !x.es_reverso);
+        if (v.length) return v;
+      }
+      if (refNotas) {
+        const r = await get('ventas', { notas: refNotas });
+        return (r || []).filter(x => !x.es_reverso);
+      }
+      return [];
+    },
   };
 
   // ── LOTES DE PRODUCCIÓN ───────────────────────────────────────────────────

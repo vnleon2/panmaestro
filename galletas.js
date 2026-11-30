@@ -396,8 +396,10 @@ async function pgChgSt(id, st) {
     // Crear venta al pagar
     if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
       const refId = 'GALL-' + id;
-      const exist = await pmDB.get('ventas', { notas: refId }).catch(()=>[]);
-      if (!exist || !exist.length) {
+      let exist;
+      try { exist = await pmDB.ventas.dePedido(p._sbId, refId); }
+      catch(e) { console.warn('[pmDB] pgVenta buscar:', e.message); pmToast('⚠️ No se pudo verificar la venta del pedido: ' + e.message, 'err'); return; }
+      if (!exist.length) {
         // FIX SESIÓN 4 (A3): antes esto recalculaba el total con un reduce
         // manual en vez de reusar pmTotalGall(p), que ya existe y se usa
         // en el resto del módulo — mismo resultado, pero duplicaba lógica
@@ -424,10 +426,13 @@ async function pgChgSt(id, st) {
     if (prevSt === 'Pagado' || prevSt === 'en recepción pagado') {
       if (st !== 'Pagado' && st !== 'en recepción pagado') {
         const refId = 'GALL-' + id;
-        const exist = await pmDB.get('ventas', { notas: refId }).catch(()=>[]);
-        if (exist && exist.length) {
-          await pmDB.hardDelete('ventas', exist[0].id).catch(e => console.warn('[pmDB] pgVenta anular:', e.message));
-          pmToast('Venta anulada', 'ok');
+        try {
+          const exist = await pmDB.ventas.dePedido(p._sbId, refId);
+          for (const v of exist) await pmDB.hardDelete('ventas', v.id);
+          if (exist.length) pmToast('Venta anulada', 'ok');
+        } catch(e) {
+          console.warn('[pmDB] pgVenta anular:', e.message);
+          pmToast('⚠️ No se pudo anular la venta del pedido: ' + e.message, 'err');
         }
       }
     }
@@ -446,8 +451,8 @@ async function _pgSyncVentaTotal(ped) {
   if (!(st.includes('pagado') || st.includes('recepción'))) return;
   const refId = 'GALL-' + ped.id;
   try {
-    const exist = await pmDB.get('ventas', { notas: refId });
-    if (exist && exist.length) {
+    const exist = await pmDB.ventas.dePedido(ped._sbId, refId);
+    if (exist.length) {
       await pmDB.update('ventas', exist[0].id, { total: pmTotalGall(ped) });
     }
   } catch (e) {
@@ -664,8 +669,8 @@ function pgDel(id) {
     const st = (p.status || '').toLowerCase();
     if (st.includes('pagado') || st.includes('recepción')) {
       const refId = 'GALL-' + id;
-      pmDB.get('ventas', { notas: refId }).then(exist => {
-        if (exist && exist.length) return pmDB.hardDelete('ventas', exist[0].id);
+      pmDB.ventas.dePedido(p._sbId, refId).then(async exist => {
+        for (const v of exist) await pmDB.hardDelete('ventas', v.id);
       }).catch(e => console.warn('[pmDB] pgDel venta huérfana:', e.message));
     }
   }
