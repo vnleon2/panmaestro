@@ -2,16 +2,16 @@
 //
 // PARA QUÉ: antes de armar la Hoja del panadero y de emitir órdenes de producción, ver de un vistazo QUÉ se pidió:
 //   por cada pan (código y nombre) los pedidos que lo piden (número, cliente, tipo y fecha de entrega), la suma de
-//   unidades y los KILOS NETOS (unidades × peso objetivo del maestro, SIN merma); y al final el total por RECETA
-//   en kilos netos, que es lo que se lleva a la Hoja del panadero (ella aplica la merma una sola vez por receta).
+//   unidades y los GRAMOS NETOS (unidades × peso objetivo del maestro, SIN merma); y al final el total por RECETA
+//   en gramos netos, que es lo que se lleva a la Hoja del panadero (ella aplica la merma una sola vez por receta).
 //
 // QUÉ ENTRA (todo lo que todavía está por producir):
 //   · Pedidos regulares (pan y galletas) y comerciales con estatus "Pedido" (el primer estado, antes de "En proceso").
 //   · Pedidos promocionales CONFIRMADOS (no borrador ni anulados): cuentan TODAS las unidades pedidas, regalía incluida,
 //     porque también se hornea.
 //   · Productos de peso ≤ 5 g (cargos como el envío) no cuentan.
-// Los kilos netos de cada pan usan el peso objetivo del maestro (el mismo que usa la Hoja del panadero).
-// Un pan sin receta ligada muestra sus unidades pero sin kilos, y se avisa.
+// Los gramos netos de cada pan usan el peso objetivo del maestro (el mismo que usa la Hoja del panadero).
+// Un pan sin receta ligada muestra sus unidades pero sin gramos, y se avisa.
 // Solo LEE: no escribe nada. Parámetros opcionales: entrega desde / hasta.
 
 let _lppDatos = null;      // { pedidos, promos, prods }
@@ -52,7 +52,7 @@ function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta) {
     if (!g) {
       const i = (info && info(cod)) || null;
       g = { cod, nombre: (i && i.nombre) || p.nombre || cod, peso: (i && i.peso > 0 ? i.peso : Number(p.peso_g)) || 0,
-            recCode: i ? i.recCode || '' : '', recNombre: i ? i.recNombre || '' : '', pedidos: [], uds: 0, kg: 0 };
+            recCode: i ? i.recCode || '' : '', recNombre: i ? i.recNombre || '' : '', pedidos: [], uds: 0, gr: 0 };
       panes.set(cod, g);
     }
     const prev = g.pedidos.find(x => x.id === ped.id);
@@ -75,28 +75,28 @@ function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta) {
 
   const orden = (a, b) => String(a.entrega || '9999').localeCompare(String(b.entrega || '9999')) || String(a.num).localeCompare(String(b.num), 'es', { numeric: true });
   const lista = [...panes.values()].sort((a, b) => a.cod.localeCompare(b.cod, 'es', { numeric: true, sensitivity: 'base' }));
-  lista.forEach(g => { g.pedidos.sort(orden); g.kg = g.recCode && g.peso > 0 ? g.uds * g.peso / 1000 : null; });
+  lista.forEach(g => { g.pedidos.sort(orden); g.gr = g.recCode && g.peso > 0 ? g.uds * g.peso : null; });
 
   // total por receta: los panes que comparten receta se suman en una sola línea
   const recs = new Map();
   lista.forEach(g => {
     if (!g.recCode) return;
     let r = recs.get(g.recCode);
-    if (!r) { r = { recCode: g.recCode, recNombre: g.recNombre, panes: [], uds: 0, kg: 0 }; recs.set(g.recCode, r); }
-    r.panes.push(g.cod); r.uds += g.uds; r.kg += g.kg || 0;
+    if (!r) { r = { recCode: g.recCode, recNombre: g.recNombre, panes: [], uds: 0, gr: 0 }; recs.set(g.recCode, r); }
+    r.panes.push(g.cod); r.uds += g.uds; r.gr += g.gr || 0;
   });
   const recetas = [...recs.values()].sort((a, b) => String(a.recCode).localeCompare(String(b.recCode), 'es', { numeric: true }));
   const sinReceta = lista.filter(g => !g.recCode);
   return {
     panes: lista, recetas, sinReceta,
     totalUds: lista.reduce((a, g) => a + g.uds, 0),
-    totalKg: recetas.reduce((a, r) => a + r.kg, 0),
+    totalGr: recetas.reduce((a, r) => a + r.gr, 0),
     nPedidos: new Set(lista.flatMap(g => g.pedidos.map(p => p.id))).size,
     sinFecha: new Set(lista.flatMap(g => g.pedidos.filter(p => !p.entrega).map(p => p.id))).size
   };
 }
 
-function lppKg(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function lppGr(v) { return v === null || v === undefined ? '—' : Math.round(Number(v)).toLocaleString('es-CR') + ' g'; }
 function lppUd(v) { return Number(v).toLocaleString('es-CR', { maximumFractionDigits: 1 }); }
 function lppFecha(iso) {
   const p = String(iso || '').slice(0, 10).split('-').map(Number);
@@ -193,18 +193,18 @@ function _lppHojaHTML(R) {
       <tr class="pan"><td colspan="5">${pmEsc(g.cod)} · ${pmEsc(g.nombre)}${g.peso ? ' · ' + lppUd(g.peso) + ' g' : ''}${g.recCode ? '' : ' <span style="color:#B3261E">· sin receta ligada</span>'}</td></tr>
       <tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Entrega</th><th class="n">Unidades</th></tr>
       ${g.pedidos.map(p => `<tr><td>${pmEsc(p.num)}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td class="n">${lppUd(p.uds)}</td></tr>`).join('')}
-      <tr class="sub"><td colspan="4">Total ${pmEsc(g.cod)} · kilos netos = unidades × peso objetivo</td><td class="n">${lppUd(g.uds)} u · ${lppKg(g.kg)} kg</td></tr>
+      <tr class="sub"><td colspan="4">Total ${pmEsc(g.cod)} · gramos netos = unidades × peso objetivo</td><td class="n">${lppUd(g.uds)} u · ${lppGr(g.gr)}</td></tr>
     </table></div>`).join('');
   const recetas = R.recetas.length ? `
-    <div class="lpp-h3">TOTAL POR RECETA · kilos netos requeridos (lo que va a la Hoja del panadero)</div>
+    <div class="lpp-h3">TOTAL POR RECETA · gramos netos requeridos (lo que va a la Hoja del panadero)</div>
     <table class="lpp-t">
-      <tr><th>Receta</th><th>Panes que la usan</th><th class="n">Unidades</th><th class="n">Kilos netos</th></tr>
-      ${R.recetas.map(r => `<tr><td>${pmEsc(r.recCode)} · ${pmEsc(r.recNombre)}</td><td>${pmEsc(r.panes.join(', '))}</td><td class="n">${lppUd(r.uds)}</td><td class="n"><b>${lppKg(r.kg)}</b></td></tr>`).join('')}
-      <tr class="tot"><td colspan="2">TOTAL GENERAL</td><td class="n">${lppUd(R.totalUds)}</td><td class="n">${lppKg(R.totalKg)} kg</td></tr>
+      <tr><th>Receta</th><th>Panes que la usan</th><th class="n">Unidades</th><th class="n">Gramos netos</th></tr>
+      ${R.recetas.map(r => `<tr><td>${pmEsc(r.recCode)} · ${pmEsc(r.recNombre)}</td><td>${pmEsc(r.panes.join(', '))}</td><td class="n">${lppUd(r.uds)}</td><td class="n"><b>${lppGr(r.gr)}</b></td></tr>`).join('')}
+      <tr class="tot"><td colspan="2">TOTAL GENERAL</td><td class="n">${lppUd(R.totalUds)}</td><td class="n">${lppGr(R.totalGr)}</td></tr>
     </table>
-    <div class="lpp-nota">Kilos netos = unidades × peso objetivo del maestro, sin merma. La Hoja del panadero aplica la merma una sola vez por receta.</div>` : '';
+    <div class="lpp-nota">Gramos netos = unidades × peso objetivo del maestro, sin merma. La Hoja del panadero aplica la merma una sola vez por receta.</div>` : '';
   const avisos = [];
-  if (R.sinReceta.length) avisos.push(`Sin receta ligada (no suman kilos): ${R.sinReceta.map(g => g.cod + ' ' + g.nombre).join(', ')}.`);
+  if (R.sinReceta.length) avisos.push(`Sin receta ligada (no suman gramos): ${R.sinReceta.map(g => g.cod + ' ' + g.nombre).join(', ')}.`);
   if (R.sinFecha) avisos.push(`${R.sinFecha} pedido${R.sinFecha === 1 ? '' : 's'} sin fecha de entrega.`);
   return `
     <div class="lpp-hd"><div><div class="a">Pedidos por producir</div><div class="b">Estatus "${pmEsc(_lppEstado)}" + promocionales confirmados${pmEsc(rango)}</div></div>
