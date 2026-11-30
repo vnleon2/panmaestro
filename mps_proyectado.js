@@ -9,6 +9,7 @@
 //   REAL (pagada) DE LOS 6 MESES COMPLETOS ANTERIORES al mes en curso: objetivo = 2 × (unidades vendidas ÷ días de esos 6 meses),
 //   igual todos los meses, y SOLO para panes con historial y con estimado (> 0) en el mes siguiente; si ese mes es cero → objetivo 0. La otra base (forecast del mes siguiente ÷ días × días) sigue disponible en el selector.
 // · La ventana arranca en el mes en curso y va 12 meses hacia adelante: NUNCA mira hacia atrás (los meses pasados son real, no plan).
+// · Un mes SIN demanda no se produce (producción = 0), aunque el mes siguiente tenga estimado: el colchón se arma en el primer mes con demanda.
 // · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
 //   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
 // · El mes 13 (que solo fija el inventario final del mes 12) se estima igual al mes 12 si no tiene budget ni forecast.
@@ -45,7 +46,8 @@ function mppCalcular(pids, meses, mesSig, dem, invIni, dias, tasa) {
       // Sin tasa → forecast del mes siguiente ÷ días de ese mes.
       const objetivo = tasa ? (fSig > 0 ? Math.max(0, Math.ceil((Number(tasa[pid]) || 0) * dias - 1e-9)) : 0)
                             : Math.ceil(fSig / mppDiasDelMes(sig) * dias - 1e-9);
-      const p = Math.max(0, Math.ceil(f + objetivo - ini - 1e-9));
+      // Mes sin demanda → no se produce (el inventario que ya hay se conserva para el mes siguiente).
+      const p = f <= 0 ? 0 : Math.max(0, Math.ceil(f + objetivo - ini - 1e-9));
       const fin = ini + p - f;
       dm[pid][ym] = f; obj[pid][ym] = objetivo; prod[pid][ym] = p; inv[pid][ym] = fin;
       ini = fin;
