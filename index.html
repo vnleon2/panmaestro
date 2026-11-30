@@ -83,6 +83,7 @@
         <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
         <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Programa semanal</button>
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
+        <button class="ntab" data-tab="pg-hoja-control" onclick="showTab('pg-hoja-control');pmCloseNav()">🌡️ Hoja de control de proceso</button>
         <button class="ntab" data-tab="pg-prod" onclick="showTab('pg-prod');pmCloseNav()">🔥 Producción</button>
         <button class="ntab" data-tab="pg-planlibre" onclick="showTab('pg-planlibre');planLibreRender();pmCloseNav()">📋 Plan Libre</button>
       </div>
@@ -1698,6 +1699,12 @@
   <div id="hjp-res"></div>
 </div>
 
+<div class="page" id="pg-hoja-control">
+  <div class="pg-title">🌡️ Hoja de control de proceso</div>
+  <div class="pg-sub">Registro cronológico de la masa (levain, lotes, temperatura, testigo, prueba del dedo, horneado) con número automático y orden de producción opcional — módulo independiente, guarda en sus propias tablas</div>
+  <div id="hcp-main"></div>
+</div>
+
 <div class="page" id="pg-ing-estandar">
   <div class="pg-title">📐 Creación de estándar</div>
   <div class="pg-sub">Elegí el producto y cargá sus etapas y tiempos: de aquí sale la ruta de Costos y el libro de estándar — módulo de Ingeniería Industrial</div>
@@ -2772,6 +2779,7 @@
 <script src="explosion.js?v=20261129a"></script>
 <script src="ordenes_prod.js?v=20261128d"></script>
 <script src="hoja_panadero.js?v=20261128d"></script>
+<script src="hoja_control.js?v=20261130a"></script>
 <script src="reporte_control.js?v=20261129c"></script>
 <script src="simulador.js?v=20261018c"></script>
 <script src="molde.js?v=20261031a"></script>
