@@ -13,7 +13,7 @@ declare
 begin
   v_mes := date_trunc('month', coalesce(NEW.mes, OLD.mes)::date)::date;
   if exists (select 1 from public.cierre_mes where mes = v_mes) then
-    raise exception 'El mes % está cerrado: no se puede cambiar su % (hay que reabrirlo primero)',
+    raise exception 'El mes % está cerrado: su % no se cambia',
       to_char(v_mes, 'YYYY-MM'),
       case TG_TABLE_NAME when 'cost_budget_venta' then 'budget' else 'forecast' end
       using errcode = 'P0001';
