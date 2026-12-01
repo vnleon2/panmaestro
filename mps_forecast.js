@@ -12,7 +12,7 @@
 // Reutiliza de Costos: la carga de datos, el cálculo de capacidad (cstBudCalcular) y los grupos por categoría
 // de mercadeo (costos_budget.js).
 
-let _mpfInicio = '';      // 'AAAA-MM' del primer mes de la ventana (rolling)
+// El primer mes de la matriz es el MISMO de todas las matrices de 12 meses de Costos (_cstBudInicio, guardado en CST_BUD_LS).
 let _mpfRows = [];        // mps_forecast
 let _mpfReal = {};        // 'AAAA-MM' → { producto_id: unidades reales }
 let _mpfReq = 0;
@@ -22,7 +22,7 @@ const _MPF_MONO = ";text-align:right;font-family:'DM Mono',monospace;white-space
 const _MPF_HEAD = 'font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--cream2)';
 
 function _mpfHoy() { return pmHoy().slice(0, 7); }
-function _mpfMeses() { return Array.from({ length: 12 }, (_, i) => _cstBudSumarMes(_mpfInicio, i)); }
+function _mpfMeses() { return _cstBudMeses(); }
 function _mpfFila(pid, ym) { return _mpfRows.find(r => r.producto_id === pid && r.mes === ym) || null; }
 function _mpfReal_(pid, ym) { return (_mpfReal[ym] && _mpfReal[ym][pid]) || 0; }
 
@@ -72,7 +72,8 @@ async function mpfCargar() {
   const root = document.getElementById('mpf-root');
   if (!root) return;
   const req = ++_mpfReq;
-  if (!/^\d{4}-\d{2}$/.test(_mpfInicio)) _mpfInicio = _cstBudSumarMes(_mpfHoy(), -1);
+  try { _cstBudInicio = localStorage.getItem(CST_BUD_LS) || _cstBudInicio; } catch (e) { /* ok */ }
+  if (!/^\d{4}-\d{2}$/.test(_cstBudInicio)) _cstBudInicio = _cstBudMesHoy();
   root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando...</div>';
   if (!(await cstBudAsegurarCostos())) { root.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>No se pudieron cargar los datos de Costos</div>'; return; }
   await cstBudCargarDatos();   // budget y categorías de mercadeo
@@ -86,7 +87,7 @@ async function mpfCargar() {
     pmToast('⚠️ ' + e.message, 'err');
   }
   try {
-    _mpfReal = await cstRealPorMes(_mpfInicio, _cstBudSumarMes(_mpfHoy(), 1));   // meses vividos y lo real a hoy del mes en curso
+    _mpfReal = await cstRealPorMes(_cstBudMeses()[0], _cstBudSumarMes(_mpfHoy(), 1));   // meses vividos y lo real a hoy del mes en curso
   } catch (e) { console.warn('[mpfCargar real]', e.message); _mpfReal = {}; }
   if (req !== _mpfReq) return;
   mpfRender();
@@ -95,8 +96,14 @@ async function mpfCargar() {
 // Filtro de comodidad: oculta los panes con los 12 meses en cero.
 let _mpfSolo = false;
 function mpfSolo() { _mpfSolo = !_mpfSolo; mpfRender(); }
-function mpfNav(d) { _mpfInicio = _cstBudSumarMes(_mpfInicio, d); mpfCargar(); }
-function mpfHoy() { _mpfInicio = _cstBudSumarMes(_mpfHoy(), -1); mpfCargar(); }
+function mpfSetInicio(v) {
+  if (!/^\d{4}-\d{2}$/.test(v || '')) return;
+  _cstBudInicio = v;
+  try { localStorage.setItem(CST_BUD_LS, v); } catch (e) { /* ok */ }
+  mpfCargar();
+}
+function mpfNav(d) { mpfSetInicio(_cstBudSumarMes(_cstBudMeses()[0], d)); }
+function mpfHoy() { mpfSetInicio(_cstBudMesHoy()); }
 
 // ── Guardar ─────────────────────────────────────────────────
 async function mpfSet(pid, ym, valor) {
@@ -171,7 +178,8 @@ function mpfRender() {
   root.innerHTML = `
     <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="btn btn-out btn-sm" onclick="mpfNav(-1)">◀</button>
-      <b style="min-width:210px;text-align:center">${_cstBudMesTxt(meses[0])} → ${_cstBudMesTxt(meses[11])}</b>
+      <label style="font-size:12px;display:flex;align-items:center;gap:6px">Primer mes de la matriz <input type="month" value="${meses[0]}" onchange="mpfSetInicio(this.value)"></label>
+      <span style="font-size:12px;color:var(--cream2)">${_cstBudMesTxt(meses[0])} → ${_cstBudMesTxt(meses[11])}</span>
       <button class="btn btn-out btn-sm" onclick="mpfNav(1)">▶</button>
       <button class="btn btn-out btn-sm" onclick="mpfHoy()">Hoy</button>
       <button class="btn btn-out btn-sm" onclick="mpfSolo()" title="Oculta los panes con todos los meses en cero">${_mpfSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
