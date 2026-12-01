@@ -17,9 +17,10 @@
 //      y, con su visto bueno, la hoja explota la receta POR LOTE (ver "LOTES DE
 //      MEZCLA" más abajo). Recetario no se toca.
 //
-// NO escribe en Supabase, NO toca el objeto global G ni pmSave(), NO calcula
-// costos y NO crea Órdenes de Producción. Solo guarda la lista que se está
-// armando en localStorage (clave propia) para no perderla al recargar.
+// NO toca el objeto global G ni pmSave(). Lo único que escribe en Supabase son
+// las Órdenes de Producción que el panadero emite a propósito, una por lote y por
+// pan (ver "ÓRDENES DE PRODUCCIÓN POR LOTE"); todo lo demás vive en localStorage
+// (clave propia) para no perder la lista al recargar.
 //
 // PARA LA ORDEN DE PRODUCCIÓN (más adelante): hjpResultado() devuelve, ya
 // calculado, un arreglo con un elemento por receta:
@@ -120,9 +121,10 @@ function hjpResultado() { return (_hjpPlan || hjpCalcular()).grupos; }
 // Todo vive en la misma lista local de la hoja (localStorage); no escribe en
 // Supabase ni crea órdenes de producción.
 // ═══════════════════════════════════════════════════════════
-let _hjpLotes = {};   // recCode → { lotes: null | ['6000','4000'], rel: null | {a,b,c}, ok: null | masa aprobada }
+let _hjpLotes = {};   // recCode → { lotes: null | ['6000','4000'], rel: null | {a,b,c}, ok: null | masa aprobada, ops: null | [OP emitidas], firma }
+let _hjpOcupado = false;
 
-function _hjpSt(rc) { return _hjpLotes[rc] || (_hjpLotes[rc] = { lotes: null, rel: null, ok: null }); }
+function _hjpSt(rc) { return _hjpLotes[rc] || (_hjpLotes[rc] = { lotes: null, rel: null, ok: null, ops: null, firma: null }); }
 function hjpHarinaMax() { return typeof AMAS_HARINA_MAX_G === 'number' ? AMAS_HARINA_MAX_G : 4000; }   // batidora de Victor (amasado.js)
 function _hjpClonar(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -238,6 +240,131 @@ function hjpLotesAprobados() {
 }
 
 // ═══════════════════════════════════════════════════════════
+// ÓRDENES DE PRODUCCIÓN POR LOTE
+//
+// Cada lote de mezcla que se hace es una Orden de Producción (OP). Una OP de
+// PanMaestro es "un pan": unidades × peso, y el reporte de producción suma esas
+// unidades por código de pan. Por eso los panes del pedido se REPARTEN entre los
+// lotes (de corrido, según los gramos de cada lote) y se emite una OP por cada
+// pan de cada lote: un lote con dos panes distintos genera dos OP. Las unidades
+// de todas las OP de una receta suman exactamente lo pedido, así el reporte sigue
+// cuadrando. Los documentos de cada OP son los del lote, a la escala de ese pan.
+// ═══════════════════════════════════════════════════════════
+function _hjpProdsUnicos(g) {
+  const m = new Map();
+  g.productos.forEach(p => {
+    const k = p.cod + '|' + p.pesoU;
+    const x = m.get(k);
+    if (x) { x.uds += p.uds; x.gramos = opgR2(x.gramos + p.gramos); } else m.set(k, Object.assign({}, p));
+  });
+  return [...m.values()];
+}
+
+function _hjpKeyOP(j, p) { return (j + 1) + '|' + p.cod + '|' + p.pesoU; }
+
+// Reparte las unidades entre los lotes: cada lote recibe panes hasta llenar su masa (a vender).
+function hjpRepartoLotes(g, lotes) {
+  const prods = _hjpProdsUnicos(g);
+  const ratio = g.masaMezclarG > 0 ? g.masaVendidaG / g.masaMezclarG : 1;
+  const rem = prods.map(p => p.uds);
+  return lotes.map((lg, j) => {
+    let cap = lg * ratio;
+    const ult = j === lotes.length - 1;
+    const filas = [];
+    prods.forEach((p, k) => {
+      const u = ult ? rem[k] : Math.min(rem[k], Math.max(0, Math.round(cap / p.pesoU)));
+      if (!(u > 0)) return;
+      rem[k] -= u; cap -= u * p.pesoU;
+      filas.push({ p, key: _hjpKeyOP(j, p), uds: u, gramos: u * p.pesoU });
+    });
+    return filas;
+  });
+}
+
+// Las OP que saldrían de esta receta (sin guardar nada).
+function hjpOPsPlan(g) {
+  const e = hjpEstado(g);
+  const rep = hjpRepartoLotes(g, e.lotes);
+  const drafts = [], avisos = [];
+  e.lotes.forEach((lg, j) => {
+    const filas = rep[j];
+    const tot = filas.reduce((a, x) => a + x.gramos, 0);
+    if (!filas.length || !(tot > 0)) { avisos.push('El lote ' + (j + 1) + ' no recibió ningún pan: no genera OP (revisa los gramos de los lotes)'); return; }
+    const inf = hjpLoteInfo(g, lg, e.rel);
+    filas.forEach(x => {
+      const share = x.gramos / tot;
+      const docs = hjpEscalarDocs(inf.docs, share);
+      drafts.push({
+        key: x.key, lote: j + 1, nLotes: e.lotes.length, cod: x.p.cod, nombre: x.p.nombre, uds: x.uds, pesoU: x.p.pesoU,
+        masaG: opgR2(lg * share), merma: g.mermaPct, docs,
+        costo: opgR2(docs.filter(d => !d.en_principal).reduce((a, d) => a + (d.costo_std || 0), 0))
+      });
+    });
+  });
+  return { drafts, avisos };
+}
+
+// Huella de lo que se emitió: si la hoja cambia después, se avisa que las OP ya no coinciden.
+function _hjpFirma(g) {
+  const e = hjpEstado(g);
+  return JSON.stringify([g.masaMezclarG, e.lotes, e.rel, _hjpProdsUnicos(g).map(p => [p.cod, p.uds, p.pesoU])]);
+}
+
+function _hjpTieneOPs(rc) { const st = _hjpLotes[rc]; return !!(st && st.ops && st.ops.length); }
+// Con OP ya emitidas la receta queda bloqueada: cambiarla dejaría OP que no corresponden a la hoja.
+function _hjpBloq(rc) {
+  if (!_hjpTieneOPs(rc)) return false;
+  pmToast('Esta receta ya tiene OP emitidas: no se puede cambiar. Anula las OP o usa «Olvidar OP» si hace falta rehacerla', 'err', 6000);
+  hjpPintarRes();
+  return true;
+}
+
+async function hjpEmitirOPs(rc) {
+  if (_hjpOcupado) return;
+  const g = _hjpGrupo(rc); if (!g) return;
+  const e = hjpEstado(g), st = _hjpSt(rc);
+  if (!e.aprobado) { pmToast('Primero da el visto bueno de los lotes', 'err'); return; }
+  if (!pmDB.disponible()) { pmToast('Hace falta conexión con Supabase para emitir las OP', 'err'); return; }
+  if (g.errores.length) { pmToast('La fórmula no cuadró, revísala antes de emitir: ' + g.errores[0], 'err', 7000); return; }
+  const firma = _hjpFirma(g);
+  if (_hjpTieneOPs(rc) && st.firma !== firma) { pmToast('La hoja cambió después de emitir: las OP ya no coinciden', 'err'); return; }
+  const { drafts } = hjpOPsPlan(g);
+  const hechas = st.ops ? st.ops.slice() : [];
+  const pend = drafts.filter(d => !hechas.some(h => h.key === d.key));
+  if (!pend.length) { pmToast('No hay OP pendientes de emitir'); return; }
+  if (!confirm('Se van a emitir ' + pend.length + ' orden' + (pend.length > 1 ? 'es' : '') + ' de producción de la receta ' + g.recCode +
+    ' (' + e.lotes.length + ' lote' + (e.lotes.length > 1 ? 's' : '') + '). ¿Emitir?')) return;
+  _hjpOcupado = true;
+  hjpPintarRes();
+  const fecha = _hjpFecha || pmHoy();
+  let fallo = null;
+  for (const d of pend) {
+    try {
+      const c = { b: { docs: d.docs, orden: {
+        producto_cod: d.cod, producto_nombre: d.nombre, receta_code: g.recCode, receta_nombre: g.recNombre,
+        unidades: d.uds, peso_unidad_g: d.pesoU, masa_cruda_g: d.masaG, merma_pct: d.merma || 0,
+        costo_std_total: d.costo, notas: 'Lote ' + d.lote + ' de ' + d.nLotes + ' · Hoja del panadero'
+      } } };
+      const r = await opgEmitir({ fecha }, c);
+      hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: r.orden.numero });
+      st.ops = hechas; st.firma = firma;
+      _hjpGuardar();
+    } catch (err) { fallo = { d, msg: err.message }; break; }
+  }
+  _hjpOcupado = false;
+  hjpPintarRes();
+  if (fallo) pmToast('⚠️ Se emitieron ' + hechas.length + ' en total; falló el lote ' + fallo.d.lote + ' · ' + fallo.d.cod + ': ' + fallo.msg + '. Puedes reintentar: no se duplican las ya emitidas', 'err', 10000);
+  else pmToast('✓ ' + pend.length + ' orden' + (pend.length > 1 ? 'es emitidas' : ' emitida'));
+}
+
+function hjpOlvidarOPs(rc) {
+  if (!_hjpTieneOPs(rc)) return;
+  if (!confirm('Esto solo borra el registro de OP en esta hoja; las OP ya emitidas siguen en Órdenes de producción (anúlalas allí si no van). ¿Continuar?')) return;
+  const st = _hjpSt(rc); st.ops = null; st.firma = null;
+  _hjpGuardar(); hjpPintarRes();
+}
+
+// ═══════════════════════════════════════════════════════════
 // HOJA (pantalla e impresión)
 // ═══════════════════════════════════════════════════════════
 const _HJP_CSS = `
@@ -343,8 +470,11 @@ function _hjpLotesHTML(g, encabezado, fecha) {
   const e = hjpEstado(g);
   if (!e.aprobado) return '';
   const n = e.lotes.length;
+  const rep = hjpRepartoLotes(g, e.lotes);
+  const ops = e.st.ops || [];
   return e.lotes.map((x, i) => {
     const inf = hjpLoteInfo(g, x, e.rel);
+    const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + ' × ' + opgF(r.p.pesoU) + ' g' + (h ? ' · <b>' + pmEsc(h.numero) + '</b>' : ''); });
     const lev = e.rel ? _hjpRelTxt(e.rel) + ' (ajustada)' : (e.relForm ? _hjpRelTxt(e.relForm) + ' (de la fórmula)' : '—');
     return `<section class="hjp-rec">
     ${encabezado('LOTE ' + (i + 1) + ' DE ' + n + ' · RECETA ' + g.recCode, fecha)}
@@ -354,6 +484,7 @@ function _hjpLotesHTML(g, encabezado, fecha) {
       <div><small>Harina del lote (con la del levain)</small><b>${opgF(inf.harinaG)} g</b></div>
       <div><small>Levain · masa madre : harina : agua</small><b>${pmEsc(lev)}</b></div>
     </div>
+    ${panes.length ? `<div class="hjp-h3">PANES DE ESTE LOTE${ops.length ? ' · ORDEN DE PRODUCCIÓN' : ''}</div><div style="font-size:12px;line-height:1.6">${panes.join('<br>')}</div>` : ''}
     ${inf.docs.map(doc => _hjpDocHTML(doc, inf.docs)).join('')}
     <div class="hjp-obs">Observaciones</div>
   </section>`;
@@ -375,6 +506,8 @@ function _hjpEstilo() {
   .hjp-f .c4{flex:0 0 120px;font-weight:600;text-align:right;padding-bottom:8px}
   .hjp-f label{display:block;font-size:11px;color:var(--cream2);margin-bottom:2px}
   .hjp-mu{color:var(--cream2);font-size:11px}
+  .hjp-ops{margin-top:12px;padding-top:10px;border-top:1px dashed var(--border2)}
+  .hjp-op{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px}
   .hjp-pick{position:relative}
   .hjp-pick input{width:100%}
   .hjp-menu{position:absolute;left:0;right:0;top:100%;z-index:60;max-height:340px;overflow:auto;background:#fff;border:1px solid #CBD5E0;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
@@ -595,14 +728,41 @@ function _hjpPanelHTML(plan) {
       </div>
       ${levain}
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px">${vb}</div>
+      ${e.aprobado ? _hjpOPsHTML(g, e, rc) : ''}
     </div>`;
   }).join('');
+}
+
+function _hjpOPsHTML(g, e, rc) {
+  const st = e.st, plan = hjpOPsPlan(g);
+  const hechas = st.ops || [];
+  const coincide = !hechas.length || st.firma === _hjpFirma(g);
+  const pend = plan.drafts.filter(d => !hechas.some(h => h.key === d.key));
+  const filas = plan.drafts.map(d => {
+    const h = hechas.find(x => x.key === d.key);
+    return `<div class="hjp-op"><span>Lote ${d.lote}</span><span style="flex:1 1 180px"><b>${pmEsc(d.cod)}</b> · ${pmEsc(d.nombre)}</span>
+      <span>${opgF(d.uds)} × ${opgF(d.pesoU)} g</span><span>masa ${opgF(d.masaG)} g</span>
+      <span>${h ? `<b class="hjp-ok">${pmEsc(h.numero)}</b>` : '<span class="hjp-mu">sin emitir</span>'}</span></div>`;
+  }).join('');
+  const avisos = plan.avisos.map(a => `<div class="hjp-mal">⚠ ${pmEsc(a)}</div>`).join('');
+  let accion;
+  if (_hjpOcupado) accion = '<span class="hjp-mu">Emitiendo…</span>';
+  else if (!coincide) accion = `<span class="hjp-mal">⚠ La hoja cambió después de emitir: las OP de abajo ya no coinciden con los lotes.</span>
+    <button class="btn btn-out btn-sm" onclick="hjpOlvidarOPs('${rc}')">Olvidar OP de esta hoja</button>`;
+  else if (pend.length) accion = `<button class="btn btn-gold btn-sm" onclick="hjpEmitirOPs('${rc}')">🧾 ${hechas.length ? 'Emitir las ' + pend.length + ' que faltan' : 'Emitir ' + pend.length + ' orden' + (pend.length > 1 ? 'es' : '') + ' de producción'}</button>`;
+  else accion = `<span class="hjp-ok">✅ ${hechas.length} OP emitida${hechas.length > 1 ? 's' : ''} (una por pan de cada lote). La receta queda bloqueada.</span>
+    <button class="btn btn-out btn-sm" onclick="hjpOlvidarOPs('${rc}')">Olvidar OP de esta hoja</button>`;
+  return `<div class="hjp-ops"><div style="font-weight:600;margin-bottom:4px">Órdenes de producción por lote</div>
+    <div class="hjp-mu" style="margin-bottom:4px">Los panes del pedido se reparten entre los lotes y cada pan de cada lote es una OP (un lote con dos panes = dos OP). Las unidades suman lo pedido, así tu reporte de producción no se altera.</div>
+    ${filas}${avisos}
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">${accion}</div></div>`;
 }
 
 function _hjpGrupo(rc) { return ((_hjpPlan || hjpCalcular()).grupos || []).find(x => x.recCode === rc) || null; }
 function _hjpCambio(rc) { _hjpSt(rc).ok = null; _hjpGuardar(); hjpPintarRes(); }   // cualquier cambio quita el visto bueno
 
 function hjpLoteSet(rc, i, v) {
+  if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const st = _hjpSt(rc);
   const lotes = st.lotes ? st.lotes.slice() : [String(g.masaMezclarG)];
@@ -617,6 +777,7 @@ function hjpLoteSet(rc, i, v) {
 }
 
 function hjpLoteAgregar(rc) {
+  if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const st = _hjpSt(rc), e = hjpEstado(g);
   const lotes = e.lotes.slice();
@@ -631,6 +792,7 @@ function hjpLoteAgregar(rc) {
 }
 
 function hjpLoteQuitar(rc, i) {
+  if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const st = _hjpSt(rc), e = hjpEstado(g);
   if (e.lotes.length < 2) return;
@@ -640,6 +802,7 @@ function hjpLoteQuitar(rc, i) {
 }
 
 function hjpDividir(rc) {
+  if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const n = parseInt((document.getElementById('hjp-n-' + rc) || {}).value, 10);
   if (!(n >= 1 && n <= 20)) { pmToast('Escribe cuántos lotes parejos (de 1 a 20)', 'err'); return; }
@@ -651,6 +814,7 @@ function hjpDividir(rc) {
 }
 
 function hjpRelSet(rc) {
+  if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const e = hjpEstado(g), st = _hjpSt(rc);
   const v = k => parseFloat((document.getElementById('hjp-r' + k + '-' + rc) || {}).value);
@@ -662,9 +826,11 @@ function hjpRelSet(rc) {
   _hjpCambio(rc);
 }
 
-function hjpRelReset(rc) { _hjpSt(rc).rel = null; _hjpCambio(rc); }
+function hjpRelReset(rc) {
+  if (_hjpBloq(rc)) return; _hjpSt(rc).rel = null; _hjpCambio(rc); }
 
 function hjpVistoBueno(rc) {
+  if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const e = hjpEstado(g);
   if (!e.cuadra) { pmToast('Los lotes tienen que sumar la masa a mezclar', 'err'); return; }
@@ -678,7 +844,7 @@ function hjpVistoBueno(rc) {
   pmToast('Visto bueno dado ✓ — lotes explotados');
 }
 
-function hjpQuitarVB(rc) { _hjpCambio(rc); }
+function hjpQuitarVB(rc) { if (_hjpBloq(rc)) return; _hjpCambio(rc); }
 
 async function hjpInit() {
   _hjpEstilo();
@@ -728,6 +894,7 @@ function hjpQuitar(i) {
 }
 
 function hjpLimpiar() {
+  if (Object.keys(_hjpLotes).some(_hjpTieneOPs) && !confirm('Ya emitiste OP desde esta hoja. Limpiar solo borra la hoja; las OP siguen en Órdenes de producción. ¿Limpiar?')) return;
   _hjpFilas = [_hjpFilaNueva()];
   _hjpLotes = {};
   hjpPintarLista();
@@ -767,6 +934,7 @@ function hjpAOrdenes() {
     if (it && parseFloat(f.uds) > 0) filas.push({ cod: it.cod, fecha: '', uds: f.uds, peso: f.peso });
   });
   if (!filas.length) { pmToast('Elegí al menos un pan y las unidades', 'err'); return; }
+  if (Object.keys(_hjpLotes).some(_hjpTieneOPs) && !confirm('Ya emitiste OP por lote desde esta hoja; generar de nuevo duplicaría la producción. ¿Seguir de todas formas?')) return;
   const hayLista = (_opgFilas || []).some(x => String(x.cod || '').trim());
   if (hayLista && !confirm('Ya hay una lista en Órdenes de producción. ¿Reemplazarla con la de la hoja?')) return;
   _opgFilas = filas.concat([_opgFilaNueva()]);
