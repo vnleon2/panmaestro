@@ -907,9 +907,11 @@ function hjpLimpiar() {
 function hjpImprimir() {
   const plan = _hjpPlan || hjpCalcular();
   if (!plan.grupos.length) { pmToast('Elegí un pan y las unidades', 'err'); return; }
+  // El navegador propone el título de la ventana como nombre del archivo PDF: «Hoja de panadero Receta R-0001 10000 g»
+  const nombre = 'Hoja de panadero ' + plan.grupos.map(g => 'Receta ' + g.recCode + ' ' + Math.round(g.masaMezclarG) + ' g').join(' + ');
   const w = window.open('', '_blank', 'width=900,height=1000');
   if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Hoja del panadero</title>
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${pmEsc(nombre)}</title>
     <style>
       @page{size:letter;margin:1.2cm}
       body{margin:0;padding:14px;background:#fff}
