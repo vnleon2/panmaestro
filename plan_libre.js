@@ -641,3 +641,29 @@ async function cpEliminar(precioId, clienteId) {
     pmToast('Error al eliminar precio', 'err');
   }
 }
+
+// ── Listado de clientes para imprimir: código · nombre · teléfono · dirección ──
+// Respeta el filtro de búsqueda de la pantalla (vacío = todos los clientes).
+async function cliImprimirListado() {
+  const clientes = await _sbCliCargar();
+  const q = (document.getElementById('cli-search')?.value || '').toLowerCase();
+  const lista = clientes
+    .filter(c => !q || (c.nombre || '').toLowerCase().includes(q))
+    .sort((a, b) => (a.codigo || '').localeCompare(b.codigo || ''));
+  const filas = lista.map(c => `<tr><td>${pmEsc(c.codigo || '')}</td><td>${pmEsc(c.nombre || '')}</td>
+    <td>${pmEsc(c.telefono || '')}</td><td>${pmEsc(c.direccion || '')}</td></tr>`).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Listado de clientes</title><style>
+    @page{size:letter;margin:12mm}body{font-family:Arial,sans-serif;font-size:11px;color:#111}
+    h1{font-size:15px;margin:0 0 2px}.sub{color:#555;margin-bottom:8px}
+    table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #CCC;padding:3px 5px;text-align:left}
+    th{background:#EEE;font-size:10px;text-transform:uppercase}thead{display:table-header-group}tr{page-break-inside:avoid}
+    </style></head><body><h1>PanMaestro · Listado de clientes</h1>
+    <div class="sub">${lista.length} clientes · ${pmHoy()}</div>
+    <table><thead><tr><th style="width:12%">Código</th><th style="width:32%">Nombre</th><th style="width:18%">Teléfono</th><th>Dirección</th></tr></thead>
+    <tbody>${filas}</tbody></table>
+    <script>window.onload=function(){window.print()}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
+  w.document.write(html);
+  w.document.close();
+}
