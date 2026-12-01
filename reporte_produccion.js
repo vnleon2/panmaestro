@@ -27,6 +27,7 @@ let _rpdOrdN = 0;            // órdenes terminadas del mes
 let _rpdCursoN = 0;          // órdenes en curso del mes
 let _rpdProds = [];
 let _rpdSolo = false;
+let _rpdOrden = 'codigo';    // 'codigo' | 'nombre'
 let _rpdReq = 0;
 
 // ═══════════════════════════════════════════════════════════
@@ -157,6 +158,7 @@ async function rpdCargar() {
 // ═══════════════════════════════════════════════════════════
 
 function rpdSetMes(v) { if (/^\d{4}-\d{2}$/.test(v)) { _rpdMes = v; rpdCargar(); } }
+function rpdSetOrden(v) { _rpdOrden = v === 'nombre' ? 'nombre' : 'codigo'; rpdRender(); }
 function rpdToggleFiltro() { _rpdSolo = !_rpdSolo; rpdRender(); }
 
 function rpdRender() {
@@ -168,7 +170,9 @@ function rpdRender() {
   const todos = _rpdProds.map(p => ({ p, f: rpdFila(_rpdPlan.dem[p.id], _rpdPlan.prod[p.id], _rpdVenta[p.id], _rpdOrd[String(p.codigo || '')], _rpdCurso[String(p.codigo || '')]) }));
   const conDatos = todos.filter(x => x.f.hay).length;
   const filas = _rpdSolo ? todos.filter(x => x.f.hay) : todos;
-  filas.sort((a, b) => String(a.p.codigo || '').localeCompare(String(b.p.codigo || ''), 'es', { numeric: true, sensitivity: 'base' }));
+  const campo = _rpdOrden === 'nombre' ? 'nombre' : 'codigo';
+  filas.sort((a, b) => String(a.p[campo] || '').localeCompare(String(b.p[campo] || ''), 'es', { numeric: true, sensitivity: 'base' })
+    || String(a.p.codigo || '').localeCompare(String(b.p.codigo || ''), 'es', { numeric: true, sensitivity: 'base' }));
 
   const bf = document.getElementById('rpd-b-filtro');
   if (bf) { bf.classList.toggle('on', _rpdSolo); bf.textContent = _rpdSolo ? '👁 Mostrar todos los productos' : '🙈 Ocultar productos sin movimiento'; }

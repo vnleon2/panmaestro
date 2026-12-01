@@ -2467,6 +2467,7 @@
   <div class="card">
     <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
       <div class="col sm" style="min-width:170px"><label>Mes</label><select id="rpd-mes" onchange="rpdSetMes(this.value)"></select></div>
+      <div class="col sm" style="min-width:150px"><label>Ordenar por</label><select id="rpd-orden" onchange="rpdSetOrden(this.value)"><option value="codigo">Código</option><option value="nombre">Nombre</option></select></div>
       <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" id="rpd-b-filtro" onclick="rpdToggleFiltro()">🙈 Ocultar productos sin movimiento</button></div>
     </div>
     <div id="rpd-resumen" style="font-size:11px;color:var(--cream2);margin-top:8px"></div>
@@ -2788,7 +2789,7 @@
 <script src="costos_budget.js?v=20261130c"></script>
 <script src="ventas_reales.js?v=20261129a"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
-<script src="reporte_produccion.js?v=20261201a"></script>
+<script src="reporte_produccion.js?v=20261201b"></script>
 <script src="cierre_mes.js?v=20261130a"></script>
 <script src="listado_produccion.js?v=20261129a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
