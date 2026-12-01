@@ -103,7 +103,7 @@ async function rpdCargar() {
   const out = document.getElementById('rpd-tabla');
   if (out) out.innerHTML = '<div class="card" style="color:var(--cream2);font-size:13px">Cargando el reporte…</div>';
   try {
-    if (typeof mppAsegurar !== 'function' || !(await mppAsegurar())) throw new Error('No se pudieron cargar el forecast y el MPS');
+    if (typeof mppAsegurar !== 'function' || !(await mppAsegurar(_rpdMes))) throw new Error('No se pudieron cargar el forecast y el MPS');
     const ym = _rpdMes;
     const [filas, ords] = await Promise.all([
       pmDB.rpc('ventas_reales_matriz', { p_anio: parseInt(ym.slice(0, 4), 10) }),
