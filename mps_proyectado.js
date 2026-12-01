@@ -7,9 +7,10 @@
 //   inventario final real     = inventario inicial + producción − forecast   (es el inicial del mes que sigue)
 // · La política de inventario es un parámetro PROPIO de cada pan, en días (tabla mps_politica_inv, sql_mps_politica_inv.sql).
 //   Sin fila = 0 días: se produce justo lo que pide el forecast.
-// · La ventana arranca en el mes en curso y va 12 meses hacia adelante: NUNCA mira hacia atrás (los meses pasados son real, no plan).
+// · La ventana arranca en el primer mes de la matriz (el mismo selector de las demás matrices de 12 meses) y va 12 meses hacia adelante.
+//   Nunca antes del mes en curso: NUNCA mira hacia atrás (los meses pasados son real, no plan).
 // · Un mes SIN demanda no se produce (producción = 0), aunque el mes siguiente tenga estimado: el colchón se arma en el primer mes con demanda.
-// · Mes en curso: inventario inicial = el guardado en la hoja del MPS del mes (0 si no hay).
+// · Primer mes: inventario inicial = el guardado en la hoja del MPS de ESE mes (0 si no hay); se escribe en la columna «Inv. inicial».
 //   Si ese mes está aprobado, su demanda es lo aprobado (suma de canales) y no se mueve.
 // · El mes 13 (que solo fija el inventario final del mes 12) se estima igual al mes 12 si no tiene budget ni forecast.
 // · Solo escribe en mps_politica_inv (la política de cada pan). Los kg y la capacidad usada salen de Costos (cstBudCalcular) sobre la PRODUCCIÓN.
@@ -19,6 +20,7 @@ let _mppPolFalta = false;      // true si la tabla mps_politica_inv no existe to
 let _mppVista = 'prod';        // prod | dem | inv
 let _mppApr = null;            // { producto_id: unidades aprobadas } si el mes en curso está aprobado
 let _mppInvIni = {};           // producto_id → inventario inicial del mes en curso
+let _mppIni = '';              // primer mes de la matriz (AAAA-MM): el MISMO de las demás matrices de 12 meses, nunca antes del mes en curso
 let _mppPeriodo = null;        // fila de mps_periodos del mes en curso (null si todavía no existe)
 let _mppRes = null;            // último cálculo
 let _mppReq = 0;
@@ -52,11 +54,20 @@ function mppCalcular(pids, meses, mesSig, dem, invIni, diasDe) {
 
 // ── Carga ───────────────────────────────────────────────────
 // Deja cargado todo lo que hace falta para calcular (sin dibujar). Devuelve false si no se pudo.
-async function mppAsegurar() {
-  if (typeof mpfDatosBase !== 'function' || !(await mpfDatosBase())) return false;
+// Primer mes de la matriz: el compartido (_cstBudInicio / CST_BUD_LS), pero nunca antes del mes en curso.
+function mppInicioCompartido() {
   const hoy = pmHoy().slice(0, 7);
+  try { _cstBudInicio = localStorage.getItem(CST_BUD_LS) || _cstBudInicio; } catch (e) { /* ok */ }
+  const ini = /^\d{4}-\d{2}$/.test(_cstBudInicio) ? _cstBudInicio : hoy;
+  return ini < hoy ? hoy : ini;
+}
+
+// inicio (opcional): fuerza el primer mes (lo usa el reporte de producción para que su mes quede dentro de la ventana).
+async function mppAsegurar(inicio) {
+  if (typeof mpfDatosBase !== 'function' || !(await mpfDatosBase())) return false;
+  _mppIni = /^\d{4}-\d{2}$/.test(inicio || '') ? inicio : mppInicioCompartido();
   _mppApr = null; _mppInvIni = {};
-  const per = await pmDB.get('mps_periodos', { mes: hoy + '-01' });
+  const per = await pmDB.get('mps_periodos', { mes: _mppIni + '-01' });
   const periodo = per && per[0];
   _mppPeriodo = periodo || null;
   if (periodo) {
@@ -103,7 +114,7 @@ async function mppCargar() {
 
 // Plan de producción de los 12 meses con los datos ya cargados (lo usa también el plan de capacidad).
 function mppPlan() {
-  const hoy = pmHoy().slice(0, 7);
+  const hoy = _mppIni || mppInicioCompartido();   // primer mes de la matriz
   const meses = Array.from({ length: 12 }, (_, i) => _cstBudSumarMes(hoy, i));
   const mesSig = _cstBudSumarMes(hoy, 12);
   const dem0 = (pid, ym) => (ym === hoy && _mppApr) ? (_mppApr[pid] || 0) : mpfUnidades(pid, ym);
@@ -123,8 +134,7 @@ async function mppSetIni(pid, valor) {
   if (isNaN(n) || n < 0) { pmToast('Inventario inicial: un número de 0 o más', 'err'); mppRender(); return; }
   if (_mppPeriodo && _mppPeriodo.estado === 'aprobado') { pmToast('El mes está aprobado: reábrelo en «Estimado del mes» para cambiar el inventario inicial', 'err'); mppRender(); return; }
   try {
-    const hoy = pmHoy().slice(0, 7);
-    const per = await mpsAsegurarPeriodo(hoy);
+    const per = await mpsAsegurarPeriodo(_mppIni);
     _mppPeriodo = _mppPeriodo || per;
     await pmDB.upsert('mps_inventario?on_conflict=periodo_id,producto_id', [{ periodo_id: per.id, producto_id: pid, inv_inicial: n }]);
     _mppInvIni[pid] = n;
@@ -148,6 +158,14 @@ async function mppSetPol(pid, valor) {
     await mppCargarPolitica();
   }
   mppRender();
+}
+// Cambia el primer mes de la matriz (compartido con las demás matrices de 12 meses).
+function mppSetInicio(v) {
+  if (!/^\d{4}-\d{2}$/.test(v || '')) return;
+  if (v < pmHoy().slice(0, 7)) { pmToast('El MPS no mira hacia atrás: el primer mes es el mes en curso o uno posterior', 'err'); mppRender(); return; }
+  _cstBudInicio = v;
+  try { localStorage.setItem(CST_BUD_LS, v); } catch (e) { /* ok */ }
+  mppCargar();
 }
 function mppVista(v) { _mppVista = v; mppRender(); }
 // Filtro de comodidad: oculta los panes cuyos 12 meses están en cero en la vista actual.
@@ -187,7 +205,8 @@ function mppRender() {
   const num = (n, d) => n > 0 ? _cstNum(n, d || 0) : '—';
   const exceden = [];
   C.porMes.forEach(m => { if (m.un > 0 && m.uso !== null && m.uso > 100) exceden.push(m); });
-  const th_ = `<thead><tr>${th('Unidades por mes')}${th('Inv. inicial<br><span style="font-weight:400;text-transform:none;letter-spacing:0">' + _cstBudMesTxt(hoy) + '</span>', 1)}${th('Inv. final (días)', 1)}${meses.map(ym => th(`${_cstBudMesTxt(ym)}${ym === hoy ? '<br><span style="font-weight:400;text-transform:none;letter-spacing:0">en curso' + (_mppApr ? ' · aprobado' : '') + '</span>' : ''}`, 1)).join('')}</tr></thead>`;
+  const mesActual = pmHoy().slice(0, 7);
+  const th_ = `<thead><tr>${th('Unidades por mes')}${th('Inv. inicial<br><span style="font-weight:400;text-transform:none;letter-spacing:0">' + _cstBudMesTxt(hoy) + '</span>', 1)}${th('Inv. final (días)', 1)}${meses.map(ym => th(`${_cstBudMesTxt(ym)}${ym === mesActual || (ym === hoy && _mppApr) ? '<br><span style="font-weight:400;text-transform:none;letter-spacing:0">' + [ym === mesActual ? 'en curso' : '', ym === hoy && _mppApr ? 'aprobado' : ''].filter(Boolean).join(' · ') + '</span>' : ''}`, 1)).join('')}</tr></thead>`;
   const titulo = { prod: 'A producir', dem: 'Demanda (forecast)', inv: 'Inventario final' }[_mppVista];
   const avisos = [];
   if (!C.hayTarifas) avisos.push('No hay un período con capacidad cargada en Costos: no se puede medir la capacidad.');
@@ -195,6 +214,8 @@ function mppRender() {
   if (C.sinMasa.length) avisos.push(`Sin masa por pieza (no suman kg): ${C.sinMasa.slice(0, 5).map(p => p.nombre).join(', ')}${C.sinMasa.length > 5 ? ` y ${C.sinMasa.length - 5} más` : ''}.`);
   root.innerHTML = `
     <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label style="font-size:12px">Primer mes de la matriz
+        <input type="month" min="${mesActual}" value="${hoy}" onchange="mppSetInicio(this.value)"></label>
       <label style="font-size:12px">Ver
         <select onchange="mppVista(this.value)">
           <option value="prod" ${_mppVista === 'prod' ? 'selected' : ''}>A producir</option>
