@@ -153,6 +153,7 @@
         <button class="ntab" onclick="mpsAbrirTab('for');pmCloseNav()">🔭 Rolling forecast</button>
         <button class="ntab" data-tab="pg-reporte-ventas" onclick="showTab('pg-reporte-ventas');pmCloseNav()">📊 Reporte de ventas</button>
         <button class="ntab" data-tab="pg-ventas-reales" onclick="showTab('pg-ventas-reales');pmCloseNav()">💰 Ventas reales</button>
+        <button class="ntab" data-tab="pg-cierre" onclick="showTab('pg-cierre');pmCloseNav()">🔒 Cierre de mes</button>
       </div>
     </div>
 
@@ -2416,6 +2417,33 @@
   <div id="vrl-tabla"></div>
 </div>
 
+<!-- ═══ 🔒 Cierre de mes: foto congelada (budget, forecast, venta real pagada, producción real) + alimentar forecast desde budget ═══ -->
+<div class="page" id="pg-cierre">
+  <div class="pg-title">🔒 Cierre de mes</div>
+  <div class="pg-sub">Congela la foto del mes: por producto, el <b>budget</b>, el <b>forecast</b>, lo <b>vendido (pagado)</b> y lo <b>producido</b> (órdenes emitidas), con las ventas y los gastos en colones. Con esa foto se comparan los indicadores.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:190px"><label>Mes a cerrar</label>
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-out" onclick="cimMesNav(-1)" aria-label="Mes anterior">◀</button>
+          <input type="month" id="cim-mes" onchange="cimSetMes(this.value)">
+          <button class="btn btn-out" onclick="cimMesNav(1)" aria-label="Mes siguiente">▶</button>
+        </div></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="cimCargar()">🔄 Actualizar</button></div>
+    </div>
+  </div>
+  <div id="cim-foto"></div>
+  <div class="card">
+    <div style="font-size:14px;font-weight:700;margin-bottom:4px">🔭 Alimentar el forecast desde el budget</div>
+    <div style="font-size:12px;color:var(--cream2);margin-bottom:8px">Copia el budget de un mes al rolling forecast de ese mes, para que el MPS lo tome. Útil cuando acabas de cargar el budget de un mes nuevo. Un mes ya cerrado no se toca.</div>
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:170px"><label>Mes</label><input type="month" id="cim-fc-mes" onchange="cimFcSetMes(this.value)"></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-gold" id="cim-fc-btn" onclick="cimFcCopiar()">Copiar budget → forecast</button></div>
+    </div>
+    <div id="cim-fc-info" style="font-size:12px;margin-top:8px"></div>
+  </div>
+</div>
+
 <!-- ═══ 📝 Pedidos por producir: listado para planear la producción (por pan, pedidos, kilos netos y total por receta) ═══ -->
 <div class="page" id="pg-listado-prod">
   <div class="pg-title">📝 Pedidos por producir</div>
@@ -2760,6 +2788,7 @@
 <script src="ventas_reales.js?v=20261129a"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
 <script src="reporte_produccion.js?v=20261129a"></script>
+<script src="cierre_mes.js?v=20261130a"></script>
 <script src="listado_produccion.js?v=20261129a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
@@ -2789,7 +2818,7 @@
 <script src="reversos.js?v=20261129a"></script>
 <script src="plan_libre.js?v=20261130b"></script>
 
-<script src="pm_app.js?v=20261129b"></script>
+<script src="pm_app.js?v=20261130a"></script>
 
 </body>
 </html>
