@@ -19,6 +19,7 @@ let _mppPolFalta = false;      // true si la tabla mps_politica_inv no existe to
 let _mppVista = 'prod';        // prod | dem | inv
 let _mppApr = null;            // { producto_id: unidades aprobadas } si el mes en curso está aprobado
 let _mppInvIni = {};           // producto_id → inventario inicial del mes en curso
+let _mppPeriodo = null;        // fila de mps_periodos del mes en curso (null si todavía no existe)
 let _mppRes = null;            // último cálculo
 let _mppReq = 0;
 
@@ -57,6 +58,7 @@ async function mppAsegurar() {
   _mppApr = null; _mppInvIni = {};
   const per = await pmDB.get('mps_periodos', { mes: hoy + '-01' });
   const periodo = per && per[0];
+  _mppPeriodo = periodo || null;
   if (periodo) {
     const inv = await pmDB.get('mps_inventario', { periodo_id: periodo.id });
     (inv || []).forEach(r => { _mppInvIni[r.producto_id] = Number(r.inv_inicial) || 0; });
@@ -113,6 +115,26 @@ function mppPlan() {
   return { hoy, meses, mesSig, dem, pids, R, C };
 }
 
+// Inventario inicial del mes en curso (el primero de la matriz): se guarda en la misma hoja del MPS
+// del mes («Estimado del mes»), así que los dos lados siempre dicen lo mismo. Los meses siguientes se derivan.
+async function mppSetIni(pid, valor) {
+  const txt = String(valor).trim();
+  const n = txt === '' ? 0 : parseFloat(txt.replace(',', '.'));
+  if (isNaN(n) || n < 0) { pmToast('Inventario inicial: un número de 0 o más', 'err'); mppRender(); return; }
+  if (_mppPeriodo && _mppPeriodo.estado === 'aprobado') { pmToast('El mes está aprobado: reábrelo en «Estimado del mes» para cambiar el inventario inicial', 'err'); mppRender(); return; }
+  try {
+    const hoy = pmHoy().slice(0, 7);
+    const per = await mpsAsegurarPeriodo(hoy);
+    _mppPeriodo = _mppPeriodo || per;
+    await pmDB.upsert('mps_inventario?on_conflict=periodo_id,producto_id', [{ periodo_id: per.id, producto_id: pid, inv_inicial: n }]);
+    _mppInvIni[pid] = n;
+  } catch (e) {
+    console.warn('[mppSetIni]', e.message);
+    pmToast('⚠️ No se pudo guardar: ' + e.message, 'err');
+  }
+  mppRender();
+}
+
 async function mppSetPol(pid, valor) {
   const txt = String(valor).trim();
   const n = txt === '' ? 0 : parseFloat(txt.replace(',', '.'));
@@ -150,20 +172,22 @@ function mppRender() {
     const tip = `Demanda ${_cstNum(R.dem[p.id][ym], 0)} · inventario final objetivo ${_cstNum(R.obj[p.id][ym], 0)} · inventario final ${_cstNum(R.inv[p.id][ym], 0)}`;
     return `<td style="${CEL}${MONO}${v ? '' : ';color:#94A3B8'}" title="${tip}">${v ? _cstNum(v, 0) : '—'}</td>`;
   };
+  const aprob = !!(_mppPeriodo && _mppPeriodo.estado === 'aprobado');
+  const celdaIni = p => `<td style="${CEL}" title="${aprob ? 'Mes aprobado: no se cambia' : 'Inventario inicial de ' + _cstBudMesTxt(hoy) + ' (lo que hay al arrancar el mes). Los meses siguientes parten del final del anterior.'}"><input type="number" min="0" step="1" value="${_mppInvIni[p.id] || 0}" ${aprob ? 'disabled' : ''} onchange="mppSetIni('${p.id}',this.value)" onfocus="this.select()" style="width:54px;text-align:right${aprob ? ';opacity:.55' : ''}"></td>`;
   const celdaPol = p => `<td style="${CEL}" title="Política de inventario final de este pan, en días (0 = producir justo el forecast)"><input type="number" min="0" max="31" step="0.5" value="${_mppPol[p.id] || 0}" onchange="mppSetPol('${p.id}',this.value)" onfocus="this.select()" style="width:54px;text-align:right"></td>`;
   const conDatos = p => !_mppSolo || meses.some(ym => M[p.id][ym] > 0);
   let ocultos = 0;
   grupos.forEach(g => { g.vis = g.prods.filter(conDatos); ocultos += g.prods.length - g.vis.length; });
   const filas = grupos.filter(g => g.vis.length).map(g => `
-    <tr style="background:#F1F5F9"><td style="${CEL};font-weight:600">${pmEsc(g.nombre)}</td><td style="${CEL}"></td>${meses.map(() => `<td style="${CEL}"></td>`).join('')}</tr>
-    ${g.vis.map(p => `<tr><td style="${CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${celdaPol(p)}${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
+    <tr style="background:#F1F5F9"><td style="${CEL};font-weight:600">${pmEsc(g.nombre)}</td><td style="${CEL}"></td><td style="${CEL}"></td>${meses.map(() => `<td style="${CEL}"></td>`).join('')}</tr>
+    ${g.vis.map(p => `<tr><td style="${CEL};white-space:nowrap">${pmEsc(p.nombre)}</td>${celdaIni(p)}${celdaPol(p)}${meses.map(ym => celda(p, ym)).join('')}</tr>`).join('')}`).join('');
   const suma = (mat, ym) => pids.reduce((a, pid) => a + (mat[pid][ym] || 0), 0);
   const col = { ok: 'var(--green,#22A06B)', medio: '#B45309', alto: 'var(--red)' };
-  const pie = (lbl, fn, bold) => `<tr style="background:#F8FAFC"><td style="${CEL};font-weight:600">${lbl}</td><td style="${CEL}"></td>${meses.map((ym, i) => { const r = fn(ym, i); return `<td style="${CEL}${MONO};${bold ? 'font-weight:600' : ''};color:${r.c || ''}" title="${r.t || ''}">${r.v}</td>`; }).join('')}</tr>`;
+  const pie = (lbl, fn, bold) => `<tr style="background:#F8FAFC"><td style="${CEL};font-weight:600">${lbl}</td><td style="${CEL}${MONO}">${lbl === 'Total a producir (u)' ? num(pids.reduce((a, pid) => a + (_mppInvIni[pid] || 0), 0)) : ''}</td><td style="${CEL}"></td>${meses.map((ym, i) => { const r = fn(ym, i); return `<td style="${CEL}${MONO};${bold ? 'font-weight:600' : ''};color:${r.c || ''}" title="${r.t || ''}">${r.v}</td>`; }).join('')}</tr>`;
   const num = (n, d) => n > 0 ? _cstNum(n, d || 0) : '—';
   const exceden = [];
   C.porMes.forEach(m => { if (m.un > 0 && m.uso !== null && m.uso > 100) exceden.push(m); });
-  const th_ = `<thead><tr>${th('Unidades por mes')}${th('Inv. final (días)', 1)}${meses.map(ym => th(`${_cstBudMesTxt(ym)}${ym === hoy ? '<br><span style="font-weight:400;text-transform:none;letter-spacing:0">en curso' + (_mppApr ? ' · aprobado' : '') + '</span>' : ''}`, 1)).join('')}</tr></thead>`;
+  const th_ = `<thead><tr>${th('Unidades por mes')}${th('Inv. inicial<br><span style="font-weight:400;text-transform:none;letter-spacing:0">' + _cstBudMesTxt(hoy) + '</span>', 1)}${th('Inv. final (días)', 1)}${meses.map(ym => th(`${_cstBudMesTxt(ym)}${ym === hoy ? '<br><span style="font-weight:400;text-transform:none;letter-spacing:0">en curso' + (_mppApr ? ' · aprobado' : '') + '</span>' : ''}`, 1)).join('')}</tr></thead>`;
   const titulo = { prod: 'A producir', dem: 'Demanda (forecast)', inv: 'Inventario final' }[_mppVista];
   const avisos = [];
   if (!C.hayTarifas) avisos.push('No hay un período con capacidad cargada en Costos: no se puede medir la capacidad.');
@@ -196,5 +220,5 @@ function mppRender() {
       </table>
     </div>
     ${_mppPolFalta ? '<div class="card" style="border-color:#B45309;font-size:12px">⚠ Falta la tabla de la política de inventario: corré <b>sql_mps_politica_inv.sql</b> en el editor SQL y recargá. Mientras tanto todos los panes valen 0 días.</div>' : ''}
-    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Este MPS es un <b>derivado del rolling forecast</b>: si Ventas corrige el forecast, esto se recalcula. Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo de cada pan son los <b>días de su política</b> (columna «Inv. final (días)», 0 = producir justo lo del forecast) sobre la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días), y el inventario final de un mes es el inicial del próximo. El mes en curso parte del inventario inicial guardado en «Estimado del mes». Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. El mes 13 (solo para el inventario final del último mes) se estima igual al mes 12 mientras no tenga budget.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Este MPS es un <b>derivado del rolling forecast</b>: si Ventas corrige el forecast, esto se recalcula. Cada mes: <b>producción = demanda + inventario final objetivo − inventario inicial</b>. El inventario final objetivo de cada pan son los <b>días de su política</b> (columna «Inv. final (días)», 0 = producir justo lo del forecast) sobre la demanda del <b>mes siguiente</b> (forecast ÷ días de ese mes × días), y el inventario final de un mes es el inicial del próximo. El inventario inicial del primer mes lo escribes en la columna «Inv. inicial» (es el mismo que usa «Estimado del mes»): si lo cambias o pones días de política, todos los números de la matriz se recalculan. Pasa el cursor sobre una celda para ver demanda, objetivo e inventario. El mes 13 (solo para el inventario final del último mes) se estima igual al mes 12 mientras no tenga budget.</div>`;
 }
