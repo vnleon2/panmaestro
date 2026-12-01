@@ -166,7 +166,6 @@ function _iesListaHtml() {
   const candidatos = _cstRutProd.filter(p => !conEst.has(_iesId(p.id)) && _cstRutaDe(p.id) && _cstRutaLineas(_cstRutaDe(p.id).id).length);
   const sinEst = _cstRutProd.filter(p => !conEst.has(_iesId(p.id))).length;
   const vig = _iesEst.filter(e => e.estado === 'vigente').length;
-  const opcProd = pmOrdenar(_cstRutProd, 'nombre').map(p => `<option value="${pmEsc(p.id)}">${pmEsc(_iesProdTxt(p))}${conEst.has(_iesId(p.id)) ? '' : ' (sin estándar)'}</option>`).join('');
   const filas = items.map(({ e, p }) => {
     const prog = e.programa_horno_id ? ihrPrograma(e.programa_horno_id) : null;
     return `<tr style="cursor:pointer" onclick="iesAbrir('${_iesId(e.id)}')">
@@ -181,7 +180,7 @@ function _iesListaHtml() {
   return `<div class="card">
     <div style="font-size:12px;margin-bottom:10px">${_iesEst.length} estándar${_iesEst.length === 1 ? '' : 'es'} · ${vig} vigente${vig === 1 ? '' : 's'} · ${sinEst} producto${sinEst === 1 ? '' : 's'} sin estándar</div>
     <div class="row">
-      <div class="col" style="flex:2"><label>Crear estándar para…</label><select id="ies-nuevo-prod"><option value="">— Elegí el producto —</option>${opcProd}</select></div>
+      <div class="col" style="flex:2"><label>Crear estándar para…</label>${pmPickHTML({ id: 'ies-nuevo-prod', ph: 'Buscar producto…', items: _cstRutProd.map(p => ({ v: p.id, label: _iesProdTxt(p) + (conEst.has(_iesId(p.id)) ? '' : ' (sin estándar)'), orden: p.nombre })) })}</div>
       <div class="col sm" style="align-self:flex-end"><button class="btn btn-gold btn-sm" onclick="iesNuevo()">＋ Nuevo estándar</button></div>
     </div>
     ${candidatos.length ? `<div style="margin-top:10px;padding:10px;border:1px dashed var(--gold);border-radius:8px;font-size:12px">
@@ -239,8 +238,6 @@ function _iesEditorHtml() {
         <button class="btn btn-out btn-xs" ${i === nLin - 1 ? 'disabled' : ''} onclick="iesMoverLinea(${i},1)" title="Bajar">↓</button>
         <button class="btn btn-red btn-xs" onclick="iesQuitarLinea(${i})" title="Quitar">✕</button>
       </td></tr>`).join('');
-  const opcProd = pmOrdenar(_cstRutProd, 'nombre').map(x => `<option value="${pmEsc(x.id)}" ${_iesId(x.id) === _iesId(d.producto_id) ? 'selected' : ''}>${pmEsc(_iesProdTxt(x))}</option>`).join('');
-  const opcClon = pmOrdenar(_cstRutProd, 'nombre').map(x => `<option value="${pmEsc(x.id)}" ${_iesId(x.id) === _iesId(d.producto_id) ? 'selected' : ''}>${pmEsc(_iesProdTxt(x))}${_iesId(x.id) === _iesId(d.producto_id) ? ' (mismo producto: nueva versión)' : ''}</option>`).join('');
   return `<div class="card">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
       <button class="btn btn-out btn-sm" onclick="iesCerrar()">‹ Estándares</button>
@@ -250,7 +247,7 @@ function _iesEditorHtml() {
 
     <div class="sec"><h2>1 · Producto y estado</h2></div>
     <div class="row">
-      <div class="col" style="flex:2"><label>Producto</label><select ${guardado ? 'disabled' : ''} onchange="iesCambiarProducto(this.value)">${opcProd}</select></div>
+      <div class="col" style="flex:2"><label>Producto</label>${pmPickHTML({ id: 'ies-prod', disabled: !!guardado, value: d.producto_id, ph: 'Buscar producto…', cb: iesCambiarProducto, items: _cstRutProd.map(x => ({ v: x.id, label: _iesProdTxt(x), orden: x.nombre })) })}</div>
       <div class="col sm"><label>Estado</label><select onchange="iesCab('estado',this.value)">${Object.keys(IES_ESTADOS).map(k => `<option value="${k}" ${d.estado === k ? 'selected' : ''}>${IES_ESTADOS[k]}</option>`).join('')}</select></div>
     </div>
 
@@ -292,7 +289,7 @@ function _iesEditorHtml() {
     </div>
     ${_iesClonar ? `<div style="margin-top:10px;padding:10px;border:1px dashed var(--gold);border-radius:8px">
       <label>Clonar a…</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><select id="ies-clon-prod" style="flex:1;min-width:200px">${opcClon}</select>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><span style="flex:1;min-width:200px">${pmPickHTML({ id: 'ies-clon-prod', value: d.producto_id, ph: 'Buscar producto…', items: _cstRutProd.map(x => ({ v: x.id, label: _iesProdTxt(x) + (_iesId(x.id) === _iesId(d.producto_id) ? ' (mismo producto: nueva versión)' : ''), orden: x.nombre })) })}</span>
         <button class="btn btn-gold btn-sm" onclick="iesClonarCrear()">Crear copia</button>
         <button class="btn btn-out btn-sm" onclick="iesToggleClonar()">Cancelar</button></div>
       <div style="font-size:11px;color:var(--cream2);margin-top:4px">La copia queda como borrador con las mismas etapas. Si es otro producto, la masa, el lote y el tope se calculan de nuevo para ese producto.</div></div>` : ''}

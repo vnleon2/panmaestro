@@ -253,7 +253,6 @@ function ppRender() { pvRender('pan'); }
 function ppCard(p) {
   const locked = p.status === (G.estados[G.estados.length-1] || 'Pagado');
   const totCli = (p.lineas||[]).reduce((s,l) => s+l.cant, 0);
-  const panOpts = pmOrdenar(G.tiposPan,'nombre').map(x=>`<option value="${x.id}">${x.nombre} · ${pmMoney(x.precio||0)}</option>`).join('');
   const estOpts = G.estados.map(e=>`<option value="${e}"${e===p.status?' selected':''}>${e}</option>`).join('');
 
   let lineasHtml = '';
@@ -299,7 +298,7 @@ function ppCard(p) {
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Pan</label>
-          <select id="lp-pan-${p.id}" style="padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px">${panOpts}</select>
+          ${pmPickHTML({ id: 'lp-pan-' + p.id, ph: 'Buscar pan…', items: G.tiposPan.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })) })}
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;width:80px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Cant.</label>
@@ -776,10 +775,9 @@ function ppEditLinea(pedId, lid) {
   if (!l) return;
   const tr = document.getElementById('lr-' + lid);
   if (!tr) return;
-  const panOpts = pmOrdenar(G.tiposPan,'nombre').map(x=>`<option value="${x.id}"${x.id===l.pid?' selected':''}>${x.nombre}</option>`).join('');
   tr.innerHTML = `
     <td style="padding:4px 6px">
-      <select id="ep-pan-${lid}" style="font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${panOpts}</select>
+      ${pmPickHTML({ id: 'ep-pan-' + lid, value: l.pid, ph: 'Buscar pan…', items: G.tiposPan.map(x => ({ v: x.id, label: x.nombre, orden: x.nombre })) })}
     </td>
     <td style="padding:4px 6px">
       <input type="number" id="ep-cant-${lid}" value="${l.cant}" min="1" style="width:56px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">

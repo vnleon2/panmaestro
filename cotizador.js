@@ -295,6 +295,12 @@ async function cotVolver() {
 }
 
 // ── Editor ─────────────────────────────────────────────────────
+function _cotPick(i, sel, lock) {
+  return pmPickHTML({ id: 'cot-prod-' + i, value: sel || '', disabled: lock, ph: 'Buscar producto…',
+    items: _cot.productos.map(p => ({ v: p.id, label: p.nombre + (p.codigo ? ' · ' + p.codigo : ''), orden: p.nombre })),
+    cb: v => cotSetProducto(i, v) });
+}
+
 function _cotOptsProd(sel) {
   return '<option value="">— producto —</option>' +
     pmOrdenar(_cot.productos, 'nombre').map(p =>
@@ -330,7 +336,7 @@ function cotRenderEditor() {
           '<div class="cot-hint" id="cot-lista-' + i + '" style="white-space:nowrap">' + _cotHintLista(l, c.redondeo) + '</div>'
         : '<span id="cot-pvp-' + i + '">' + _cotFmt(v.pvp) + '</span>');
     return '<tr>' +
-      '<td style="min-width:170px"><select' + dis + ' onchange="cotSetProducto(' + i + ',this.value)">' + _cotOptsProd(l.producto_id) + '</select></td>' +
+      '<td style="min-width:190px">' + _cotPick(i, l.producto_id, lock) + '</td>' +
       '<td>' + pmEsc(l.producto_codigo || '') + '</td>' +
       '<td style="width:74px"><input class="num"' + dis + ' type="number" min="0" step="any" value="' + (l.peso_g ?? '') + '" oninput="cotInp(' + i + ',\'peso_g\',this.value)"></td>' +
       '<td class="n" style="width:90px">' + pvpCell + '</td>' +

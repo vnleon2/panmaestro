@@ -179,7 +179,6 @@ function pgRender() { pvRender('galleta'); }
 function pgCard(p) {
   const locked = p.status === (G.estados[G.estados.length-1]||'Pagado');
   const totCli = (p.lineas||[]).reduce((s,l)=>s+l.cant,0);
-  const galOpts = pmOrdenar(G.tiposGalleta,'nombre').map(x=>`<option value="${x.id}">${x.nombre} · ${pmMoney(x.precio||0)}</option>`).join('');
   const estOpts = G.estados.map(e=>`<option value="${e}"${e===p.status?' selected':''}>${e}</option>`).join('');
 
   let lineasHtml = '';
@@ -224,7 +223,7 @@ function pgCard(p) {
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Galleta</label>
-          <select id="lgc-pan-${p.id}" style="padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px">${galOpts}</select>
+          ${pmPickHTML({ id: 'lgc-pan-' + p.id, ph: 'Buscar galleta…', items: G.tiposGalleta.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })) })}
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;width:80px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Cant.</label>
@@ -566,9 +565,8 @@ function pgEditLinea(pedId, lid) {
   if (!l) return;
   const tr = document.getElementById('lgr-' + lid);
   if (!tr) return;
-  const galOpts = pmOrdenar(G.tiposGalleta,'nombre').map(x=>`<option value="${x.id}"${x.id===l.pid?' selected':''}>${x.nombre}</option>`).join('');
   tr.innerHTML = `
-    <td style="padding:4px 6px"><select id="eg-pan-${lid}" style="font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${galOpts}</select></td>
+    <td style="padding:4px 6px">${pmPickHTML({ id: 'eg-pan-' + lid, value: l.pid, ph: 'Buscar galleta…', items: G.tiposGalleta.map(x => ({ v: x.id, label: x.nombre, orden: x.nombre })) })}</td>
     <td style="padding:4px 6px"><input type="number" id="eg-cant-${lid}" value="${l.cant}" min="1" style="width:56px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"></td>
     <td style="padding:4px 6px"><select id="eg-inst-${lid}" style="font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${pgInstOpts(l.inst)}</select></td>
     <td style="padding:4px 4px"><button class="btn btn-gold btn-sm" onclick="pgSaveLinea(${pedId},'${lid}')">💾</button></td>

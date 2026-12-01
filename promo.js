@@ -280,6 +280,12 @@ async function prmCerrar() {
 // ── Editor ─────────────────────────────────────────────────────
 function _prmEditable() { return _prm.ped && _prm.ped.estado === 'borrador'; }
 
+function _prmPick(i, sel, lock) {
+  return pmPickHTML({ id: 'prm-prod-' + i, value: sel || '', disabled: lock, ph: 'Buscar producto…',
+    items: _prm.productos.map(p => ({ v: p.id, label: p.nombre, orden: p.nombre })),
+    cb: v => prmSetProducto(i, v) });
+}
+
 function _prmOptsProd(sel) {
   const lista = pmOrdenar(_prm.productos, 'nombre');
   return '<option value="">— producto —</option>' +
@@ -303,7 +309,7 @@ function prmRenderEditor() {
       '<option value="cortesia"' + (l.regalia_motivo !== 'premio' ? ' selected' : '') + '>Cortesía</option>' +
       '<option value="premio"' + (l.regalia_motivo === 'premio' ? ' selected' : '') + '>Premio</option></select>';
     return '<tr>' +
-      '<td style="min-width:170px"><select' + dis + ' onchange="prmSetProducto(' + i + ',this.value)">' + _prmOptsProd(l.producto_id) + '</select></td>' +
+      '<td style="min-width:190px">' + _prmPick(i, l.producto_id, !ed) + '</td>' +
       '<td style="width:62px"><input class="num"' + dis + ' type="number" min="0" step="any" value="' + (l.peso_g ?? '') + '" oninput="prmInp(' + i + ',\'peso_g\',this.value)"></td>' +
       '<td style="width:70px"><input class="num"' + dis + ' type="number" min="0" step="any" value="' + (l.cantidad ?? '') + '" oninput="prmInp(' + i + ',\'cantidad\',this.value)"></td>' +
       '<td style="width:80px"><input class="num"' + dis + ' type="number" min="0" step="any" value="' + (l.pvp ?? '') + '" oninput="prmInp(' + i + ',\'pvp\',this.value)"></td>' +

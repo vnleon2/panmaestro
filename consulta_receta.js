@@ -19,11 +19,8 @@ function crqInit() {
   out.innerHTML =
     '<div class="card">' +
       '<label>Receta</label>' +
-      '<select id="crq-sel" onchange="crqElegir(this.value)">' +
-        '<option value="">— Elige una receta —</option>' +
-        recs.map(r => '<option value="' + pmEsc(r.code) + '"' + (r.code === _crqCod ? ' selected' : '') + '>' +
-          pmEsc(r.name) + ' · ' + pmEsc(r.code) + '</option>').join('') +
-      '</select>' +
+      pmPickHTML({ id: 'crq-sel', value: _crqCod, ph: 'Buscar receta por nombre o código…', cb: crqElegir,
+        items: recs.map(r => ({ v: r.code, label: r.name + ' · ' + r.code, orden: r.name })) }) +
     '</div>' +
     '<div id="crq-res"></div>';
   if (_crqCod) crqElegir(_crqCod);

@@ -295,7 +295,7 @@ function mpbFormPrev(panes, hoy, mes) {
     <div class="row">
       <div class="col sm"><label>Día</label><input type="date" id="mpb-pf" min="${min}" max="${ultimo}"></div>
       <div class="col sm"><label>Canal</label><select id="mpb-pc">${MPV_CANALES.map(c => `<option value="${c}">${MPV_NOM[c]}</option>`).join('')}</select></div>
-      <div class="col"><label>Pan</label><select id="mpb-pp">${panes.map(p => `<option value="${p.id}"${p.id === _mpbPan ? ' selected' : ''}>${pmEsc(p.nombre)}</option>`).join('')}</select></div>
+      <div class="col"><label>Pan</label>${pmPickHTML({ id: 'mpb-pp', value: _mpbPan, ph: 'Buscar pan…', items: panes.map(p => ({ v: p.id, label: p.nombre })) })}</div>
       <div class="col sm"><label>Unidades</label><input id="mpb-pq" inputmode="decimal" placeholder="0"></div>
       <div class="col sm" style="align-self:flex-end"><button class="btn btn-gold btn-sm" onclick="mpbPrevAgregar()">+ Prever</button></div>
     </div>

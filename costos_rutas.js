@@ -427,7 +427,7 @@ function cstRutCopiarHtml(p, tiene) {
   const otras = _cstRutProd.filter(x => x.id !== p.id && _cstRutaDe(x.id) && _cstRutaLineas(_cstRutaDe(x.id).id).length);
   if (!otras.length) return '';
   return `<div style="flex:1 1 240px;min-width:200px"><span style="${_CST_ST_LBL}">Copiar la ruta de otro producto</span>
-      <div style="display:flex;gap:6px"><select id="cstr-cop-${p.id}" style="${_CST_ST_SEL}"><option value="">— Elegí el producto —</option>${otras.map(x => `<option value="${x.id}">${pmEsc(x.nombre)}</option>`).join('')}</select>
+      <div style="display:flex;gap:6px"><span style="flex:1">${pmPickHTML({ id: 'cstr-cop-' + p.id, ph: 'Buscar producto…', items: otras.map(x => ({ v: x.id, label: x.nombre })) })}</span>
       <button class="btn btn-out btn-xs" onclick="cstRutCopiar('${p.id}')">Copiar</button></div></div>`;
 }
 

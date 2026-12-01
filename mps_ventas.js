@@ -346,7 +346,6 @@ function mpvRender() {
     return `<tr><td>${pmEsc(p.nombre)}</td>${celdas}<td class="mps-n">${p.peso_g ? mpsFmt(kg, 1) : '—'}</td></tr>`;
   }).join('');
 
-  const opcPan = '<option value="">Pan...</option>' + panes.map(p => `<option value="${p.id}">${pmEsc(p.nombre)}</option>`).join('');
   const opcCan = MPV_CANALES.map(c => `<option value="${c}">${MPV_NOM[c]}</option>`).join('');
 
   const conocidos = new Set(panes.map(p => p.id));
@@ -378,7 +377,7 @@ function mpvRender() {
       <div class="row">
         <div class="col sm"><label>Día</label><input type="date" id="mpv-f" min="${mes}-01" max="${hoy < ultimo ? hoy : ultimo}"></div>
         <div class="col sm"><label>Canal</label><select id="mpv-c">${opcCan}</select></div>
-        <div class="col"><label>Pan</label><select id="mpv-p">${opcPan}</select></div>
+        <div class="col"><label>Pan</label>${pmPickHTML({ id: 'mpv-p', ph: 'Buscar pan…', items: panes.map(p => ({ v: p.id, label: p.nombre })) })}</div>
         <div class="col sm"><label>Unidades</label><input id="mpv-q" inputmode="decimal" placeholder="0"></div>
         <div class="col sm" style="align-self:flex-end"><button class="btn btn-gold btn-sm" onclick="mpvAgregar()">+ Anotar</button></div>
       </div>
