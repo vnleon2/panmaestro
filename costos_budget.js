@@ -16,6 +16,8 @@
 // (explosión de recetas) y la estimación de nómina.
 
 let _cstBudRows = [];        // cost_budget_venta
+let _cstBudCerrados = new Set();   // 'AAAA-MM' de los meses con cierre: no se tocan (budget ni forecast)
+function cstBudMesCerrado(ym) { return _cstBudCerrados.has(ym); }
 let _cstBudCats = [];        // categorías de mercadeo
 let _cstBudProdCat = {};     // producto_id → categoria_id
 let _cstBudInicio = '';      // 'AAAA-MM' del primer mes de la matriz
@@ -117,6 +119,10 @@ async function cstBudCargarDatos() {
     console.warn('[cstBudCargarDatos]', e.message);
     pmToast('⚠️ ' + _cstErr(e, 'sql_costos_budget.sql'), 'err');
   }
+  try {
+    const c = await pmDB.get('cierre_mes', {}, 'mes');
+    _cstBudCerrados = new Set((c || []).map(x => String(x.mes).slice(0, 7)));
+  } catch (e) { _cstBudCerrados = new Set(); }   // sin la tabla de cierre no hay meses cerrados
   try {
     const [cats, rel] = await Promise.all([pmDB.get('categorias', { activo: true }), pmDB.get('producto_categoria')]);
     _cstBudCats = (cats || []).sort((a, b) => (a.orden || 0) - (b.orden || 0) || (a.nombre || '').localeCompare(b.nombre || '', 'es'));
@@ -221,6 +227,7 @@ async function _cstBudGuardar(prodId, ym, n) {
 
 async function cstBudSet(prodId, ym, valor) {
   const txt = String(valor).trim();
+  if (cstBudMesCerrado(ym)) { pmToast('🔒 ' + _cstBudMesTxt(ym) + ' está cerrado: no se cambia', 'err'); cstBudRender(); return; }
   const n = txt === '' ? 0 : parseFloat(txt.replace(',', '.'));
   if (isNaN(n) || n < 0) { pmToast('Ingresá una cantidad de 0 o más', 'err'); cstBudRender(); return; }
   try {
@@ -253,7 +260,7 @@ async function cstBudRellenar() {
   try {
     for (const p of prods) {
       const base = _cstBudUn(p.id, meses[0]);
-      for (let i = 1; i < 12; i++) await _cstBudGuardar(p.id, meses[i], _cstBudSubir(base, crec, i));
+      for (let i = 1; i < 12; i++) if (!cstBudMesCerrado(meses[i])) await _cstBudGuardar(p.id, meses[i], _cstBudSubir(base, crec, i));
     }
     pmToast('Meses completados');
   } catch (e) {
@@ -292,6 +299,7 @@ function cstBudRender() {
   const th = (t, r) => `<th style="${_CST_BU_CEL}${r ? ';text-align:right' : ';text-align:left'};${_CST_BU_HEAD}">${t}</th>`;
   const celdaIn = (p, ym) => {
     const v = _cstBudUn(p.id, ym);
+    if (cstBudMesCerrado(ym)) return `<td style="${_CST_BU_CEL}" title="Mes cerrado: no se cambia"><input type="number" value="${v || ''}" placeholder="—" disabled style="width:62px;text-align:right;opacity:.55;cursor:not-allowed"></td>`;
     return `<td style="${_CST_BU_CEL}"><input type="number" min="0" step="1" value="${v || ''}" placeholder="—" onchange="cstBudSet('${p.id}','${ym}',this.value)" onfocus="this.select()" style="width:62px;text-align:right"></td>`;
   };
   const filasHtml = grupos.map(g => `
