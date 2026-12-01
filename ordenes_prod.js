@@ -513,7 +513,7 @@ async function opgEmitir(f, c) {
     receta_code: o.receta_code, receta_nombre: o.receta_nombre,
     fecha_inicio: f.fecha, unidades: o.unidades, peso_unidad_g: o.peso_unidad_g,
     masa_cruda_g: o.masa_cruda_g, merma_pct: o.merma_pct,
-    estado: 'emitida', costo_std_total: o.costo_std_total
+    estado: 'emitida', costo_std_total: o.costo_std_total, notas: o.notas || null
   });
   const oid = ins && ins[0] && ins[0].id;
   if (!oid) throw new Error('Supabase no devolvió la orden creada');
