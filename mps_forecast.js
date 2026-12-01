@@ -100,6 +100,7 @@ function mpfHoy() { _mpfInicio = _cstBudSumarMes(_mpfHoy(), -1); mpfCargar(); }
 
 // ── Guardar ─────────────────────────────────────────────────
 async function mpfSet(pid, ym, valor) {
+  if (cstBudMesCerrado(ym)) { pmToast('🔒 Ese mes está cerrado: no se cambia', 'err'); mpfRender(); return; }
   const txt = String(valor).trim();
   const ex = _mpfFila(pid, ym);
   try {
@@ -127,12 +128,12 @@ async function mpfSet(pid, ym, valor) {
 
 // Vuelve todo el forecast de los meses futuros al budget
 async function mpfVolverBudget() {
-  const futuras = _mpfRows.filter(r => r.mes >= _mpfHoy());
+  const futuras = _mpfRows.filter(r => r.mes >= _mpfHoy() && !cstBudMesCerrado(r.mes));
   if (!futuras.length) { pmToast('No hay nada corregido: ya todo es igual al budget'); return; }
   if (!confirm(`Se van a borrar ${futuras.length} corrección${futuras.length === 1 ? '' : 'es'} del forecast y esos meses vuelven a valer lo del budget. ¿Seguir?`)) return;
   try {
     await pmDB.hardDeleteMany('mps_forecast', futuras.map(r => r.id));
-    _mpfRows = _mpfRows.filter(r => r.mes < _mpfHoy());
+    _mpfRows = _mpfRows.filter(r => !futuras.includes(r));
   } catch (e) { pmToast('⚠️ ' + e.message, 'err'); await mpfCargar(); return; }
   mpfRender();
 }
@@ -157,6 +158,7 @@ function mpfRender() {
     }
     const f = _mpfFila(p.id, ym), b = _cstBudUn(p.id, ym);
     const tip = `Budget: ${_cstNum(b, 0)}` + (ym === hoy ? ` · Real a hoy: ${_cstNum(_mpfReal_(p.id, ym), 0)}` : '');
+    if (cstBudMesCerrado(ym)) return `<td style="${_MPF_CEL}" title="Mes cerrado: no se cambia"><input type="number" value="${f ? f.unidades : ''}" placeholder="${b > 0 ? b : '—'}" disabled style="width:62px;text-align:right;opacity:.55;cursor:not-allowed;${f ? 'font-weight:700' : ''}"></td>`;
     return `<td style="${_MPF_CEL}" title="${tip}"><input type="number" min="0" step="1" value="${f ? f.unidades : ''}" placeholder="${b > 0 ? b : '—'}" onchange="mpfSet('${p.id}','${ym}',this.value)" onfocus="this.select()" style="width:62px;text-align:right;${f ? 'font-weight:700' : ''}"></td>`;
   };
   const conDatos = p => !_mpfSolo || meses.some(ym => (ym < hoy ? _mpfReal_(p.id, ym) : mpfUnidades(p.id, ym)) > 0);
