@@ -235,7 +235,14 @@ async function cstBudSet(prodId, ym, valor) {
   cstBudTotales();   // solo totales y semáforos: no se rehace la tabla para no perder el foco
 }
 
-// Rellena los meses 2 a 12 a partir del mes 1 con un crecimiento mensual (0 = repetir igual)
+// Unidades del mes i con crecimiento mensual compuesto: todo decimal sube al entero superior.
+// El redondeo a 6 decimales evita que 10 × 1,00 quede en 10,0000000001 y suba a 11.
+function _cstBudSubir(base, crec, i) {
+  const v = Math.round(base * Math.pow(1 + crec / 100, i) * 1e6) / 1e6;
+  return Math.max(0, Math.ceil(v));
+}
+
+// Rellena los meses 2 a 12 a partir del mes 1 con un crecimiento mensual (0 = repetir igual); los decimales suben al entero superior
 async function cstBudRellenar() {
   const g = parseFloat(String(_cstVal('cstbud-crec')).replace(',', '.'));
   const crec = isNaN(g) ? 0 : g;
@@ -246,7 +253,7 @@ async function cstBudRellenar() {
   try {
     for (const p of prods) {
       const base = _cstBudUn(p.id, meses[0]);
-      for (let i = 1; i < 12; i++) await _cstBudGuardar(p.id, meses[i], Math.max(0, Math.round(base * Math.pow(1 + crec / 100, i))));
+      for (let i = 1; i < 12; i++) await _cstBudGuardar(p.id, meses[i], _cstBudSubir(base, crec, i));
     }
     pmToast('Meses completados');
   } catch (e) {
