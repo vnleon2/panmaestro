@@ -177,7 +177,7 @@ function mpcRender() {
   root.innerHTML = `
     <div class="card" style="border-color:${veredicto.ok === null ? '' : veredicto.ok ? 'var(--green,#22A06B)' : 'var(--red)'}">
       <div style="font-size:14px;font-weight:700;color:${veredicto.ok === null ? '' : veredicto.ok ? 'var(--green,#22A06B)' : 'var(--red)'}">${veredicto.ok === null ? '' : veredicto.ok ? '✅ ' : '❌ '}${pmEsc(veredicto.t)}</div>
-      <div style="font-size:11px;color:var(--cream2);margin-top:4px">Producción del MPS de 12 meses (inventario final de ${_mppDias} día${_mppDias === 1 ? '' : 's'}) contra horno, batidora y gente. Toca un mes para ver qué panes pesan más.</div>
+      <div style="font-size:11px;color:var(--cream2);margin-top:4px">Producción del MPS de 12 meses (con la política de inventario de cada pan) contra horno, batidora y gente. Toca un mes para ver qué panes pesan más.</div>
     </div>
     ${avisos.length ? `<div class="card" style="border-color:#B45309"><div class="ctitle" style="color:#B45309">Revisar</div>${avisos.map(a => `<div style="font-size:12px;margin-bottom:3px">⚠ ${pmEsc(a)}</div>`).join('')}</div>` : ''}
     <div class="card" style="padding:0;overflow-x:auto">
