@@ -748,7 +748,7 @@ async function simInit() {
   <div class="card no-print" style="margin-bottom:12px">
     <div class="row">
       <div class="col"><label>Producto terminado (maestro de tipos de pan y galleta)</label>
-        <select id="sim-sel" onchange="simElegir(this.value)">${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}</select>
+        ${pmPickPanes({ id: 'sim-sel', items, value: _simSel, cb: simElegir, recOk: i => i.recCode && _exRecPorCodigo(i.recCode) })}
       </div>
       <div class="col sm"><label>Gramos por unidad</label>
         <input type="number" id="sim-peso" inputmode="decimal" min="0" step="any" value="${pesoVal}" oninput="simCambiarGramaje()" style="text-align:right">

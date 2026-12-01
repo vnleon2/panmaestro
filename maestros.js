@@ -440,8 +440,7 @@ async function panEdit(id) {
     }
   }
   const recetas = pmOrdenar(_sbRecLista().filter(r => r.code && r.code.startsWith('R-')), 'name');
-  const recOpts = '<option value="">— Sin receta —</option>' +
-    recetas.map(r => `<option value="${r.code}"${r.code===(p.recetaCod||'')?' selected':''}>${r.name} · ${r.code}</option>`).join('');
+  const recOpts = pmPickHTML({ id: 'pe-rec-' + id, value: p.recetaCod || '', ph: '— Sin receta — (escribí para buscar)', items: recetas.map(r => ({ v: r.code, label: r.name + ' · ' + r.code, orden: r.name })) });
   const form = document.createElement('div');
   form.className = 'pan-edit-form';
   form.style.cssText = 'padding:10px 12px;background:rgba(200,146,42,.06);border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end';
@@ -461,7 +460,7 @@ async function panEdit(id) {
     </div>
     <div style="display:flex;flex-direction:column;gap:2px;flex:2;min-width:160px">
       <label style="font-size:11px;color:var(--cream2)">Receta</label>
-      <select id="pe-rec-${id}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${recOpts}</select>
+      ${recOpts}
     </div>
     <div style="display:flex;gap:4px;padding-bottom:1px">
       <button class="btn btn-gold btn-sm" onclick="panEditSave('${id}')">💾 Guardar</button>
@@ -661,8 +660,7 @@ async function gallEdit(id) {
     }
   }
   const recetas = pmOrdenar(_sbRecLista().filter(r => r.code && r.code.startsWith('R-')), 'name');
-  const recOpts = '<option value="">— Sin receta —</option>' +
-    recetas.map(r => `<option value="${r.code}"${r.code===(p.recetaCod||'')?' selected':''}>${r.name} · ${r.code}</option>`).join('');
+  const recOpts = pmPickHTML({ id: 'ge-rec-' + id, value: p.recetaCod || '', ph: '— Sin receta — (escribí para buscar)', items: recetas.map(r => ({ v: r.code, label: r.name + ' · ' + r.code, orden: r.name })) });
   const form = document.createElement('div');
   form.className = 'gall-edit-form';
   form.style.cssText = 'padding:10px 12px;background:rgba(200,146,42,.06);border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end';
@@ -682,7 +680,7 @@ async function gallEdit(id) {
     </div>
     <div style="display:flex;flex-direction:column;gap:2px;flex:2;min-width:160px">
       <label style="font-size:11px;color:var(--cream2)">Receta</label>
-      <select id="ge-rec-${id}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${recOpts}</select>
+      ${recOpts}
     </div>
     <div style="display:flex;gap:4px;padding-bottom:1px">
       <button class="btn btn-gold btn-sm" onclick="gallEditSave('${id}')">💾 Guardar</button>

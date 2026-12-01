@@ -399,7 +399,7 @@ async function exReporteHTML() {
   <div class="card no-print" style="margin-bottom:12px">
     <div class="row">
       <div class="col"><label>Producto terminado (maestro de tipos de pan y galleta)</label>
-        <select id="ex-sel" onchange="exElegir(this.value)">${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}</select>
+        ${pmPickPanes({ id: 'ex-sel', items, value: _exSel, cb: exElegir, recOk: i => i.recCode && _exRecPorCodigo(i.recCode) })}
       </div>
       <div class="col sm"><label>Gramos por unidad</label>
         <input type="number" id="ex-peso" min="0" step="any" value="${_exPeso !== null ? _exPeso : (Math.round(_exPesoDefecto(items.find(i => i.key === _exSel)) * 10) / 10 || '')}" oninput="exCambiar()" style="text-align:right">

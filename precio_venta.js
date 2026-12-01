@@ -336,7 +336,7 @@ async function pvReporteHTML() {
   <div class="card no-print" style="margin-bottom:12px">
     <div class="row">
       <div class="col"><label>Producto</label>
-        <select id="pv-sel" onchange="pvElegir(this.value)">${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}${grupo('otro', '📦 Otros')}</select>
+        ${pmPickPanes({ id: 'pv-sel', items, value: _pvSel, cb: pvElegir, recOk: i => i.recCode && _pvRecPorCodigo(i.recCode) })}
       </div>
       <div class="col" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         <button class="btn btn-gold btn-sm" onclick="pvImprimir()">🖨 Imprimir</button>

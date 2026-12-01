@@ -327,7 +327,7 @@ function _opgOpcionesSelect(sel) {
 function _opgFilaHTML(f, i) {
   return `<div class="opg-c" id="opg-tr-${i}">
     <div class="r">
-      <div class="sel"><label>Pan</label><select id="opg-cod-${i}" onchange="opgSet(${i},'cod',this.value)" aria-label="Pan fila ${i + 1}">${_opgOpcionesSelect(f.cod)}</select></div>
+      <div class="sel"><label>Pan</label>${pmPickPanes({ id: 'opg-cod-' + i, items: _exItems(), value: String(f.cod || '').toUpperCase(), porCod: true, cb: v => opgSet(i, 'cod', v), recOk: it => it.recCode && _exRecPorCodigo(it.recCode) })}</div>
       <button class="btn btn-out btn-sm" onclick="opgQuitar(${i})" aria-label="Quitar fila ${i + 1}" title="Quitar">×</button>
     </div>
     <div class="r">
@@ -428,7 +428,7 @@ function opgAgregar() {
   const tb = document.getElementById('opg-filas');
   if (tb) tb.insertAdjacentHTML('beforeend', _opgFilaHTML(_opgFilas[i], i));
   opgPintarCalc(i);
-  const c = document.getElementById('opg-cod-' + i);
+  const c = document.getElementById('opg-cod-' + i + '-txt');
   if (c) c.focus();
   opgPintarPie();
 }
