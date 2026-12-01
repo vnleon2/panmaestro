@@ -204,22 +204,96 @@ function _hjpEstilo() {
   .hjp-f .c4{flex:0 0 120px;font-weight:600;text-align:right;padding-bottom:8px}
   .hjp-f label{display:block;font-size:11px;color:var(--cream2);margin-bottom:2px}
   .hjp-mu{color:var(--cream2);font-size:11px}
+  .hjp-pick{position:relative}
+  .hjp-pick input{width:100%}
+  .hjp-menu{position:absolute;left:0;right:0;top:100%;z-index:60;max-height:340px;overflow:auto;background:#fff;border:1px solid #CBD5E0;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+  .hjp-g{position:sticky;top:0;padding:4px 8px;font-size:10px;letter-spacing:.5px;text-transform:uppercase;background:#F1F5F9;color:#64748B;font-weight:600}
+  .hjp-o{padding:5px 8px;font-size:13px;cursor:pointer;color:#1A202C}
+  .hjp-o.on,.hjp-o:hover{background:#FEF3C7}
+  .hjp-o.off{opacity:.45;cursor:not-allowed}
+  .hjp-vacio{padding:8px;font-size:12px;color:#64748B}
   `;
   document.head.appendChild(st);
   _hjpEstiloOk = true;
 }
 
-function _hjpOpciones(sel) {
-  const items = _exItems();
-  const grupo = (tipo, titulo) => {
-    const lst = items.filter(i => i.tipo === tipo);
-    if (!lst.length) return '';
-    return `<optgroup label="${titulo}">` + lst.map(i => {
-      const ok = i.recCode && _exRecPorCodigo(i.recCode);
-      return `<option value="${pmEsc(i.key)}" ${i.key === sel ? 'selected' : ''} ${ok ? '' : 'disabled'}>${pmEsc(i.cod)} · ${pmEsc(i.nombre)}${ok ? '' : ' (sin receta ligada)'}</option>`;
-    }).join('') + '</optgroup>';
-  };
-  return `<option value="">— Elegí el pan —</option>${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}`;
+// ── Selector de pan: por grupos, en orden alfabético y con buscador por caracteres ──
+// El catálogo se arma UNA vez (no una lista de opciones por fila): sin tildes ni mayúsculas para buscar.
+const _HJP_FAMILIAS = [
+  { id: 'pan_mm', nombre: '🌾 Pan de masa madre' }, { id: 'pan', nombre: '🍞 Pan' },
+  { id: 'boll', nombre: '🥐 Pan dulce y bollería' }, { id: 'galleta', nombre: '🍪 Galletas' }, { id: 'otro', nombre: 'Otros' },
+];
+let _hjpCat = null;
+function _hjpNorm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+function _hjpCatalogo() {
+  if (_hjpCat) return _hjpCat;
+  _hjpCat = _exItems().map(it => {
+    const r = it.recCode ? _exRecPorCodigo(it.recCode) : null;
+    const fam = typeof _pvClase === 'function' ? _pvClase(r, { nombre: it.nombre, tipo: it.tipo }) : (it.tipo === 'galleta' ? 'galleta' : 'pan');
+    return { key: it.key, cod: it.cod, nombre: it.nombre, fam: _HJP_FAMILIAS.some(f => f.id === fam) ? fam : 'otro', ok: !!r,
+             label: it.cod + ' · ' + it.nombre, norm: _hjpNorm(it.cod + ' ' + it.nombre) };
+  }).sort((a, b) => _hjpNorm(a.nombre).localeCompare(_hjpNorm(b.nombre), 'es') || String(a.cod).localeCompare(String(b.cod), 'es', { numeric: true }));
+  return _hjpCat;
+}
+function _hjpEtiqueta(key) { const c = _hjpCatalogo().find(x => x.key === key); return c ? c.label : ''; }
+let _hjpMenuI = -1;     // fila con el menú abierto
+let _hjpMenuSel = 0;    // opción resaltada (para el teclado)
+function _hjpMenuHTML(filtro) {
+  const palabras = _hjpNorm(filtro).split(/\s+/).filter(Boolean);
+  const lst = _hjpCatalogo().filter(c => palabras.every(w => c.norm.includes(w)));
+  if (!lst.length) return '<div class="hjp-vacio">Ningún pan coincide.</div>';
+  let n = 0, h = '';
+  _HJP_FAMILIAS.forEach(f => {
+    const g = lst.filter(c => c.fam === f.id);
+    if (!g.length) return;
+    h += `<div class="hjp-g">${f.nombre} · ${g.length}</div>` + g.map(c => {
+      const idx = n++;
+      return `<div class="hjp-o ${c.ok ? '' : 'off'} ${idx === _hjpMenuSel ? 'on' : ''}" data-i="${idx}" ${c.ok ? `data-k="${pmEsc(c.key)}"` : ''} onmousedown="event.preventDefault();hjpElegir(${_hjpMenuI},'${pmEsc(c.key)}')">${pmEsc(c.label)}${c.ok ? '' : ' (sin receta ligada)'}</div>`;
+    }).join('');
+  });
+  return h;
+}
+function hjpAbrir(i) {
+  _hjpMenuI = i; _hjpMenuSel = 0;
+  const m = document.getElementById('hjp-menu-' + i), t = document.getElementById('hjp-txt-' + i);
+  if (!m || !t) return;
+  t.select();
+  m.innerHTML = _hjpMenuHTML('');   // al abrir se ve toda la lista; al escribir se filtra
+  m.style.display = 'block';
+}
+function hjpFiltrar(i, txt) {
+  _hjpMenuI = i; _hjpMenuSel = 0;
+  const m = document.getElementById('hjp-menu-' + i);
+  if (!m) return;
+  m.innerHTML = _hjpMenuHTML(txt);
+  m.style.display = 'block';
+  const primero = m.querySelector('.hjp-o[data-k]');
+  if (primero) { m.querySelectorAll('.hjp-o.on').forEach(e => e.classList.remove('on')); primero.classList.add('on'); _hjpMenuSel = parseInt(primero.dataset.i, 10) || 0; }
+}
+function hjpCerrar(i) {
+  const m = document.getElementById('hjp-menu-' + i), t = document.getElementById('hjp-txt-' + i);
+  if (m) m.style.display = 'none';
+  const f = _hjpFilas[i];
+  if (t && f) t.value = _hjpEtiqueta(f.key);   // si no eligió nada, vuelve a mostrar el pan que tenía
+  if (_hjpMenuI === i) _hjpMenuI = -1;
+}
+function hjpElegir(i, key) {
+  const t = document.getElementById('hjp-txt-' + i), m = document.getElementById('hjp-menu-' + i);
+  if (m) m.style.display = 'none';
+  _hjpMenuI = -1;
+  hjpSet(i, 'key', key);   // primero el dato: el blur de abajo vuelve a pintar el texto desde la fila
+  if (t) { t.value = _hjpEtiqueta(key); t.blur(); }
+}
+function hjpTecla(ev, i) {
+  const m = document.getElementById('hjp-menu-' + i);
+  if (!m) return;
+  const ops = Array.from(m.querySelectorAll('.hjp-o[data-k]'));
+  const cur = ops.findIndex(o => o.classList.contains('on'));
+  const pinta = k => { ops.forEach(o => o.classList.remove('on')); if (ops[k]) { ops[k].classList.add('on'); _hjpMenuSel = parseInt(ops[k].dataset.i, 10) || 0; ops[k].scrollIntoView({ block: 'nearest' }); } };
+  if (ev.key === 'ArrowDown') { ev.preventDefault(); if (m.style.display === 'none') hjpAbrir(i); else pinta(Math.min(ops.length - 1, cur + 1)); }
+  else if (ev.key === 'ArrowUp') { ev.preventDefault(); pinta(Math.max(0, cur - 1)); }
+  else if (ev.key === 'Enter') { ev.preventDefault(); const o = ops[Math.max(0, cur)]; if (o) hjpElegir(i, o.dataset.k); }
+  else if (ev.key === 'Escape') { hjpCerrar(i); }
 }
 
 function _hjpPesoDef(key) {
@@ -231,7 +305,9 @@ function _hjpRedondear(x) { return Math.round(x * 10) / 10; }
 
 function _hjpFilaHTML(f, i) {
   return `<div class="hjp-f" id="hjp-fila-${i}">
-    <div class="c1"><label>Pan</label><select id="hjp-key-${i}" onchange="hjpSet(${i},'key',this.value)">${_hjpOpciones(f.key)}</select></div>
+    <div class="c1 hjp-pick"><label>Pan</label>
+      <input type="text" id="hjp-txt-${i}" value="${pmEsc(_hjpEtiqueta(f.key))}" placeholder="Escribí parte del nombre o el código…" autocomplete="off" onfocus="hjpAbrir(${i})" oninput="hjpFiltrar(${i},this.value)" onkeydown="hjpTecla(event,${i})" onblur="hjpCerrar(${i})">
+      <div class="hjp-menu" id="hjp-menu-${i}" style="display:none"></div></div>
     <div class="c2"><label>Unidades</label><input id="hjp-uds-${i}" type="number" inputmode="decimal" min="0" step="any" value="${pmEsc(f.uds)}" oninput="hjpSet(${i},'uds',this.value)" style="text-align:right"></div>
     <div class="c3"><label>Peso (g)</label><input id="hjp-peso-${i}" type="number" inputmode="decimal" min="0" step="any" value="${pmEsc(f.peso)}" placeholder="${pmEsc(_hjpPesoDef(f.key))}" oninput="hjpSet(${i},'peso',this.value)" style="text-align:right"></div>
     <div class="c4" id="hjp-m-${i}"></div>
@@ -292,6 +368,7 @@ function hjpPintarRes() {
 
 async function hjpInit() {
   _hjpEstilo();
+  _hjpCat = null;   // el catálogo se rearma cada vez que se abre la hoja (por si cambió el maestro o las recetas)
   if (!_hjpFilas.length) _hjpCargar();
   if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
   if (!_hjpFecha) _hjpFecha = pmHoy();
@@ -313,8 +390,12 @@ function hjpSet(i, campo, valor) {
   }
   hjpPintarMasa(i);
   _hjpGuardar();
-  hjpPintarRes();
+  _hjpResDiferido();
 }
+
+// La hoja completa (explosión de recetas) es lo pesado: mientras se escribe, se recalcula al soltar la tecla.
+let _hjpResT = null;
+function _hjpResDiferido() { clearTimeout(_hjpResT); _hjpResT = setTimeout(hjpPintarRes, 180); }
 
 function hjpFechaSet(v) { _hjpFecha = v || pmHoy(); _hjpGuardar(); hjpPintarRes(); }
 
