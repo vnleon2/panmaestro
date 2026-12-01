@@ -73,7 +73,7 @@ async function _emCargar() {
         const arr = cfg.arr().slice();
         for (const sb of sbRows) {
           const i = arr.findIndex(p => p._sbId === sb.id);
-          const nuevo = pvConstruir(sb, lineasPorPedido[sb.id], i >= 0 ? arr[i] : null, cfg);
+          const nuevo = pvConstruirSeguro(sb, lineasPorPedido, i >= 0 ? arr[i] : null, cfg);
           if (i >= 0) arr[i] = nuevo; else arr.push(nuevo);
         }
         cfg.setArr(arr);
