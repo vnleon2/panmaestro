@@ -148,6 +148,8 @@ async function cimCargar() {
 // PANTALLA — FOTO DEL MES
 // ═══════════════════════════════════════════════════════════
 
+function cimOrden(v) { pmOrdenSet('cierre', v); cimRender(); }
+
 function cimRender() {
   const out = document.getElementById('cim-foto');
   const d = _cimDatos;
@@ -159,7 +161,9 @@ function cimRender() {
     ? `<span style="background:#2E6B45;color:#fff;border-radius:10px;padding:2px 10px;font-size:11px">🔒 Cerrado · v${cerr.version} · ${pmEsc(new Date(cerr.cerrado_at).toLocaleString('es-CR'))}</span>`
     : '<span style="background:#B7791F;color:#fff;border-radius:10px;padding:2px 10px;font-size:11px">Abierto · vista previa (nada guardado)</span>';
   const kpi = (lab, val) => `<div style="flex:1;min-width:140px"><div style="${_CIM_HEAD}">${lab}</div><div style="font-size:18px;font-family:'DM Mono',monospace">${val}</div></div>`;
-  const filasOrd = d.filas.slice().sort((a, b) => String(a.producto_cod).localeCompare(String(b.producto_cod), 'es', { numeric: true }));
+  const modoOrd = pmOrdenGet('cierre', 'codigo');
+  const so = document.getElementById('cim-orden'); if (so) so.value = modoOrd;
+  const filasOrd = pmOrdenarProds(d.filas, modoOrd, f => f.producto_cod, f => f.producto_nombre);
   const cuerpo = filasOrd.map(f => {
     const ds = cimDesvios(f);
     return `<tr>
