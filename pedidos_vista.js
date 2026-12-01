@@ -386,13 +386,34 @@ async function pvTraerPorId(ids) {
 
 async function pvTraerLineas(ids) {
   const porPedido = {};
+  // Pedidos cuyas líneas NO se pudieron confirmar (la consulta falló, o devolvió
+  // 0 filas para un lote de pedidos que sí debían tener líneas, p. ej. sesión
+  // vencida o señal caída). Quien reconstruye el pedido NO debe borrar las líneas
+  // que ya tiene en este navegador por culpa de un fallo así.
+  const dudosos = new Set();
+  Object.defineProperty(porPedido, 'dudosos', { value: dudosos, enumerable: false });
   for (let i = 0; i < ids.length; i += 40) {
+    const lote = ids.slice(i, i + 40);
     try {
-      const rows = await pmDB.get('pedido_lineas', {}, `*&pedido_id=in.(${ids.slice(i, i + 40).join(',')})`);
+      const rows = await pmDB.get('pedido_lineas', {}, `*&pedido_id=in.(${lote.join(',')})`);
+      if (!rows || !rows.length) lote.forEach(id => dudosos.add(id));
       (rows || []).forEach(l => { (porPedido[l.pedido_id] = porPedido[l.pedido_id] || []).push(l); });
-    } catch (e) { console.warn('[pvTraerLineas]', e.message); }
+    } catch (e) {
+      console.warn('[pvTraerLineas]', e.message);
+      lote.forEach(id => dudosos.add(id));
+    }
   }
   return porPedido;
+}
+
+// Reconstruye un pedido desde Supabase, pero si sus líneas no se pudieron
+// confirmar conserva las que ya tenía en este navegador (antes quedaba sin
+// productos y esa copia vacía se guardaba encima).
+function pvConstruirSeguro(sb, lineasPorPedido, local, cfg) {
+  const nuevo = pvConstruir(sb, lineasPorPedido[sb.id], local, cfg);
+  const dudoso = lineasPorPedido.dudosos && lineasPorPedido.dudosos.has(sb.id);
+  if (dudoso && local && (local.lineas || []).length && !(nuevo.lineas || []).length) nuevo.lineas = local.lineas;
+  return nuevo;
 }
 
 function pvConstruir(sb, lineasSb, local, cfg) {
@@ -480,7 +501,7 @@ async function pvCargar(kind) {
     if (borrados.size) arr = arr.filter(p => !borrados.has(p));
     for (const sb of todos) {
       const i = arr.findIndex(p => p._sbId === sb.id);
-      const nuevo = pvConstruir(sb, lineasPorPedido[sb.id], i >= 0 ? arr[i] : null, cfg);
+      const nuevo = pvConstruirSeguro(sb, lineasPorPedido, i >= 0 ? arr[i] : null, cfg);
       if (i >= 0) arr[i] = nuevo; else arr.push(nuevo);
     }
     cfg.setArr(arr);
