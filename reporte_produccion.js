@@ -27,7 +27,6 @@ let _rpdOrdN = 0;            // órdenes terminadas del mes
 let _rpdCursoN = 0;          // órdenes en curso del mes
 let _rpdProds = [];
 let _rpdSolo = false;
-let _rpdOrden = 'codigo';    // 'codigo' | 'nombre'
 let _rpdReq = 0;
 
 // ═══════════════════════════════════════════════════════════
@@ -158,7 +157,7 @@ async function rpdCargar() {
 // ═══════════════════════════════════════════════════════════
 
 function rpdSetMes(v) { if (/^\d{4}-\d{2}$/.test(v)) { _rpdMes = v; rpdCargar(); } }
-function rpdSetOrden(v) { _rpdOrden = v === 'nombre' ? 'nombre' : 'codigo'; rpdRender(); }
+function rpdSetOrden(v) { pmOrdenSet('rpd', v); rpdRender(); }
 function rpdToggleFiltro() { _rpdSolo = !_rpdSolo; rpdRender(); }
 
 function rpdRender() {
@@ -170,9 +169,9 @@ function rpdRender() {
   const todos = _rpdProds.map(p => ({ p, f: rpdFila(_rpdPlan.dem[p.id], _rpdPlan.prod[p.id], _rpdVenta[p.id], _rpdOrd[String(p.codigo || '')], _rpdCurso[String(p.codigo || '')]) }));
   const conDatos = todos.filter(x => x.f.hay).length;
   const filas = _rpdSolo ? todos.filter(x => x.f.hay) : todos;
-  const campo = _rpdOrden === 'nombre' ? 'nombre' : 'codigo';
-  filas.sort((a, b) => String(a.p[campo] || '').localeCompare(String(b.p[campo] || ''), 'es', { numeric: true, sensitivity: 'base' })
-    || String(a.p.codigo || '').localeCompare(String(b.p.codigo || ''), 'es', { numeric: true, sensitivity: 'base' }));
+  const modo = pmOrdenGet('rpd', 'codigo');
+  const so = document.getElementById('rpd-orden'); if (so) so.value = modo;
+  const filasOrd = pmOrdenarProds(filas, modo, x => x.p.codigo, x => x.p.nombre);
 
   const bf = document.getElementById('rpd-b-filtro');
   if (bf) { bf.classList.toggle('on', _rpdSolo); bf.textContent = _rpdSolo ? '👁 Mostrar todos los productos' : '🙈 Ocultar productos sin movimiento'; }
@@ -187,7 +186,7 @@ function rpdRender() {
   const pct = p => p === null || p === undefined
     ? `<td style="${CEL}${NUM};color:var(--cream2)">—</td>`
     : `<td style="${CEL}${NUM};font-weight:700;color:${p >= 100 ? 'var(--green,#22A06B)' : p >= 80 ? '#B45309' : 'var(--red)'}">${rpdFmtPct(p)}</td>`;
-  const cuerpo = filas.map(({ p, f }) => {
+  const cuerpo = filasOrd.map(({ p, f }) => {
     tot.estVenta += f.estVenta; tot.estProd += f.estProd; tot.ventaReal += f.ventaReal; tot.prodReal += f.prodReal; tot.enCurso += f.enCurso;
     return `<tr>
       <td style="${CEL};white-space:nowrap;color:var(--cream2)">${pmEsc(p.codigo || '')}</td>

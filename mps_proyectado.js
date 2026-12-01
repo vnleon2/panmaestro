@@ -171,6 +171,7 @@ function mppVista(v) { _mppVista = v; mppRender(); }
 // Filtro de comodidad: oculta los panes cuyos 12 meses están en cero en la vista actual.
 let _mppSolo = false;
 function mppSolo() { _mppSolo = !_mppSolo; mppRender(); }
+function mppOrden(v) { pmOrdenSet('matriz', v); mppRender(); }
 
 // ── Pintado ─────────────────────────────────────────────────
 function mppRender() {
@@ -222,6 +223,7 @@ function mppRender() {
           <option value="dem" ${_mppVista === 'dem' ? 'selected' : ''}>Demanda (forecast)</option>
           <option value="inv" ${_mppVista === 'inv' ? 'selected' : ''}>Inventario final</option>
         </select></label>
+      ${pmOrdenSelHTML('matriz', 'nombre', 'mppOrden')}
       <button class="btn btn-out btn-sm" onclick="mppSolo()" title="Oculta los panes con todos los meses en cero">${_mppSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
       <span style="flex:1"></span>
       <b style="font-size:12px;color:var(--cream2)">${titulo} · 12 meses desde ${_cstBudMesTxt(hoy)}</b>

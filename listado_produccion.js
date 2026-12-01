@@ -74,7 +74,7 @@ function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta) {
   });
 
   const orden = (a, b) => String(a.entrega || '9999').localeCompare(String(b.entrega || '9999')) || String(a.num).localeCompare(String(b.num), 'es', { numeric: true });
-  const lista = [...panes.values()].sort((a, b) => a.cod.localeCompare(b.cod, 'es', { numeric: true, sensitivity: 'base' }));
+  const lista = pmOrdenarProds([...panes.values()], pmOrdenGet('listado', 'codigo'), g => g.cod, g => g.nombre);
   lista.forEach(g => { g.pedidos.sort(orden); g.gr = g.recCode && g.peso > 0 ? g.uds * g.peso : null; });
 
   // total por receta: los panes que comparten receta se suman en una sola línea
@@ -110,6 +110,9 @@ function lppFecha(iso) {
 
 async function lppInit() { await lppCargar(); }
 
+// El orden de los panes (código / nombre) se aplica al construir el listado: se vuelve a cargar con el nuevo orden.
+function lppOrden(v) { pmOrdenSet('listado', v); lppCargar(); }
+
 function lppSetRango() {
   _lppDesde = (document.getElementById('lpp-desde') || {}).value || '';
   _lppHasta = (document.getElementById('lpp-hasta') || {}).value || '';
@@ -123,6 +126,7 @@ function lppLimpiarRango() {
 }
 
 async function lppCargar() {
+  const so = document.getElementById('lpp-orden'); if (so) so.value = pmOrdenGet('listado', 'codigo');
   const req = ++_lppReq;
   const out = document.getElementById('lpp-hoja');
   if (out) out.innerHTML = '<div class="card" style="color:var(--cream2);font-size:13px">Cargando los pedidos por producir…</div>';

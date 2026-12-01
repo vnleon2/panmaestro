@@ -180,3 +180,32 @@ function pmPickPanes(o) {
   });
   return pmPickHTML({ id: o.id, items, value: o.value, cb: o.cb, grupos: _PM_PK_FAM, ph: o.ph || 'Escribí parte del nombre o el código…', vacio: o.vacio, disabled: o.disabled });
 }
+
+
+// ═══════════════════════════════════════════════════════════════
+// ORDEN DE PRODUCTOS (código / nombre) — compartido por reportes y matrices
+//   pmOrdenGet(clave, defecto)  → 'codigo' | 'nombre' (se recuerda en este navegador)
+//   pmOrdenSet(clave, valor)
+//   pmOrdenarProds(lista, modo, fCod?, fNom?) → copia ordenada
+//   pmOrdenSelHTML(clave, defecto, nombreFuncion) → selector «Ordenar por» (llama nombreFuncion(valor))
+// ═══════════════════════════════════════════════════════════════
+const PM_ORDEN_LS = 'pm_orden_prod_v1';
+function pmOrdenGet(clave, defecto) {
+  try { const o = JSON.parse(localStorage.getItem(PM_ORDEN_LS) || '{}'); return o[clave] === 'codigo' || o[clave] === 'nombre' ? o[clave] : defecto; }
+  catch (e) { return defecto; }
+}
+function pmOrdenSet(clave, v) {
+  try { const o = JSON.parse(localStorage.getItem(PM_ORDEN_LS) || '{}'); o[clave] = v === 'nombre' ? 'nombre' : 'codigo'; localStorage.setItem(PM_ORDEN_LS, JSON.stringify(o)); } catch (e) { /* sin almacenamiento */ }
+}
+function pmOrdenarProds(lista, modo, fCod, fNom) {
+  const c = fCod || (x => x.codigo), n = fNom || (x => x.nombre);
+  const col = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { numeric: true, sensitivity: 'base' });
+  return (lista || []).slice().sort(modo === 'nombre'
+    ? (a, b) => col(n(a), n(b)) || col(c(a), c(b))
+    : (a, b) => col(c(a), c(b)) || col(n(a), n(b)));
+}
+function pmOrdenSelHTML(clave, defecto, fn) {
+  const v = pmOrdenGet(clave, defecto);
+  return `<label style="font-size:12px;display:flex;align-items:center;gap:6px">Ordenar por
+    <select onchange="${fn}(this.value)" style="width:auto"><option value="codigo" ${v === 'codigo' ? 'selected' : ''}>Código</option><option value="nombre" ${v === 'nombre' ? 'selected' : ''}>Nombre</option></select></label>`;
+}

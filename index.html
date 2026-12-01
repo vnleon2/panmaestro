@@ -1744,6 +1744,7 @@
       <span id="mps-mes-txt" style="font-family:'Playfair Display',serif;font-size:16px;font-weight:700;color:var(--gold);text-transform:capitalize"></span>
       <span class="badge" id="mps-estado-badge">Borrador</span>
       <span id="mps-guardado" style="font-size:11px"></span>
+      <label style="font-size:12px;display:flex;align-items:center;gap:6px">Ordenar por <select id="mps-orden" onchange="mpsOrden(this.value)" style="width:auto"><option value="nombre">Nombre</option><option value="codigo">Código</option></select></label>
       <span style="flex:1"></span>
       <button class="btn btn-out btn-sm" id="mps-btn-repartir" onclick="mpsRepartirForecast()" title="Distribuye el forecast de Ventas entre los canales">⚖ Repartir el forecast</button>
       <button class="btn btn-out btn-sm" id="mps-btn-copiar" onclick="mpsCopiarAnterior()">📋 Copiar mes anterior</button>
@@ -2429,6 +2430,7 @@
           <input type="month" id="cim-mes" onchange="cimSetMes(this.value)">
           <button class="btn btn-out" onclick="cimMesNav(1)" aria-label="Mes siguiente">▶</button>
         </div></div>
+      <div class="col sm" style="min-width:140px"><label>Ordenar por</label><select id="cim-orden" onchange="cimOrden(this.value)"><option value="codigo">Código</option><option value="nombre">Nombre</option></select></div>
       <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="cimCargar()">🔄 Actualizar</button></div>
     </div>
   </div>
@@ -2452,6 +2454,7 @@
     <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
       <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="lpp-desde" onchange="lppSetRango()"></div>
       <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="lpp-hasta" onchange="lppSetRango()"></div>
+      <div class="col sm" style="min-width:140px"><label>Ordenar por</label><select id="lpp-orden" onchange="lppOrden(this.value)"><option value="codigo">Código</option><option value="nombre">Nombre</option></select></div>
       <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="lppLimpiarRango()">Ver todas las fechas</button></div>
       <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="lppCargar()">🔄 Actualizar</button></div>
       <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-gold" onclick="lppImprimir()">🖨 Imprimir</button></div>
@@ -2507,6 +2510,7 @@
     <div class="row">
       <div class="col"><label>Primer mes de la matriz</label><input type="month" id="cstbud-inicio" onchange="cstBudSetInicio(this.value)"></div>
       <div class="col" style="flex:2"><label>Período para medir la capacidad</label><select id="cstbud-periodo" onchange="cstBudElegirPer(this.value)"></select></div>
+      <div class="col sm"><label>Ordenar por</label><select id="cstbud-orden" onchange="cstBudOrden(this.value)"><option value="nombre">Nombre</option><option value="codigo">Código</option></select></div>
       <div class="col sm"><label>Cambio por mes (%)</label><input type="number" step="0.5" id="cstbud-crec" placeholder="0" style="text-align:right"></div>
       <div class="col sm"><label>&nbsp;</label><button class="btn btn-out" onclick="cstBudRellenar()" title="Copia el primer mes a los meses 2 a 12 con ese cambio mensual">Completar meses 2–12</button></div>
     </div>
@@ -2718,7 +2722,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="pm_db.js?v=20261001c"></script>
 <script src="pm_core.js?v=20261128b"></script>
-<script src="pm_picker.js?v=20261130b"></script>
+<script src="pm_picker.js?v=20261201a"></script>
 
 <script src="dashboard.js?v=20261001c"></script>
 
@@ -2768,7 +2772,7 @@
 <script src="cotizador.js?v=20261130b"></script>
 <script src="cartera.js?v=20261127a"></script>
 <script src="tienda_admin.js?v=20261106a"></script>
-<script src="mps.js?v=20261129f"></script>
+<script src="mps.js?v=20261201a"></script>
 <script src="mps_ventas.js?v=20261130b"></script>
 <script src="mps_balance.js?v=20261130b"></script>
 <script src="mps_reporte.js?v=20261026j"></script>
@@ -2786,19 +2790,19 @@
 <script src="costos_plan.js?v=20261130b"></script>
 <script src="costos_reportes.js?v=20261114b"></script>
 <script src="costos_equilibrio.js?v=20261129a"></script>
-<script src="costos_budget.js?v=20261130c"></script>
+<script src="costos_budget.js?v=20261201a"></script>
 <script src="ventas_reales.js?v=20261129a"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
-<script src="reporte_produccion.js?v=20261201b"></script>
-<script src="cierre_mes.js?v=20261130a"></script>
-<script src="listado_produccion.js?v=20261129a"></script>
+<script src="reporte_produccion.js?v=20261201c"></script>
+<script src="cierre_mes.js?v=20261201a"></script>
+<script src="listado_produccion.js?v=20261201a"></script>
 <script src="costos_compras.js?v=20261114c"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
 <script src="costos_unitarios.js?v=20261114j"></script>
-<script src="mps_forecast.js?v=20261130b"></script>
-<script src="mps_proyectado.js?v=20261130c"></script>
+<script src="mps_forecast.js?v=20261201a"></script>
+<script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261129a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>

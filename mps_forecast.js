@@ -96,6 +96,7 @@ async function mpfCargar() {
 // Filtro de comodidad: oculta los panes con los 12 meses en cero.
 let _mpfSolo = false;
 function mpfSolo() { _mpfSolo = !_mpfSolo; mpfRender(); }
+function mpfOrden(v) { pmOrdenSet('matriz', v); mpfRender(); }
 function mpfSetInicio(v) {
   if (!/^\d{4}-\d{2}$/.test(v || '')) return;
   _cstBudInicio = v;
@@ -182,6 +183,7 @@ function mpfRender() {
       <span style="font-size:12px;color:var(--cream2)">${_cstBudMesTxt(meses[0])} → ${_cstBudMesTxt(meses[11])}</span>
       <button class="btn btn-out btn-sm" onclick="mpfNav(1)">▶</button>
       <button class="btn btn-out btn-sm" onclick="mpfHoy()">Hoy</button>
+      ${pmOrdenSelHTML('matriz', 'nombre', 'mpfOrden')}
       <button class="btn btn-out btn-sm" onclick="mpfSolo()" title="Oculta los panes con todos los meses en cero">${_mpfSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
       <span style="flex:1"></span>
       <button class="btn btn-out btn-sm" onclick="mpfVolverBudget()" title="Borra las correcciones de este y los próximos meses">↺ Volver todo al budget</button>

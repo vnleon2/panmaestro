@@ -273,6 +273,8 @@ async function cstBudRellenar() {
 
 // ── Pintado ─────────────────────────────────────────────────
 function _cstBudGrupos(prods) {
+  // el orden de las matrices (budget, forecast, MPS 12 meses…): por nombre (como siempre) o por código
+  if (pmOrdenGet('matriz', 'nombre') === 'codigo') prods = pmOrdenarProds(prods, 'codigo');
   const grupos = [];
   const usadas = new Set();
   _cstBudCats.forEach(c => {
@@ -284,7 +286,10 @@ function _cstBudGrupos(prods) {
   return grupos;
 }
 
+function cstBudOrden(v) { pmOrdenSet('matriz', v); cstBudRender(); }
+
 function cstBudRender() {
+  const so = document.getElementById('cstbud-orden'); if (so) so.value = pmOrdenGet('matriz', 'nombre');
   const estEl = document.getElementById('cstbud-estado');
   const tabEl = document.getElementById('cstbud-tabla');
   if (!estEl || !tabEl) return;

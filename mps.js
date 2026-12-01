@@ -264,8 +264,9 @@ async function mpsCargar() {
     if (req !== _mpsReq) return;   // el usuario ya cambió de mes: esta respuesta quedó vieja
     // Un "pan" de 5 g o menos no es un pan sino un cobro (ej. "Entrega Dimarkit moto",
     // 1 g): no se produce, así que no entra al MPS. Sin peso (null) sí entra, para poder corregirlo.
-    _mpsProductos = (productos || []).filter(p => !(p.peso_g !== null && p.peso_g !== undefined && Number(p.peso_g) <= 5))
-      .sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+    _mpsProductos = (productos || []).filter(p => !(p.peso_g !== null && p.peso_g !== undefined && Number(p.peso_g) <= 5));
+    _mpsProductos = pmOrdenarProds(_mpsProductos, pmOrdenGet('mps', 'nombre'));
+    mpsOrdenInit();
     _mpsCal = cal || [];
     _mpsExc = exc || [];
     if (periodo) _mpsPerPorMes[mes] = periodo; else delete _mpsPerPorMes[mes];
@@ -383,6 +384,10 @@ function mpsCambiarFiltro() {
   _mpsFiltro = _mpsFiltro === 'todos' ? 'con' : 'todos';
   mpsFiltrar();
 }
+// Cambia el orden de los panes de la hoja (código / nombre) y la vuelve a dibujar
+function mpsOrdenInit() { const so = document.getElementById('mps-orden'); if (so) so.value = pmOrdenGet('mps', 'nombre'); }
+function mpsOrden(v) { pmOrdenSet('mps', v); _mpsProductos = pmOrdenarProds(_mpsProductos, v); mpsRender(); }
+
 function mpsFiltrar() {
   let vistas = 0;
   _mpsProductos.forEach((p, i) => {
