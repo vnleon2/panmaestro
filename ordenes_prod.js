@@ -35,6 +35,19 @@
 
 const OPG_SUFIJO = { masa_madre: 'M', subreceta: 'S', relleno: 'R', cobertura: 'C' };
 const OPG_TITULO = { principal: 'Orden principal', masa_madre: 'Masa madre', subreceta: 'Subreceta', relleno: 'Relleno', cobertura: 'Cobertura' };
+// Estatus de una OP y a cuáles puede pasar. «cuarentena» = retenida mientras se revisa algo (p. ej. calidad).
+const OPG_ESTADOS = { emitida: 'Emitida', en_proceso: 'En proceso', cuarentena: 'Cuarentena', terminada: 'Terminada', anulada: 'Anulada' };
+const OPG_SIGUE = {
+  emitida: ['en_proceso', 'terminada', 'anulada'],
+  en_proceso: ['cuarentena', 'terminada', 'anulada'],
+  cuarentena: ['en_proceso', 'terminada', 'anulada'],
+  terminada: ['en_proceso'],      // reabrir (corregir un error)
+  anulada: []
+};
+const OPG_BTN = {
+  en_proceso: (o) => o.estado === 'emitida' ? '▶ En proceso' : (o.estado === 'terminada' ? '↩ Reabrir' : '✔ Liberar (en proceso)'),
+  cuarentena: () => '⏸ Cuarentena', terminada: () => '✔ Terminada', anulada: () => 'Anular'
+};
 const OPG_CHIP   = { principal: 'p', masa_madre: 'm', subreceta: 's', relleno: 'r', cobertura: 'c' };
 
 let _opgFilas = [];          // filas del generador [{ cod, fecha, uds, peso }]
@@ -270,6 +283,12 @@ function _opgEstilo() {
   .opg-chip.s{background:#E8EAEF;color:#2A3150}
   .opg-chip.r{background:#F6E7C8;color:#6B4306}
   .opg-chip.c{background:#E4E8F4;color:#2B3F78}
+  .opg-est{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap}
+  .opg-est-emitida{background:#E7E4DA;color:#1D2227}
+  .opg-est-en_proceso{background:#E4E8F4;color:#2B3F78}
+  .opg-est-cuarentena{background:#F6E7C8;color:#6B4306}
+  .opg-est-terminada{background:#E3EEE9;color:#1F4A3D}
+  .opg-est-anulada{background:#F3DADA;color:#7A1F1F}
   .opg-ord{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
   .opg-ord:last-child{border-bottom:none}
   .opg-num{font-family:monospace;font-weight:700;background:#1D2227;color:#fff;padding:3px 9px;border-radius:6px;font-size:13px}
@@ -627,6 +646,7 @@ async function opgCargarLista() {
     fil.innerHTML = `<div class="row">
       <div class="col sm"><label for="opg-desde">Inicio desde</label><input type="date" id="opg-desde" value="${opgSumarDias(pmHoy(), -7)}" onchange="opgPintarTabla()"></div>
       <div class="col sm"><label for="opg-hasta">Hasta</label><input type="date" id="opg-hasta" value="${opgSumarDias(pmHoy(), 30)}" onchange="opgPintarTabla()"></div>
+      <div class="col sm"><label for="opg-est">Estatus</label><select id="opg-est" onchange="opgPintarTabla()"><option value="">Todos</option>${['emitida', 'en_proceso', 'cuarentena', 'terminada'].map(e => `<option value="${e}">${OPG_ESTADOS[e]}</option>`).join('')}</select></div>
       <div class="col" style="flex:0 0 auto"><label style="display:flex;gap:6px;align-items:center;margin-top:18px"><input type="checkbox" id="opg-anul" onchange="opgPintarTabla()" style="width:auto"> Incluir anuladas</label></div>
       <div class="col" style="flex:1"></div>
       <div class="col" style="flex:0 0 auto"><button class="btn btn-gold btn-sm" onclick="opgImprimirSel()">🖨 Imprimir seleccionadas</button></div>
@@ -657,10 +677,11 @@ function opgPintarTabla() {
   const lst = _opgLista
     .filter(o => String(o.fecha_inicio).slice(0, 10) >= desde && String(o.fecha_inicio).slice(0, 10) <= hasta)
     .filter(o => conAnul || o.estado !== 'anulada')
+    .filter(o => !((document.getElementById('opg-est') || {}).value) || o.estado === document.getElementById('opg-est').value)
     .sort((a, b) => String(b.numero).localeCompare(String(a.numero)));
   if (!lst.length) { tab.innerHTML = '<div class="opg-mu">No hay órdenes en ese rango de fechas.</div>'; return; }
-  tab.innerHTML = `<div class="opg-sc"><table class="opg-t" style="min-width:820px"><thead><tr>
-    <th style="width:34px"></th><th>Orden</th><th>Producto</th><th>Inicio</th><th class="n">Unidades × peso</th><th class="n">Masa cruda (g)</th><th>Documentos</th><th>Estado</th><th></th>
+  tab.innerHTML = `<div class="opg-sc"><table class="opg-t" style="min-width:980px"><thead><tr>
+    <th style="width:34px"></th><th>Orden</th><th>Producto</th><th>Programada</th><th>Terminada</th><th class="n">Unidades × peso</th><th class="n">Masa cruda (g)</th><th>Documentos</th><th>Estatus</th><th></th>
   </tr></thead><tbody>${lst.map(o => {
     const docs = (_opgDocsRes[o.id] || []).slice().sort((a, b) => String(a.sufijo).localeCompare(String(b.sufijo)));
     const chips = docs.map(d => `<span class="opg-chip ${OPG_CHIP[d.tipo] || 'p'}">${pmEsc(d.tipo === 'principal' ? 'Orden' : (OPG_TITULO[d.tipo] || d.tipo))}</span>`).join('');
@@ -669,14 +690,15 @@ function opgPintarTabla() {
       <td><input type="checkbox" ${_opgSel.has(o.id) ? 'checked' : ''} onchange="opgToggleSel('${o.id}',this.checked)" aria-label="Seleccionar ${pmEsc(o.numero)}" style="width:auto;min-width:0"></td>
       <td><span class="opg-num">${pmEsc(o.numero)}</span></td>
       <td>${pmEsc(o.producto_cod)} · ${pmEsc(o.producto_nombre || '')}</td>
-      <td>${pmEsc(opgFechaTxt(o.fecha_inicio))}</td>
+      <td>${pmEsc(opgFechaTxt(o.fecha_inicio))}${anul || o.estado === 'terminada' ? '' : ` <button class="btn btn-out btn-sm" style="padding:0 6px" title="Reprogramar" aria-label="Reprogramar ${pmEsc(o.numero)}" onclick="opgReprogramar('${o.id}')">📅</button>`}</td>
+      <td>${o.fecha_terminacion ? pmEsc(opgFechaTxt(o.fecha_terminacion)) : '<span class="opg-mu">—</span>'}</td>
       <td class="n">${opgF(o.unidades)} × ${opgF(o.peso_unidad_g)} g</td>
       <td class="n">${opgF(o.masa_cruda_g || 0)}</td>
       <td>${chips}</td>
-      <td>${pmEsc(o.estado)}</td>
+      <td><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></td>
       <td style="white-space:nowrap">
         <button class="btn btn-out btn-sm" onclick="opgImprimirUna('${o.id}')">🖨</button>
-        ${anul || o.estado === 'cerrada' ? '' : `<button class="btn btn-out btn-sm" onclick="opgAnular('${o.id}')">Anular</button>`}
+        ${(OPG_SIGUE[o.estado] || []).map(e => `<button class="btn btn-out btn-sm" onclick="opgCambiarEstado('${o.id}','${e}')">${OPG_BTN[e](o)}</button>`).join(' ')}
       </td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
@@ -711,16 +733,48 @@ async function opgImprimirSel() {
   } catch (e) { pmToast('No se pudieron cargar las órdenes: ' + e.message, 'err'); }
 }
 
-async function opgAnular(id) {
+function _opgFechaValida(v) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(v + 'T12:00:00');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === v;
+}
+
+// Cambia el estatus de una OP. «terminada» pide la fecha de terminación; reabrir y anular piden confirmación.
+async function opgCambiarEstado(id, nuevo) {
   const o = _opgLista.find(x => x.id === id);
-  if (!o) return;
-  if (!confirm('¿Anular la orden ' + o.numero + '? Queda en el historial como anulada.')) return;
+  if (!o || !(OPG_SIGUE[o.estado] || []).includes(nuevo)) return;
+  const cambios = { estado: nuevo };
+  if (nuevo === 'anulada') {
+    if (!confirm('¿Anular la orden ' + o.numero + '? Queda en el historial como anulada.')) return;
+  } else if (nuevo === 'terminada') {
+    const f = (prompt('Fecha de terminación de ' + o.numero + ' (AAAA-MM-DD):', pmHoy()) || '').trim();
+    if (!f) return;
+    if (!_opgFechaValida(f)) { pmToast('Fecha no válida: usa el formato AAAA-MM-DD', 'err'); return; }
+    cambios.fecha_terminacion = f;
+  } else if (o.estado === 'terminada') {
+    if (!confirm('¿Reabrir la orden ' + o.numero + '? Deja de contar como producción terminada.')) return;
+    cambios.fecha_terminacion = null;
+  }
   try {
-    await pmDB.update('op_ordenes', id, { estado: 'anulada' });
-    o.estado = 'anulada';
+    await pmDB.update('op_ordenes', id, cambios);
+    Object.assign(o, cambios);
     opgPintarTabla();
-    pmToast('Orden ' + o.numero + ' anulada');
-  } catch (e) { pmToast('No se pudo anular: ' + e.message, 'err'); }
+    pmToast(o.numero + ' → ' + OPG_ESTADOS[nuevo]);
+  } catch (e) { pmToast('No se pudo cambiar el estatus: ' + e.message + ' ¿Corriste sql_op_estatus_fechas.sql?', 'err', 8000); }
+}
+
+async function opgReprogramar(id) {
+  const o = _opgLista.find(x => x.id === id);
+  if (!o || o.estado === 'terminada' || o.estado === 'anulada') return;
+  const f = (prompt('Nueva fecha de programación de ' + o.numero + ' (AAAA-MM-DD):', String(o.fecha_inicio).slice(0, 10)) || '').trim();
+  if (!f || f === String(o.fecha_inicio).slice(0, 10)) return;
+  if (!_opgFechaValida(f)) { pmToast('Fecha no válida: usa el formato AAAA-MM-DD', 'err'); return; }
+  try {
+    await pmDB.update('op_ordenes', id, { fecha_inicio: f });
+    o.fecha_inicio = f;
+    opgPintarTabla();
+    pmToast(o.numero + ' reprogramada para ' + opgFechaTxt(f));
+  } catch (e) { pmToast('No se pudo reprogramar: ' + e.message, 'err'); }
 }
 
 // ═══════════════════════════════════════════════════════════
