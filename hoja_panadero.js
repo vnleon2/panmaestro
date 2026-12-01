@@ -421,8 +421,10 @@ function _hjpDocHTML(doc, docs) {
 
 function _hjpHojaHTML(plan) {
   const fecha = opgFechaTxt(_hjpFecha || pmHoy());
-  const encabezado = (sub, num) => `<div class="hjp-hd"><div><div class="a">PanMaestro</div><div class="b">San Joaquín de Flores, Heredia</div></div>
+  const encabezado = (sub, num, fechaIzq) => `<div class="hjp-hd"><div><div class="a">PanMaestro</div><div class="b">San Joaquín de Flores, Heredia${fechaIzq ? ' · ' + pmEsc(fechaIzq) : ''}</div></div>
       <div class="r"><div class="t">${pmEsc(sub)}</div><div class="nn">${pmEsc(num)}</div></div></div>`;
+  // Título de las páginas de receta y de lote: «HOJA DEL PANADERO · Receta R-0001 · 10 000 g»
+  const tituloRec = (g, gramos, lote) => encabezado('HOJA DEL PANADERO' + (lote ? ' · ' + lote : ''), 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha);
 
   // Página 1: qué se produce, agrupado por receta
   const filasProd = plan.grupos.map(g => {
@@ -447,7 +449,7 @@ function _hjpHojaHTML(plan) {
   // Una página por receta: primer nivel y, debajo, cada subreceta con su 100 %
   // (es la receta con la MASA TOTAL; si hay lotes con visto bueno, siguen sus páginas por lote)
   const porReceta = plan.grupos.map(g => `<section class="hjp-rec">
-    ${encabezado('RECETA ' + g.recCode + (hjpEstado(g).aprobado ? ' · TOTAL' : ''), fecha)}
+    ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado ? 'TOTAL' : '')}
     <div class="hjp-meta">
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
       <div><small>Masa a vender</small><b>${opgF(g.masaVendidaG)} g</b></div>
@@ -457,7 +459,7 @@ function _hjpHojaHTML(plan) {
     ${g.errores.length ? `<div class="hjp-err">⚠ La fórmula no cuadró, no la uses sin revisar: ${pmEsc(g.errores.join('; '))}</div>` : ''}
     ${g.docs.map(doc => _hjpDocHTML(doc, g.docs)).join('')}
     <div class="hjp-obs">Observaciones</div>
-  </section>${_hjpLotesHTML(g, encabezado, fecha)}`).join('');
+  </section>${_hjpLotesHTML(g, tituloRec)}`).join('');
 
   return resumen + porReceta;
 }
@@ -466,7 +468,7 @@ function _hjpHojaHTML(plan) {
 function _hjpRelTxt(r) { return r ? [r.a, r.b, r.c].map(x => String(Math.round(x * 100) / 100)).join(' : ') : '—'; }
 
 // Una página por lote (solo con visto bueno): la explosión de ese lote, con el levain que se va a usar.
-function _hjpLotesHTML(g, encabezado, fecha) {
+function _hjpLotesHTML(g, tituloRec) {
   const e = hjpEstado(g);
   if (!e.aprobado) return '';
   const n = e.lotes.length;
@@ -477,7 +479,7 @@ function _hjpLotesHTML(g, encabezado, fecha) {
     const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + ' × ' + opgF(r.p.pesoU) + ' g' + (h ? ' · <b>' + pmEsc(h.numero) + '</b>' : ''); });
     const lev = e.rel ? _hjpRelTxt(e.rel) + ' (ajustada)' : (e.relForm ? _hjpRelTxt(e.relForm) + ' (de la fórmula)' : '—');
     return `<section class="hjp-rec">
-    ${encabezado('LOTE ' + (i + 1) + ' DE ' + n + ' · RECETA ' + g.recCode, fecha)}
+    ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n)}
     <div class="hjp-meta">
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
       <div><small>Masa a mezclar de este lote</small><b>${opgF(x)} g · ${_hjpKg(x)}</b></div>
@@ -905,9 +907,11 @@ function hjpLimpiar() {
 function hjpImprimir() {
   const plan = _hjpPlan || hjpCalcular();
   if (!plan.grupos.length) { pmToast('Elegí un pan y las unidades', 'err'); return; }
+  // El navegador propone el título de la ventana como nombre del archivo PDF: «Hoja de panadero Receta R-0001 10000 g»
+  const nombre = 'Hoja de panadero ' + plan.grupos.map(g => 'Receta ' + g.recCode + ' ' + Math.round(g.masaMezclarG) + ' g').join(' + ');
   const w = window.open('', '_blank', 'width=900,height=1000');
   if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Hoja del panadero</title>
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${pmEsc(nombre)}</title>
     <style>
       @page{size:letter;margin:1.2cm}
       body{margin:0;padding:14px;background:#fff}
