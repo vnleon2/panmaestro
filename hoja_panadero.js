@@ -190,10 +190,13 @@ function hjpSincronizarCostos(docs) {
   return docs;
 }
 
-// Cambia la primera relación «a: b: c» que aparece en un nombre por la ajustada (respeta el estilo «1: 3: 3»).
+// Cambia la primera relación de tres números que aparece en un nombre por la ajustada, respetando el estilo
+// con que está escrita: «Mm 1: 5: 5» (con dos puntos) o «Mm 1 5 5» (solo espacios).
 function _hjpRenombrarRel(txt, rel) {
   const n = x => String(Math.round(x * 100) / 100);
-  return String(txt || '').replace(/\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?/, [rel.a, rel.b, rel.c].map(n).join(': '));
+  const NUM = '\\d+(?:[.,]\\d+)?';
+  const re = new RegExp('(?<![\\d.,])(' + NUM + ')(\\s*:\\s*|\\s+)(' + NUM + ')\\2(' + NUM + ')(?![\\d]|[.,]\\d)');
+  return String(txt || '').replace(re, (m, a, sep) => [rel.a, rel.b, rel.c].map(n).join(/:/.test(sep) ? ': ' : ' '));
 }
 
 // Documentos de UN lote de mezcla (loteG gramos de masa a mezclar), con la relación del levain si se cambió.
