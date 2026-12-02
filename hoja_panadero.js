@@ -353,10 +353,15 @@ async function hjpEmitirOPs(rc) {
   if (g.errores.length) { pmToast('La fórmula no cuadró, revísala antes de emitir: ' + g.errores[0], 'err', 7000); return; }
   const firma = _hjpFirma(g);
   if (_hjpTieneOPs(rc) && st.firma !== firma) { pmToast('La hoja cambió después de emitir: las OP ya no coinciden', 'err'); return; }
+  // Antes de emitir se revisa la base: puede haber OP de esta hoja emitidas desde otro aparato.
+  try {
+    const sueltas = _hjpAdoptarOPs(g, rc, await _hjpOPsEnBase(g, _hjpFecha || pmHoy()));
+    if (sueltas.length) { pmToast('Ya hay OP vigentes de esta receta y fecha que no calzan con estos lotes (' + sueltas.map(o => o.numero).join(', ') + '). Anúlalas en Órdenes de producción o ajusta los lotes', 'err', 8000); hjpPintarRes(); return; }
+  } catch (err) { pmToast('No pude verificar las OP existentes: ' + err.message, 'err'); return; }
   const { drafts } = hjpOPsPlan(g);
   const hechas = st.ops ? st.ops.slice() : [];
   const pend = drafts.filter(d => !hechas.some(h => h.key === d.key));
-  if (!pend.length) { pmToast('No hay OP pendientes de emitir'); return; }
+  if (!pend.length) { pmToast('Esas OP ya estaban emitidas: quedaron enlazadas a la hoja'); hjpPintarRes(); return; }
   if (!confirm('Se van a emitir ' + pend.length + ' orden' + (pend.length > 1 ? 'es' : '') + ' de producción de la receta ' + g.recCode +
     ' (' + e.lotes.length + ' lote' + (e.lotes.length > 1 ? 's' : '') + '). ¿Emitir?')) return;
   _hjpOcupado = true;
@@ -776,6 +781,48 @@ function hjpPintarRes() {
     (avisos.length ? `<div class="card hjp-mu">ℹ️ ${avisos.map(pmEsc).join('<br>ℹ️ ')}</div>` : '') +
     _hjpPanelHTML(plan) +
     `<div class="hjp-hoja">${_hjpHojaHTML(plan)}</div>`;
+  _hjpSincOPs(plan);
+}
+
+// ── Sincronía con la base ─────────────────────────────────────
+// El estado de la hoja (lotes, visto bueno, OP emitidas) se guarda en cada aparato. Si la hoja se abre
+// en otro (el celular, por ejemplo) parecía virgen y dejaba emitir de nuevo. Ahora se consultan las OP
+// vigentes de la base (misma receta y fecha, emitidas desde esta hoja) y se enlazan a la hoja.
+const _hjpSincHechas = {};
+async function _hjpOPsEnBase(g, fecha) {
+  const r = await pmDB.get('op_ordenes', { receta_code: g.recCode, fecha_inicio: fecha });
+  return (r || []).filter(o => o.estado !== 'anulada' && /Hoja del panadero/.test(o.notas || ''));
+}
+// Enlaza a la hoja las OP de la base que corresponden a sus lotes. Devuelve las que no calzan.
+function _hjpAdoptarOPs(g, rc, base) {
+  const st = _hjpSt(rc), { drafts } = hjpOPsPlan(g);
+  const hechas = st.ops ? st.ops.slice() : [];
+  const sueltas = [];
+  base.forEach(o => {
+    if (hechas.some(h => h.id === o.id || h.numero === o.numero)) return;
+    const m = /Lote (\d+) de (\d+)/.exec(o.notas || '');
+    const d = m && drafts.find(x => x.lote === Number(m[1]) && x.nLotes === Number(m[2]) && x.cod === o.producto_cod && !hechas.some(h => h.key === x.key));
+    if (d) hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: o.numero, id: o.id });
+    else sueltas.push(o);
+  });
+  if (hechas.length && (!st.ops || hechas.length !== st.ops.length)) { st.ops = hechas; st.firma = _hjpFirma(g); _hjpGuardar(); }
+  return sueltas;
+}
+async function _hjpSincOPs(plan) {
+  if (!pmDB.disponible()) return;
+  const fecha = _hjpFecha || pmHoy();
+  let cambio = false;
+  for (const g of plan.grupos) {
+    const k = g.recCode + '|' + fecha;
+    if (_hjpSincHechas[k]) continue;
+    _hjpSincHechas[k] = true;
+    try {
+      const antes = (_hjpSt(g.recCode).ops || []).length;
+      _hjpAdoptarOPs(g, g.recCode, await _hjpOPsEnBase(g, fecha));
+      if ((_hjpSt(g.recCode).ops || []).length !== antes) cambio = true;
+    } catch (e) { delete _hjpSincHechas[k]; console.warn('[hjpSincOPs]', e.message); }
+  }
+  if (cambio) { pmToast('Esta hoja ya tenía OP emitidas: se enlazaron'); hjpPintarRes(); }
 }
 
 // ── Panel de lotes de mezcla (pantalla; no se imprime) ─────────
@@ -959,6 +1006,7 @@ function hjpQuitarVB(rc) { if (_hjpBloq(rc)) return; _hjpCambio(rc); }
 
 async function hjpInit() {
   _hjpEstilo();
+  Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]);
   _hjpCat = null;   // el catálogo se rearma cada vez que se abre la hoja (por si cambió el maestro o las recetas)
   if (!_hjpFilas.length) _hjpCargar();
   if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
