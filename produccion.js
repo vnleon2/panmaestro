@@ -42,6 +42,7 @@ function prodGetPlan(fecha) {
 // salen aquí (con su fecha de entrega) y no el día de la entrega. Lo que no está en el programa
 // (pedidos nuevos después de aprobar) sigue saliendo por su fecha de entrega.
 let _prodPrg = { fecha: '', refs: new Set(), lineas: [] };
+let _prodHecho = {};   // cod → unidades de OP terminadas con fecha de terminación = día visto
 async function prodCargarPrograma(fecha) {
   _prodPrg = { fecha, refs: new Set(), lineas: [] };
   if (!pmDB.disponible() || typeof prgLunesDe !== 'function') return;
@@ -61,6 +62,8 @@ async function prodRenderConSb() {
   await prodCargarDesdeSb(fecha);
   await _sbProdEnsureMap();
   await prodCargarPrograma(fecha);
+  _prodHecho = {};
+  if (typeof prgCargarHecho === 'function') { const h = await prgCargarHecho(fecha, fecha); Object.keys(h).forEach(c => { _prodHecho[c] = h[c][fecha] || 0; }); }
   // Pedidos de pan que se entregan este día pero se tomaron otro día
   // (y quizá en otro dispositivo): se traen de Supabase si faltan aquí.
   await ppCargarPorEntrega(fecha);
@@ -117,7 +120,8 @@ function prodRender(pedsCom = []) {
   }
 
   // Merge plan extras (products added manually without orders)
-  const allPids = new Set([...Object.keys(byProd), ...Object.keys(plan)]);
+  const allPids = new Set([...Object.keys(byProd), ...Object.keys(plan), ...Object.keys(_prodHecho)]);
+  const hechoDe = pid => _prodHecho[pid] || 0;
 
   const totalPedido = [...allPids].reduce((s,pid) => s + (byProd[pid]?.pedido||0), 0);
   const totalProd   = [...allPids].reduce((s,pid) => s + (plan[pid]?.prod||0), 0);
@@ -130,6 +134,7 @@ function prodRender(pedsCom = []) {
     <div class="stat"><div class="stat-lbl">Clientes</div><div class="stat-val">${nClientes}</div></div>
     <div class="stat"><div class="stat-lbl">Pedido</div><div class="stat-val">${totalPedido} ud</div></div>
     <div class="stat"><div class="stat-lbl">A producir</div><div class="stat-val" style="color:var(--gold)">${totalProd} ud</div></div>
+    <div class="stat"><div class="stat-lbl">Hecho</div><div class="stat-val" style="color:#4caf7d">${[...allPids].reduce((s, pid) => s + hechoDe(pid), 0)} ud</div></div>
     <div class="stat"><div class="stat-lbl">Tipos</div><div class="stat-val">${allPids.size}</div></div>
   `;
 
@@ -182,6 +187,9 @@ function prodRender(pedsCom = []) {
           onchange="prodActualizar('${pan.id}')"
           style="width:72px;padding:6px 8px;background:var(--sf);border:1px solid var(--gold);border-radius:8px;color:var(--gold);font-family:'DM Mono',monospace;font-size:16px;font-weight:700;text-align:center">
       </td>
+      <td style="padding:8px 10px;text-align:center;vertical-align:middle;font-family:'DM Mono',monospace" title="OP terminadas con fecha de terminación de este día">
+        ${hechoDe(pan.id) ? `<div style="font-size:16px;font-weight:700;color:${hechoDe(pan.id) >= prodVal ? '#4caf7d' : 'var(--gold2)'}">✔ ${hechoDe(pan.id)}</div>${prodVal > hechoDe(pan.id) ? `<div style="font-size:10px;color:var(--cream2)">faltan ${prodVal - hechoDe(pan.id)}</div>` : hechoDe(pan.id) > prodVal ? `<div style="font-size:10px;color:var(--blue)">+${hechoDe(pan.id) - prodVal} de más</div>` : ''}` : (prodVal > 0 ? '<span style="color:var(--cream2)">⏳</span>' : '—')}
+      </td>
       <td style="padding:8px 10px;vertical-align:middle">
         <input type="text" value="${nota}" placeholder="Nota..."
           id="prod-nota-${pan.id}"
@@ -201,6 +209,7 @@ function prodRender(pedsCom = []) {
           <th style="padding:7px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px">Pan</th>
           <th style="padding:7px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.6px;width:70px">Pedido</th>
           <th style="padding:7px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.6px;width:90px;color:var(--gold)">Producir</th>
+          <th style="padding:7px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.6px;width:90px">Hecho</th>
           <th style="padding:7px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px">Nota</th>
           <th style="width:36px" class="no-print"></th>
         </tr>
@@ -211,6 +220,7 @@ function prodRender(pedsCom = []) {
           <td style="padding:8px 10px">TOTAL</td>
           <td style="padding:8px 10px;text-align:center;font-family:'DM Mono',monospace">${totalPedido}</td>
           <td id="prod-tfoot-total" style="padding:8px 10px;text-align:center;font-family:'DM Mono',monospace;color:var(--gold)">${totalProd}</td>
+          <td style="padding:8px 10px;text-align:center;font-family:'DM Mono',monospace;color:#4caf7d">${[...allPids].reduce((s, pid) => s + hechoDe(pid), 0) || '—'}</td>
           <td colspan="2"></td>
         </tr>
       </tfoot>
