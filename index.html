@@ -81,6 +81,7 @@
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
         <button class="ntab" data-tab="pg-listado-prod" onclick="showTab('pg-listado-prod');pmCloseNav()">📝 Pedidos por producir</button>
         <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
+        <button class="ntab" data-tab="pg-programacion" onclick="showTab('pg-programacion');pmCloseNav()">📅 Programación de la semana</button>
         <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Programa semanal</button>
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
         <button class="ntab" data-tab="pg-hoja-control" onclick="showTab('pg-hoja-control');pmCloseNav()">🌡️ Hoja de control de proceso</button>
@@ -1588,6 +1589,12 @@
   <div id="hjp-res"></div>
 </div>
 
+<div class="page" id="pg-programacion">
+  <div class="pg-title">📅 Programación de la semana</div>
+  <div class="pg-sub">El planificador reparte los pedidos por día de producción sobre el plan general de la semana — lo pedido manda, todo es ajustable</div>
+  <div id="prg-main"></div>
+</div>
+
 <div class="page" id="pg-hoja-control">
   <div class="pg-title">🌡️ Hoja de control de proceso</div>
   <div class="pg-sub">Registro cronológico de la masa (levain, lotes, temperatura, testigo, prueba del dedo, horneado) con número automático y orden de producción opcional — módulo independiente, guarda en sus propias tablas</div>
@@ -2710,6 +2717,7 @@
 <script src="promo.js?v=20261130b"></script>
 <script src="reversos.js?v=20261129a"></script>
 <script src="plan_libre.js?v=20261201a"></script>
+<script src="programacion_semana.js?v=20261201a"></script>
 
 <script src="pm_app.js?v=20261201a"></script>
 
