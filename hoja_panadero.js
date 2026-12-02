@@ -968,6 +968,17 @@ function hjpAOrdenes() {
     if (it && parseFloat(f.uds) > 0) filas.push({ cod: it.cod, fecha: '', uds: f.uds, peso: f.peso });
   });
   if (!filas.length) { pmToast('Elegí al menos un pan y las unidades', 'err'); return; }
+  // Esa pantalla arma cada orden desde el maestro: no conoce los lotes ni la relación del levain de esta hoja.
+  // Si la hoja ya tiene visto bueno o un levain ajustado, las OP se emiten desde el panel de cada receta.
+  try {
+    const plan = hjpCalcular();
+    const conAjuste = (plan.grupos || []).filter(g => { const e = hjpEstado(g); return e.aprobado || e.rel; });
+    if (conAjuste.length) {
+      pmToast('Esta hoja ya tiene lotes con visto bueno o un levain ajustado (' + conAjuste.map(g => g.recCode).join(', ') +
+        '). Emite las OP desde el panel de cada receta («Emitir órdenes de producción»): así llevan los lotes y la relación del levain. Este botón las armaría desde el maestro', 'err', 12000);
+      return;
+    }
+  } catch (e) { /* si no se pudo calcular, sigue el camino de siempre */ }
   if (Object.keys(_hjpLotes).some(_hjpTieneOPs) && !confirm('Ya emitiste OP por lote desde esta hoja; generar de nuevo duplicaría la producción. ¿Seguir de todas formas?')) return;
   const hayLista = (_opgFilas || []).some(x => String(x.cod || '').trim());
   if (hayLista && !confirm('Ya hay una lista en Órdenes de producción. ¿Reemplazarla con la de la hoja?')) return;
