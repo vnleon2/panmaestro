@@ -508,3 +508,6 @@ function hcpImprimir(enBlanco) {
   w.document.write(html);
   w.document.close();
 }
+
+// Abre la hoja indicada desde otra pantalla (p. ej. la Hoja del panadero).
+function hcpIrA(id) { _hcp.cur = { id }; showTab('pg-hoja-control'); }
