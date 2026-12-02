@@ -194,6 +194,7 @@ async function prgAprobar() {
   const faltaPlan = _prgCtx.filter(Boolean).length < 6;
   const msg = `¿Aprobar el programa de la semana?\n\n• Reemplaza el plan general de Costos de esta semana${faltaPlan ? ' (OJO: algunos días no tienen período de Costos y no se actualizarán)' : ''}.\n• Fija el plan del día en Producción.${_prgApr ? '\n• Sustituye la versión ' + _prgApr.version + ' ya aprobada.' : ''}`;
   if (!confirm(msg)) return;
+  let pid = null, cerrada = false;
   try {
     await _sbProdEnsureMap();
     const uuid = c => (_sbProdMap || {})[c];
@@ -202,16 +203,16 @@ async function prgAprobar() {
     // 1. versión
     const prev = (await pmDB.get('prg_programas', { lunes: _prgLunes })) || [];
     const version = prev.reduce((m, p) => Math.max(m, p.version), 0) + 1;
-    if (prev.some(p => p.estado === 'aprobado')) await pmDB.updateWhere('prg_programas', { lunes: _prgLunes, estado: 'aprobado' }, { estado: 'reemplazado' });
     const resumen = {}; R.cods.forEach(c => { if (prgSuma(R.prog[c]) > 0) resumen[c] = R.prog[c]; });
     const cab = await pmDB.insert('prg_programas', { lunes: _prgLunes, version, estado: 'aprobado', resumen });
-    const pid = cab && cab[0] && cab[0].id;
+    pid = cab && cab[0] && cab[0].id;
     if (!pid) throw new Error('no se creó la versión');
     // 2. detalle (trazabilidad)
+    const fila = o => Object.assign({ programa_id: pid, cliente: null, ref_pedido: null, fecha_entrega: null, motivo: null }, o);
     const det = [];
-    _prgLineas.forEach(l => { if (uuid(l.cod)) det.push({ programa_id: pid, fecha_prod: prgDiaDe(l), producto_id: uuid(l.cod), cantidad: l.cant, origen: 'pedido', cliente: l.cli, ref_pedido: l.key, fecha_entrega: l.entrega }); });
-    _prgExtras.forEach(e => { if (uuid(e.cod)) det.push({ programa_id: pid, fecha_prod: e.fecha, producto_id: uuid(e.cod), cantidad: e.cant, origen: 'extra', motivo: e.motivo }); });
-    Object.keys(_prgAjuste).forEach(k => { const [c, f] = k.split('|'); if (uuid(c) && _prgAjuste[k]) det.push({ programa_id: pid, fecha_prod: f, producto_id: uuid(c), cantidad: _prgAjuste[k], origen: 'ajuste', motivo: 'ajuste manual' }); });
+    _prgLineas.forEach(l => { if (uuid(l.cod)) det.push(fila({ fecha_prod: prgDiaDe(l), producto_id: uuid(l.cod), cantidad: l.cant, origen: 'pedido', cliente: l.cli, ref_pedido: l.key, fecha_entrega: l.entrega })); });
+    _prgExtras.forEach(e => { if (uuid(e.cod)) det.push(fila({ fecha_prod: e.fecha, producto_id: uuid(e.cod), cantidad: e.cant, origen: 'extra', motivo: e.motivo })); });
+    Object.keys(_prgAjuste).forEach(k => { const [c, f] = k.split('|'); if (uuid(c) && _prgAjuste[k]) det.push(fila({ fecha_prod: f, producto_id: uuid(c), cantidad: _prgAjuste[k], origen: 'ajuste', motivo: 'ajuste manual' })); });
     if (det.length) await pmDB.insert('prg_detalle', det, false);
     // 3. plan general (cost_plan): cada día se reescribe completo
     for (let i = 0; i < 6; i++) {
@@ -229,10 +230,14 @@ async function prgAprobar() {
       await pmDB.planProduccion.guardar(filas, f, 'pedido');
       G.planProduccion[f] = {}; filas.forEach(x => { const c = R.cods.find(k => uuid(k) === x.producto_id); G.planProduccion[f][c] = { prod: x.cantidad, nota: x.nota }; });
     }
+    // 5. recién ahora la versión anterior queda reemplazada
+    for (const p of prev.filter(p => p.estado === 'aprobado')) await pmDB.update('prg_programas', p.id, { estado: 'reemplazado' });
+    cerrada = true;
     pmSave('sistema');
     pmToast('✅ Programa aprobado (versión ' + version + ')');
     await prgCargarSemana();
   } catch (e) {
+    if (pid && !cerrada) { try { await pmDB.hardDelete('prg_programas', pid); } catch (x) { /* queda como borrador huérfano */ } }
     console.warn('[prgAprobar]', e.message);
     pmToast('No pude aprobar: ' + e.message + (/prg_|relation|schema/i.test(e.message) ? ' — corré sql_programacion_semana.sql' : ''), 'err', 6000);
   }
