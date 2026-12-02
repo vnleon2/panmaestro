@@ -315,7 +315,6 @@ function hjpOPsPlan(g) {
       docs.forEach(d => {
         if (!d.ajuste) return;
         ajuste = 'Levain ' + _hjpRelTxt(d.ajuste.rel) + ' (fórmula ' + _hjpRelTxt(d.ajuste.form) + ')';
-        d.titulo = String(d.titulo || '') + ' · relación ' + _hjpRelTxt(d.ajuste.rel) + ' (fórmula ' + _hjpRelTxt(d.ajuste.form) + ')';
       });
       drafts.push({
         key: x.key, lote: j + 1, nLotes: e.lotes.length, cod: x.p.cod, nombre: x.p.nombre, uds: x.uds, pesoU: x.p.pesoU,
@@ -437,7 +436,7 @@ function _hjpDocHTML(doc, docs) {
     return `<tr><td>${pmEsc(l.ingrediente)}${nota}</td><td class="n">${pct}</td><td class="n"><b>${opgF(l.cant_std_g)}</b></td><td class="ck"></td></tr>`;
   }).join('');
   const aviso = doc.ajuste
-    ? `<div class="hjp-aj">⚠ Relación ajustada solo para esta orden: <b>${pmEsc(_hjpRelTxt(doc.ajuste.rel))}</b> (la fórmula dice ${pmEsc(_hjpRelTxt(doc.ajuste.form))}). El maestro no cambia.</div>` : '';
+    ? `<div class="hjp-aj">Prepara el levain en relación <b>${pmEsc(_hjpRelTxt(doc.ajuste.rel))}</b> (masa madre : harina : agua), como indican los gramos de abajo.</div>` : '';
   return `<div class="hjp-doc"><div class="hjp-h3">${titulo}</div>${aviso}
     <table class="hjp-t"><thead><tr><th>Ingrediente</th><th class="n">${base === 'harina' ? '% panadero' : '% del total'}</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
       ${filas}
