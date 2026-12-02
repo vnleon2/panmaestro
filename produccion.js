@@ -37,9 +37,30 @@ function prodGetPlan(fecha) {
   return G.planProduccion[fecha];
 }
 
+// ── Programa aprobado de la semana (Programación de la semana) ──
+// El plan del día se produce ANTES de la entrega: los pedidos que el planificador asignó a este día
+// salen aquí (con su fecha de entrega) y no el día de la entrega. Lo que no está en el programa
+// (pedidos nuevos después de aprobar) sigue saliendo por su fecha de entrega.
+let _prodPrg = { fecha: '', refs: new Set(), lineas: [] };
+async function prodCargarPrograma(fecha) {
+  _prodPrg = { fecha, refs: new Set(), lineas: [] };
+  if (!pmDB.disponible() || typeof prgLunesDe !== 'function') return;
+  try {
+    const cab = (await pmDB.get('prg_programas', { lunes: prgLunesDe(fecha), estado: 'aprobado' })) || [];
+    if (!cab.length) return;
+    const det = (await pmDB.get('prg_detalle', { programa_id: cab[0].id })) || [];
+    det.forEach(d => {
+      if (d.origen === 'pedido' && d.ref_pedido) { const p = String(d.ref_pedido).split(':'); _prodPrg.refs.add(p[0] + ':' + p[1] + '|' + d.producto_id); }
+      if (d.fecha_prod === fecha && (d.origen === 'pedido' || d.origen === 'extra')) _prodPrg.lineas.push(d);
+    });
+  } catch (e) { console.warn('[prodCargarPrograma]', e.message); }   // sin tabla o sin red: se usa la fecha de entrega
+}
+
 async function prodRenderConSb() {
   const fecha = document.getElementById('prod-date').value || pmHoy();
   await prodCargarDesdeSb(fecha);
+  await _sbProdEnsureMap();
+  await prodCargarPrograma(fecha);
   // Pedidos de pan que se entregan este día pero se tomaron otro día
   // (y quizá en otro dispositivo): se traen de Supabase si faltan aquí.
   await ppCargarPorEntrega(fecha);
@@ -61,8 +82,10 @@ function prodRender(pedsCom = []) {
 
   // Aggregate pedidos de pan por producto
   const byProd = {};
+  const enPrg = (tipo, p, l) => _prodPrg.fecha === fecha && _sbProdMap && _prodPrg.refs.has(tipo + ':' + (p._sbId || p.id) + '|' + _sbProdMap[l.pid]);
   peds.forEach(p => {
     p.lineas.forEach(l => {
+      if (enPrg('pan', p, l)) return;   // el programa lo produce otro día
       if (!byProd[l.pid]) byProd[l.pid] = { pedido:0, clientes:[] };
       byProd[l.pid].pedido += (l.cant||1);
       byProd[l.pid].clientes.push({ cli:p.cli, cant:l.cant||1, inst:l.inst||'' });
@@ -73,11 +96,25 @@ function prodRender(pedsCom = []) {
   pedsCom.forEach(p => {
     (p.lineas || []).forEach(l => {
       if (!l.pid) return;
+      if (enPrg('com', p, l)) return;   // el programa lo produce otro día
       if (!byProd[l.pid]) byProd[l.pid] = { pedido:0, clientes:[] };
       byProd[l.pid].pedido += (l.cant||1);
       byProd[l.pid].clientes.push({ cli: p.cliNom + ' 🏪', cant: l.cant||1, inst: '' });
     });
   });
+
+  // Líneas que el programa aprobado asignó a este día de producción (se entregan este día u otro)
+  if (_prodPrg.fecha === fecha) {
+    _prodPrg.lineas.forEach(d => {
+      const pid = _sbProdMapInv && _sbProdMapInv[d.producto_id]; if (!pid) return;
+      if (!byProd[pid]) byProd[pid] = { pedido:0, clientes:[] };
+      const cant = Number(d.cantidad) || 0;
+      if (d.origen === 'extra') { byProd[pid].clientes.push({ cli: '➕ ' + (d.motivo || 'extra'), cant, inst: '', extra: true }); return; }
+      const ent = d.fecha_entrega ? String(d.fecha_entrega).slice(8, 10) + '/' + String(d.fecha_entrega).slice(5, 7) : '';
+      byProd[pid].pedido += cant;
+      byProd[pid].clientes.push({ cli: (d.cliente || '—') + (ent ? ' · entrega ' + ent : ''), cant, inst: '' });
+    });
+  }
 
   // Merge plan extras (products added manually without orders)
   const allPids = new Set([...Object.keys(byProd), ...Object.keys(plan)]);
@@ -85,9 +122,12 @@ function prodRender(pedsCom = []) {
   const totalPedido = [...allPids].reduce((s,pid) => s + (byProd[pid]?.pedido||0), 0);
   const totalProd   = [...allPids].reduce((s,pid) => s + (plan[pid]?.prod||0), 0);
 
+  const _cs = new Set(); Object.values(byProd).forEach(d => d.clientes.forEach(c => { if (!c.extra) _cs.add(String(c.cli).split(' · entrega')[0]); }));
+  const nClientes = _cs.size;
+
   // Stats
   document.getElementById('prod-stats').innerHTML = `
-    <div class="stat"><div class="stat-lbl">Clientes</div><div class="stat-val">${peds.length}</div></div>
+    <div class="stat"><div class="stat-lbl">Clientes</div><div class="stat-val">${nClientes}</div></div>
     <div class="stat"><div class="stat-lbl">Pedido</div><div class="stat-val">${totalPedido} ud</div></div>
     <div class="stat"><div class="stat-lbl">A producir</div><div class="stat-val" style="color:var(--gold)">${totalProd} ud</div></div>
     <div class="stat"><div class="stat-lbl">Tipos</div><div class="stat-val">${allPids.size}</div></div>
