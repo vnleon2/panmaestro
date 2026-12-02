@@ -26,6 +26,10 @@ let _prgAsig = {};         // key de línea → fecha de producción
 let _prgExtras = [];       // {id, cod, fecha, cant, motivo}
 let _prgAjuste = {};       // 'cod|fecha' → delta manual (piezas)
 let _prgCargando = false;
+let _prgCtx = [];          // por día 0..5: {per, n, dia} del cost_plan que lo cubre
+let _prgCostRows = {};     // periodo_id → filas de cost_plan
+let _prgApr = null;        // última versión aprobada de esta semana (o null)
+let _prgTablaOk = true;    // false si falta correr sql_programacion_semana.sql
 
 // ── Fechas ──────────────────────────────────────────────────
 function prgLunesDe(iso) {
@@ -116,7 +120,7 @@ function prgSuma(a) { return (a || []).reduce((x, y) => x + y, 0); }
 // Para cada día de la semana busca el período de Costos que lo cubre (aprobado primero, si no la
 // versión más reciente) y toma la cantidad de su semana/día. Una semana puede cruzar dos períodos.
 async function prgCargarPlan() {
-  _prgPlan = {}; _prgPlanOk = false;
+  _prgPlan = {}; _prgPlanOk = false; _prgCtx = []; _prgCostRows = {};
   if (!pmDB.disponible()) return;
   try {
     await _sbProdEnsureMap();
@@ -129,9 +133,11 @@ async function prgCargarPlan() {
         .sort((a, b) => (a.estado === 'aprobado' ? 0 : 1) - (b.estado === 'aprobado' ? 0 : 1) || b.version - a.version)[0];
       if (!cand) continue;
       if (!cache[cand.id]) cache[cand.id] = (await pmDB.get('cost_plan', { periodo_id: cand.id })) || [];
+      _prgCostRows[cand.id] = cache[cand.id];
       const sem = cstPlnSemanasLista(cand.inicio, cand.fin).lista.find(s => s.fechas.includes(iso));
       if (!sem) continue;
       const dia = sem.fechas.indexOf(iso) + 1;
+      _prgCtx[i] = { per: cand.id, n: sem.n, dia };
       cache[cand.id].forEach(r => {
         if (Number(r.semana) !== sem.n || Number(r.dia) !== dia) return;
         const cod = inv[r.producto_id]; if (!cod) return;
@@ -156,9 +162,82 @@ async function prgCargarSemana() {
     await Promise.all(_prgFechas.map(f => Promise.all([ppCargarPorEntrega(f), pcCargarPorEntrega(f)])));
   } catch (e) { console.warn('[prg] pedidos:', e.message); }
   await prgCargarPlan();
+  await prgCargarAprobado();
   _prgLineas = prgRecogerLineas();
   _prgCargando = false; prgRender();
 }
+async function prgCargarAprobado() {
+  _prgApr = null; _prgTablaOk = true;
+  if (!pmDB.disponible()) return;
+  try {
+    const r = (await pmDB.get('prg_programas', { lunes: _prgLunes, estado: 'aprobado' })) || [];
+    _prgApr = r.sort((a, b) => b.version - a.version)[0] || null;
+  } catch (e) { _prgTablaOk = false; console.warn('[prgCargarAprobado]', e.message); }
+}
+// ¿El programa que se ve es igual al aprobado?
+function prgIgualAprobado(R) {
+  if (!_prgApr) return false;
+  const a = _prgApr.resumen || {};
+  const cods = new Set(Object.keys(a).concat(R.cods));
+  for (const c of cods) {
+    const x = a[c] || [0, 0, 0, 0, 0, 0], y = R.prog[c] || [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 6; i++) if ((Number(x[i]) || 0) !== (Number(y[i]) || 0)) return false;
+  }
+  return true;
+}
+
+// ── Aprobar: guarda la versión, reescribe el plan general (Costos) y el plan del día ──
+async function prgAprobar() {
+  if (!pmDB.disponible()) { pmToast('Sin conexión a Supabase', 'err'); return; }
+  const R = prgCalcularActual();
+  if (!R.cods.some(c => prgSuma(R.prog[c]) > 0)) { pmToast('No hay nada programado para aprobar', 'err'); return; }
+  const faltaPlan = _prgCtx.filter(Boolean).length < 6;
+  const msg = `¿Aprobar el programa de la semana?\n\n• Reemplaza el plan general de Costos de esta semana${faltaPlan ? ' (OJO: algunos días no tienen período de Costos y no se actualizarán)' : ''}.\n• Fija el plan del día en Producción.${_prgApr ? '\n• Sustituye la versión ' + _prgApr.version + ' ya aprobada.' : ''}`;
+  if (!confirm(msg)) return;
+  try {
+    await _sbProdEnsureMap();
+    const uuid = c => (_sbProdMap || {})[c];
+    const sinMapa = R.cods.filter(c => prgSuma(R.prog[c]) > 0 && !uuid(c));
+    if (sinMapa.length) { pmToast('Productos sin enlazar a la base: ' + sinMapa.join(', '), 'err'); return; }
+    // 1. versión
+    const prev = (await pmDB.get('prg_programas', { lunes: _prgLunes })) || [];
+    const version = prev.reduce((m, p) => Math.max(m, p.version), 0) + 1;
+    if (prev.some(p => p.estado === 'aprobado')) await pmDB.updateWhere('prg_programas', { lunes: _prgLunes, estado: 'aprobado' }, { estado: 'reemplazado' });
+    const resumen = {}; R.cods.forEach(c => { if (prgSuma(R.prog[c]) > 0) resumen[c] = R.prog[c]; });
+    const cab = await pmDB.insert('prg_programas', { lunes: _prgLunes, version, estado: 'aprobado', resumen });
+    const pid = cab && cab[0] && cab[0].id;
+    if (!pid) throw new Error('no se creó la versión');
+    // 2. detalle (trazabilidad)
+    const det = [];
+    _prgLineas.forEach(l => { if (uuid(l.cod)) det.push({ programa_id: pid, fecha_prod: prgDiaDe(l), producto_id: uuid(l.cod), cantidad: l.cant, origen: 'pedido', cliente: l.cli, ref_pedido: l.key, fecha_entrega: l.entrega }); });
+    _prgExtras.forEach(e => { if (uuid(e.cod)) det.push({ programa_id: pid, fecha_prod: e.fecha, producto_id: uuid(e.cod), cantidad: e.cant, origen: 'extra', motivo: e.motivo }); });
+    Object.keys(_prgAjuste).forEach(k => { const [c, f] = k.split('|'); if (uuid(c) && _prgAjuste[k]) det.push({ programa_id: pid, fecha_prod: f, producto_id: uuid(c), cantidad: _prgAjuste[k], origen: 'ajuste', motivo: 'ajuste manual' }); });
+    if (det.length) await pmDB.insert('prg_detalle', det, false);
+    // 3. plan general (cost_plan): cada día se reescribe completo
+    for (let i = 0; i < 6; i++) {
+      const cx = _prgCtx[i]; if (!cx) continue;
+      const viejas = (_prgCostRows[cx.per] || []).filter(r => Number(r.semana) === cx.n && Number(r.dia) === cx.dia).map(r => r.id);
+      if (viejas.length) await pmDB.hardDeleteMany('cost_plan', viejas);
+      const nuevas = R.cods.filter(c => R.prog[c][i] > 0).map(c => ({ periodo_id: cx.per, producto_id: uuid(c), semana: cx.n, dia: cx.dia, cantidad: R.prog[c][i] }));
+      if (nuevas.length) await pmDB.insert('cost_plan', nuevas, false);
+    }
+    // 4. plan del día (Producción)
+    if (!G.planProduccion) G.planProduccion = {};
+    for (let i = 0; i < 6; i++) {
+      const f = _prgFechas[i];
+      const filas = R.cods.filter(c => R.prog[c][i] > 0).map(c => ({ fecha: f, producto_id: uuid(c), cantidad: R.prog[c][i], tipo: 'pedido', nota: 'Programación semana ' + _prgLunes + ' v' + version }));
+      await pmDB.planProduccion.guardar(filas, f, 'pedido');
+      G.planProduccion[f] = {}; filas.forEach(x => { const c = R.cods.find(k => uuid(k) === x.producto_id); G.planProduccion[f][c] = { prod: x.cantidad, nota: x.nota }; });
+    }
+    pmSave('sistema');
+    pmToast('✅ Programa aprobado (versión ' + version + ')');
+    await prgCargarSemana();
+  } catch (e) {
+    console.warn('[prgAprobar]', e.message);
+    pmToast('No pude aprobar: ' + e.message + (/prg_|relation|schema/i.test(e.message) ? ' — corré sql_programacion_semana.sql' : ''), 'err', 6000);
+  }
+}
+
 function prgSemana(n) { _prgLunes = n === 0 ? prgLunesDe(pmHoy()) : pmSumarDias(_prgLunes, 7 * n); prgCargarSemana(); }
 
 // ── Acciones ────────────────────────────────────────────────
@@ -271,7 +350,11 @@ function prgRender() {
   if (_prgExtras.length) h += `<div style="margin-top:8px;font-size:13px">${_prgExtras.map(e => `<div>• ${prgTxtDia(e.fecha)} · ${e.cant} × ${esc(prgNombre(e.cod))} — <i>${esc(e.motivo)}</i> <button class="btn btn-out btn-sm" style="padding:0 6px" onclick="prgQuitarExtra('${e.id}')">✕</button></div>`).join('')}</div>`;
   h += '</div>';
 
-  h += `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-out btn-sm" onclick="prgRestablecer()">↺ Descartar cambios</button></div>
-    <div class="hint" style="margin-top:8px">Borrador guardado en este equipo. La aprobación del programa (que actualiza el plan general y el plan del día) llega en la siguiente entrega.</div>`;
+  const igual = prgIgualAprobado(R);
+  const estado = !_prgTablaOk ? '<span style="color:#b45309">⚠️ Falta correr sql_programacion_semana.sql para poder aprobar.</span>'
+    : _prgApr ? (igual ? `✅ Aprobado — versión ${_prgApr.version}, ${new Date(_prgApr.aprobado_en).toLocaleString('es-CR')}` : `⚠️ Hay cambios sin aprobar (la versión ${_prgApr.version} aprobada sigue vigente)`)
+    : 'Todavía sin aprobar.';
+  h += `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-gold btn-sm" onclick="prgAprobar()" ${_prgTablaOk && !(_prgApr && igual) ? '' : 'disabled'}>✅ Aprobar programación</button><button class="btn btn-out btn-sm" onclick="prgRestablecer()">↺ Descartar cambios</button><span style="font-size:13px">${estado}</span></div>
+    <div class="hint" style="margin-top:8px">Al aprobar: queda como el programa de la semana, reescribe el plan general de Costos y fija el plan del día en Producción. Si llegan pedidos nuevos, ajustás y aprobás otra versión.</div>`;
   el.innerHTML = h;
 }
