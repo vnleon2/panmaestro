@@ -28,6 +28,7 @@ let _prgAjuste = {};       // 'cod|fecha' → delta manual (piezas)
 let _prgCargando = false;
 let _prgCtx = [];          // por día 0..5: {per, n, dia} del cost_plan que lo cubre
 let _prgCostRows = {};     // periodo_id → filas de cost_plan
+let _prgHecho = {};        // cod → {fecha: unidades} de OP terminadas (por fecha de terminación)
 let _prgApr = null;        // última versión aprobada de esta semana (o null)
 let _prgTablaOk = true;    // false si falta correr sql_programacion_semana.sql
 
@@ -116,6 +117,23 @@ function prgCalcular(lineas, asigDe, extras, ajuste, plan, fechas) {
 }
 function prgSuma(a) { return (a || []).reduce((x, y) => x + y, 0); }
 
+// ── Producido: OP terminadas por fecha de terminación ──
+// Devuelve {cod: {AAAA-MM-DD: unidades}}. Usa las unidades realmente producidas; si no se anotaron, las de la OP.
+async function prgCargarHecho(ini, fin) {
+  const r = {};
+  if (!pmDB.disponible()) return r;
+  try {
+    const ops = (await pmDB.get('op_ordenes', { estado: 'terminada' }, `*&fecha_terminacion=gte.${ini}&fecha_terminacion=lte.${fin}`)) || [];
+    ops.forEach(o => {
+      const u = o.unidades_producidas !== null && o.unidades_producidas !== undefined ? Number(o.unidades_producidas) : Number(o.unidades);
+      const c = o.producto_cod, f = String(o.fecha_terminacion || '').slice(0, 10);
+      if (!c || !f || !isFinite(u)) return;
+      (r[c] = r[c] || {})[f] = (r[c][f] || 0) + u;
+    });
+  } catch (e) { console.warn('[prgCargarHecho]', e.message); }
+  return r;
+}
+
 // ── Plan general (cost_plan) ────────────────────────────────
 // Para cada día de la semana busca el período de Costos que lo cubre (aprobado primero, si no la
 // versión más reciente) y toma la cantidad de su semana/día. Una semana puede cruzar dos períodos.
@@ -163,6 +181,7 @@ async function prgCargarSemana() {
   } catch (e) { console.warn('[prg] pedidos:', e.message); }
   await prgCargarPlan();
   await prgCargarAprobado();
+  _prgHecho = await prgCargarHecho(_prgFechas[0], _prgFechas[6]);
   _prgLineas = prgRecogerLineas();
   _prgCargando = false; prgRender();
 }
@@ -270,8 +289,19 @@ function prgAgregarExtra() {
 }
 function prgQuitarExtra(id) { _prgExtras = _prgExtras.filter(e => e.id !== id); prgGuardar(); prgRender(); }
 function prgCalcularActual() {
-  return prgCalcular(_prgLineas, prgDiaDe, _prgExtras, _prgAjuste, JSON.parse(JSON.stringify(_prgPlan)), _prgFechas);
+  const R = prgCalcular(_prgLineas, prgDiaDe, _prgExtras, _prgAjuste, JSON.parse(JSON.stringify(_prgPlan)), _prgFechas);
+  // lo producido sin estar programado también se ve (aparece con programado 0)
+  Object.keys(_prgHecho).forEach(c => {
+    if (R.prog[c]) return;
+    ['pedido', 'extra', 'aj', 'prog'].forEach(k => { R[k][c] = [0, 0, 0, 0, 0, 0]; });
+    if (!R.plan[c]) R.plan[c] = [0, 0, 0, 0, 0, 0];
+    R.cods.push(c);
+  });
+  return R;
 }
+// Producido de un producto en el día i (0..5) y en la semana
+function prgHechoDia(c, i) { return ((_prgHecho[c] || {})[_prgFechas[i]]) || 0; }
+function prgHechoSem(c) { return Object.keys(_prgHecho[c] || {}).reduce((s, f) => s + (_prgFechas.slice(0, 7).includes(f) ? _prgHecho[c][f] : 0), 0); }
 
 // ── Pantalla ────────────────────────────────────────────────
 function prgRender() {
@@ -326,20 +356,20 @@ function prgRender() {
   h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">3 · Programa de la semana <span class="hint" style="font-weight:400">(lo pedido manda · podés ajustar cada celda)</span></div>`;
   if (!cods.length) h += '<div class="hint">Todavía no hay nada que programar.</div>';
   else {
-    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th></tr></thead><tbody>`;
-    const tot = { plan: 0, prog: 0 };
+    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}">Falta</th></tr></thead><tbody>`;
+    const tot = { plan: 0, prog: 0, hecho: 0 };
     cods.forEach(c => {
-      const p = prgSuma(R.plan[c]), g = prgSuma(R.prog[c]), d = g - p; tot.plan += p; tot.prog += g;
+      const p = prgSuma(R.plan[c]), g = prgSuma(R.prog[c]), d = g - p, hh = prgHechoSem(c); tot.plan += p; tot.prog += g; tot.hecho += hh;
       const celdas = R.prog[c].map((v, i) => {
         const nota = [R.extra[c][i] ? 'extra ' + R.extra[c][i] : '', R.aj[c][i] ? 'ajuste ' + (R.aj[c][i] > 0 ? '+' : '') + R.aj[c][i] : ''].filter(Boolean).join(' · ');
         const marca = R.aj[c][i] || R.extra[c][i];
-        return `<td style="${td};text-align:center"><input type="number" min="0" value="${v}" onchange="prgSetCelda('${esc(c)}',${i},this.value)" style="width:58px;text-align:center;${marca ? 'background:#fef3c7' : ''}" title="${esc(nota || (R.pedido[c][i] ? 'pedidos ' + R.pedido[c][i] : ''))}">${R.plan[c][i] && R.plan[c][i] !== v ? `<div style="font-size:10px;color:#888">plan ${R.plan[c][i]}</div>` : ''}</td>`;
+        return `<td style="${td};text-align:center"><input type="number" min="0" value="${v}" onchange="prgSetCelda('${esc(c)}',${i},this.value)" style="width:58px;text-align:center;${marca ? 'background:#fef3c7' : ''}" title="${esc(nota || (R.pedido[c][i] ? 'pedidos ' + R.pedido[c][i] : ''))}">${R.plan[c][i] && R.plan[c][i] !== v ? `<div style="font-size:10px;color:#888">plan ${R.plan[c][i]}</div>` : ''}${prgHechoDia(c, i) ? `<div style="font-size:11px;font-weight:700;color:${prgHechoDia(c, i) >= v ? '#15803d' : '#b45309'}" title="OP terminadas ese día">✔ ${prgHechoDia(c, i)}</div>` : ''}</td>`;
       }).join('');
-      h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}</td>${celdas}<td style="${td};text-align:center;color:#888">${p || '·'}</td><td style="${td};text-align:center"><b>${g}</b></td><td style="${td};text-align:center;color:${d > 0 ? '#b45309' : d < 0 ? '#2563eb' : '#888'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '='}</td></tr>`;
+      h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}</td>${celdas}<td style="${td};text-align:center;color:#888">${p || '·'}</td><td style="${td};text-align:center"><b>${g}</b></td><td style="${td};text-align:center;color:${d > 0 ? '#b45309' : d < 0 ? '#2563eb' : '#888'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${hh || '·'}</b></td><td style="${td};text-align:center">${g - hh > 0 ? '<span style="color:#b45309">' + (g - hh) + '</span>' : g > 0 ? '✅' : '·'}</td></tr>`;
     });
     const dd = tot.prog - tot.plan;
-    h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5].map(i => `<td style="${td};text-align:center"><b>${cods.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td></tr>`;
-    h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · celdas amarillas = ajuste manual o extra.</div>`;
+    h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5].map(i => `<td style="${td};text-align:center"><b>${cods.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${tot.hecho}</b></td><td style="${td};text-align:center">${Math.max(0, tot.prog - tot.hecho)}</td></tr>`;
+    h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · celdas amarillas = ajuste manual o extra · ✔ = producido (OP terminadas, por su fecha de terminación).</div>`;
   }
   h += '</div>';
 

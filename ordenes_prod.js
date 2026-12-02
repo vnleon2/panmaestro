@@ -751,9 +751,15 @@ async function opgCambiarEstado(id, nuevo) {
     if (!f) return;
     if (!_opgFechaValida(f)) { pmToast('Fecha no válida: usa el formato AAAA-MM-DD', 'err'); return; }
     cambios.fecha_terminacion = f;
+    // Unidades que realmente salieron: alimentan el control del plan (programado contra producido)
+    const uTxt = (prompt('Unidades producidas de ' + o.numero + ' (pedidas: ' + Number(o.unidades) + '):', String(Number(o.unidades))) || '').trim().replace(',', '.');
+    if (!uTxt) return;
+    const u = Number(uTxt);
+    if (!isFinite(u) || u < 0) { pmToast('Unidades no válidas', 'err'); return; }
+    cambios.unidades_producidas = u;
   } else if (o.estado === 'terminada') {
     if (!confirm('¿Reabrir la orden ' + o.numero + '? Deja de contar como producción terminada.')) return;
-    cambios.fecha_terminacion = null;
+    cambios.fecha_terminacion = null; cambios.unidades_producidas = null;
   }
   try {
     await pmDB.update('op_ordenes', id, cambios);

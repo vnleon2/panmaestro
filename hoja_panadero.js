@@ -906,18 +906,25 @@ function _hjpAdoptarOPs(g, rc, base) {
 async function _hjpSincOPs(plan) {
   if (!pmDB.disponible()) return;
   const fecha = _hjpFecha || pmHoy();
-  let cambio = false;
+  let cambio = false, repintar = false;
   for (const g of plan.grupos) {
     const k = g.recCode + '|' + fecha;
     if (_hjpSincHechas[k]) continue;
     _hjpSincHechas[k] = true;
     try {
       const antes = (_hjpSt(g.recCode).ops || []).length;
-      _hjpAdoptarOPs(g, g.recCode, await _hjpOPsEnBase(g, fecha));
+      const base = await _hjpOPsEnBase(g, fecha);
+      _hjpAdoptarOPs(g, g.recCode, base);
       if ((_hjpSt(g.recCode).ops || []).length !== antes) cambio = true;
+      // estado actual de cada OP (para ver cuáles ya se terminaron)
+      (_hjpSt(g.recCode).ops || []).forEach(h => {
+        const o = base.find(x => x.id === h.id); if (!o) return;
+        if (h.estado !== o.estado || h.terminada !== (o.fecha_terminacion || null)) { h.estado = o.estado; h.terminada = o.fecha_terminacion || null; repintar = true; }
+      });
     } catch (e) { delete _hjpSincHechas[k]; console.warn('[hjpSincOPs]', e.message); }
   }
   if (cambio) { pmToast('Esta hoja ya tenía OP emitidas: se enlazaron'); hjpPintarRes(); }
+  else if (repintar) hjpPintarRes();
 }
 
 // ── Panel de lotes de mezcla (pantalla; no se imprime) ─────────
@@ -986,7 +993,7 @@ function _hjpOPsHTML(g, e, rc) {
     const h = hechas.find(x => x.key === d.key);
     return `<div class="hjp-op"><span>Lote ${d.lote}</span><span style="flex:1 1 180px"><b>${pmEsc(d.cod)}</b> · ${pmEsc(d.nombre)}</span>
       <span>${opgF(d.uds)} × ${opgF(d.pesoU)} g</span><span>masa ${opgF(d.masaG)} g</span>
-      <span>${h ? `<b class="hjp-ok">${pmEsc(h.numero)}</b>` : '<span class="hjp-mu">sin emitir</span>'}</span></div>`;
+      <span>${h ? `<b class="hjp-ok">${pmEsc(h.numero)}</b>${h.estado === 'terminada' ? ' ✅ terminada' + (h.terminada ? ' ' + pmEsc(String(h.terminada).slice(5).split('-').reverse().join('/')) : '') : h.estado === 'en_proceso' ? ' ▶ en proceso' : ''}` : '<span class="hjp-mu">sin emitir</span>'}</span></div>`;
   }).join('');
   const avisos = plan.avisos.map(a => `<div class="hjp-mal">⚠ ${pmEsc(a)}</div>`).join('');
   let accion;
