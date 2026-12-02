@@ -38,8 +38,86 @@ let _hjpPlan = null;
 
 function _hjpFilaNueva() { return { key: '', uds: '', peso: '' }; }
 
-function _hjpGuardar() {
+function _hjpLocal() {
   try { localStorage.setItem(HJP_LS, JSON.stringify({ filas: _hjpFilas, fecha: _hjpFecha, lotes: _hjpLotes })); } catch (e) { /* sin almacenamiento */ }
+}
+function _hjpGuardar() { _hjpLocal(); _hjpProgramarSubida(); }
+
+// ── Hoja compartida: una hoja por fecha en la base (hjp_hojas_dia) ──
+// La copia local queda como respaldo; la verdad es la de la base, así la hoja es igual en todos los aparatos.
+// rev evita que dos pantallas se pisen: si la base ya trae una revisión más nueva, se recarga en vez de sobrescribir.
+const HJP_TABLA = 'hjp_hojas_dia';
+const _hjpNube = { rev: null, fecha: '', timer: null, subiendo: false, pendiente: false, ok: true };
+
+function _hjpAplicarFila(r) {
+  _hjpFilas = (Array.isArray(r.filas) ? r.filas : []).map(f => ({ key: String(f.key || ''), uds: f.uds === undefined ? '' : f.uds, peso: f.peso === undefined ? '' : f.peso }));
+  if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
+  _hjpLotes = (r.lotes && typeof r.lotes === 'object') ? r.lotes : {};
+  _hjpNube.rev = r.rev; _hjpNube.fecha = r.fecha;
+  _hjpLocal();
+}
+// Trae la hoja de esa fecha. Devuelve 'hay' | 'vacia' | 'error'.
+async function _hjpBajar(fecha) {
+  if (!pmDB.disponible() || !_hjpNube.ok) return 'error';
+  try {
+    const r = await pmDB.get(HJP_TABLA, { fecha });
+    if (r && r[0]) { _hjpAplicarFila(r[0]); return 'hay'; }
+    _hjpNube.rev = null; _hjpNube.fecha = fecha;
+    return 'vacia';
+  } catch (e) {
+    if (/hjp_hojas_dia|relation|schema/i.test(e.message)) _hjpNube.ok = false;
+    console.warn('[hjpBajar]', e.message);
+    return 'error';
+  }
+}
+function _hjpProgramarSubida() {
+  if (!pmDB.disponible() || !_hjpNube.ok) return;
+  clearTimeout(_hjpNube.timer);
+  _hjpNube.timer = setTimeout(() => { _hjpNube.timer = null; _hjpSubir(); }, 900);
+}
+async function _hjpSubir() {
+  if (_hjpNube.subiendo) { _hjpNube.pendiente = true; return; }
+  _hjpNube.subiendo = true;
+  const fecha = _hjpFecha || pmHoy();
+  let conflicto = false;
+  try {
+    if (_hjpNube.rev === null || _hjpNube.fecha !== fecha) {
+      try { await pmDB.insert(HJP_TABLA, { fecha, filas: _hjpFilas, lotes: _hjpLotes, rev: 1 }, false); _hjpNube.rev = 1; _hjpNube.fecha = fecha; }
+      catch (e) { if (/duplicate|23505|409|already exists/i.test(e.message)) conflicto = true; else throw e; }
+    } else {
+      const r = await pmDB.updateWhere(HJP_TABLA, { fecha, rev: _hjpNube.rev }, { filas: _hjpFilas, lotes: _hjpLotes, rev: _hjpNube.rev + 1 });
+      if (r && r.length) _hjpNube.rev += 1; else conflicto = true;
+    }
+  } catch (e) {
+    if (/hjp_hojas_dia|relation|schema/i.test(e.message)) { _hjpNube.ok = false; pmToast('Para compartir la hoja entre aparatos corré sql_hoja_panadero_dia.sql', 'err', 6000); }
+    console.warn('[hjpSubir]', e.message);
+  }
+  _hjpNube.subiendo = false;
+  if (conflicto) {
+    await _hjpBajar(fecha);
+    pmToast('Otro aparato cambió esta hoja: se cargó la versión más reciente', 'err', 5000);
+    hjpPintarLista(); hjpPintarRes();
+    return;
+  }
+  if (_hjpNube.pendiente) { _hjpNube.pendiente = false; _hjpSubir(); }
+}
+// Al volver a la pantalla: si otro aparato cambió la hoja, se trae (salvo que haya cambios míos sin subir).
+async function _hjpRefrescar() {
+  if (_hjpNube.timer || _hjpNube.subiendo || !pmDB.disponible() || !_hjpNube.ok || _hjpNube.rev === null) return;
+  const fecha = _hjpFecha || pmHoy();
+  try {
+    const r = await pmDB.get(HJP_TABLA, { fecha });
+    if (r && r[0] && r[0].rev > _hjpNube.rev && !_hjpNube.timer && !_hjpNube.subiendo) {
+      _hjpAplicarFila(r[0]); hjpPintarLista(); hjpPintarRes();
+      pmToast('Hoja actualizada desde otro aparato');
+    }
+  } catch (e) { /* sin red: se sigue con la copia local */ }
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('visibilitychange', () => {
+    const pg = document.getElementById('pg-hoja');
+    if (document.visibilityState === 'visible' && pg && pg.classList.contains('on')) _hjpRefrescar();
+  });
 }
 function _hjpCargar() {
   try {
@@ -1011,6 +1089,11 @@ async function hjpInit() {
   if (!_hjpFilas.length) _hjpCargar();
   if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
   if (!_hjpFecha) _hjpFecha = pmHoy();
+  // La hoja de la base manda: si ya existe la de esta fecha se usa; si no, la local sube y queda compartida.
+  if (!_hjpNube.timer && !_hjpNube.subiendo) {
+    const est = await _hjpBajar(_hjpFecha);
+    if (est === 'vacia') _hjpProgramarSubida();
+  }
   if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache) {
     try { await _sbCosteoCargar(); } catch (e) { console.warn('[hjpInit]', e.message); }
   }
@@ -1036,7 +1119,15 @@ function hjpSet(i, campo, valor) {
 let _hjpResT = null;
 function _hjpResDiferido() { clearTimeout(_hjpResT); _hjpResT = setTimeout(hjpPintarRes, 180); }
 
-function hjpFechaSet(v) { _hjpFecha = v || pmHoy(); _hjpGuardar(); hjpPintarRes(); }
+async function hjpFechaSet(v) {
+  _hjpFecha = v || pmHoy();
+  _hjpLocal();
+  const est = await _hjpBajar(_hjpFecha);
+  if (est === 'hay') { hjpPintarLista(); hjpPintarRes(); return; }
+  // Fecha sin hoja guardada: se conservan los panes pero no el visto bueno, las OP ni las hojas de control de otra fecha
+  _hjpLotes = {}; _hjpNube.rev = null; _hjpNube.fecha = _hjpFecha;
+  _hjpGuardar(); hjpPintarRes();
+}
 
 function hjpAgregar() {
   _hjpFilas.push(_hjpFilaNueva());
