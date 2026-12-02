@@ -51,6 +51,10 @@ async function hcpInit() {
   if (_hcp.cur) { hcpAbrir(_hcp.cur.id); } else { hcpRenderLista(); }
 }
 
+// «← Hojas»: sale de la hoja abierta y muestra la lista (con «Nueva hoja» y «Hoja en blanco»).
+// hcpInit() reabre la hoja actual si la hay, por eso aquí se suelta primero.
+function hcpVolver() { _hcp.cur = null; return hcpInit(); }
+
 // ── Lista ───────────────────────────────────────────────────────
 function hcpRenderLista() {
   _hcp.cur = null;
@@ -138,7 +142,7 @@ function hcpRenderDetalle() {
 
   document.getElementById('hcp-main').innerHTML = `
   <div class="row" style="margin-bottom:10px">
-    <button class="btn btn-out btn-sm" onclick="hcpInit()">← Hojas</button>
+    <button class="btn btn-out btn-sm" onclick="hcpVolver()">← Hojas</button>
     <b style="font-size:16px;align-self:center">${pmEsc(h.numero)}</b>
     <button class="btn btn-out btn-sm" onclick="hcpImprimir(false)">🖨️ Imprimir</button>
     <select style="width:auto" onchange="hcpGuardar('estado', this.value, 'text')">
