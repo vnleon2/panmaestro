@@ -10,14 +10,37 @@ function recetarioRender() {
   document.getElementById('rec-vista').style.display = 'none';
 }
 
+// Búsqueda sin tildes ni mayúsculas
+function _recNorm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+// Panes (y galletas) que usan cada receta: recCode → [{cod, nombre}]
+function _recetarioPanesPorReceta() {
+  const m = new Map();
+  try {
+    _exItems().forEach(i => {
+      if (!i.recCode) return;
+      const k = String(i.recCode).toUpperCase();
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push({ cod: String(i.cod || ''), nombre: i.nombre || '' });
+    });
+  } catch (e) { /* sin catálogo: solo se busca por receta */ }
+  return m;
+}
+
 function recetarioFiltrar() {
-  const q   = (document.getElementById('rec-sel-search').value||'').toLowerCase().trim();
+  const q   = _recNorm((document.getElementById('rec-sel-search').value||'').trim());
   const cat = document.getElementById('rec-sel-cat').value||'';
+  const panes = _recetarioPanesPorReceta();
+  const panesDe = r => panes.get(String(r.code || '').toUpperCase()) || [];
   // Only R-type recipes (not raw GM) — SESIÓN 11: ahora leído de Supabase
   let list = _sbRecLista().filter(r => r.code && r.code.startsWith('R-'));
-  if (q)   list = list.filter(r =>
-    (r.name||'').toLowerCase().includes(q) || (r.code||'').toLowerCase().includes(q)
-  );
+  // Encuentra la receta por su nombre/código O por el nombre/código del pan que produce
+  const porPan = new Set();
+  if (q)   list = list.filter(r => {
+    if (_recNorm(r.name).includes(q) || _recNorm(r.code).includes(q)) return true;
+    if (panesDe(r).some(p => _recNorm(p.nombre).includes(q) || _recNorm(p.cod).includes(q))) { porPan.add(r.id); return true; }
+    return false;
+  });
   if (cat) list = list.filter(r => r.cat === cat);
   list.sort((a,b) => (a.code||'').localeCompare(b.code||''));
 
@@ -40,8 +63,20 @@ function recetarioFiltrar() {
       <span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--gold2)">${r.code}</span>
       <span style="font-weight:600">${icon} ${r.name}</span>
       <span style="font-size:10px;color:var(--cream2)">${r.totalMass||1000}g · ${c.totalMerma>0?pmMoney(Math.round(c.totalMerma)):'sin costo'}</span>
+      ${_recPanesLinea(panesDe(r), q, porPan.has(r.id))}
     </button>`;
   }).join('');
+}
+
+// Línea "Pan: A, B" bajo la receta; los panes que coinciden con la búsqueda van primero y en dorado
+function _recPanesLinea(lista, q, porPan) {
+  if (!lista.length) return '';
+  const coincide = p => q && (_recNorm(p.nombre).includes(q) || _recNorm(p.cod).includes(q));
+  const ord = lista.slice().sort((a, b) => (coincide(b) ? 1 : 0) - (coincide(a) ? 1 : 0));
+  const vis = ord.slice(0, 3).map(p => coincide(p)
+    ? '<b style="color:var(--gold2)">' + pmEsc(p.nombre) + '</b>' : pmEsc(p.nombre));
+  const mas = ord.length > 3 ? ' +' + (ord.length - 3) : '';
+  return '<span style="font-size:10px;color:var(--cream2);max-width:220px;white-space:normal">🍞 ' + vis.join(' · ') + mas + '</span>';
 }
 
 let _recVistaModo = 'escalador'; // 'escalador' | 'prefermentos' | 'amasado'
