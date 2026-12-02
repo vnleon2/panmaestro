@@ -190,12 +190,29 @@ function hjpSincronizarCostos(docs) {
   return docs;
 }
 
+// Cambia la primera relación «a: b: c» que aparece en un nombre por la ajustada (respeta el estilo «1: 3: 3»).
+function _hjpRenombrarRel(txt, rel) {
+  const n = x => String(Math.round(x * 100) / 100);
+  return String(txt || '').replace(/\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?/, [rel.a, rel.b, rel.c].map(n).join(': '));
+}
+
 // Documentos de UN lote de mezcla (loteG gramos de masa a mezclar), con la relación del levain si se cambió.
 function hjpDocsLote(g, loteG, rel) {
   const f = g.masaMezclarG > 0 ? loteG / g.masaMezclarG : 0;
   const docs = hjpEscalarDocs(g.docs, f);
   if (rel && rel.a > 0 && rel.b > 0 && rel.c > 0) {
-    docs.filter(d => d.tipo === 'masa_madre' && hjpPartesMM(d)).forEach(d => hjpAplicarRelacion(d, rel.a, rel.b, rel.c));
+    docs.filter(d => d.tipo === 'masa_madre' && hjpPartesMM(d)).forEach(d => {
+      const form = hjpRelacion(d);   // la de la fórmula (maestro), antes de ajustar
+      hjpAplicarRelacion(d, rel.a, rel.b, rel.c);
+      d.ajuste = { rel: { a: rel.a, b: rel.b, c: rel.c }, form };
+      // El nombre de la subreceta lleva la relación escrita («Mm 1: 5: 5 Base…»): se reescribe con la ajustada,
+      // tanto en su título como en la línea que la representa en la receta de primer nivel.
+      const viejo = String(d.titulo || '').replace(/^[^·]*· ?/, '');
+      d.titulo = _hjpRenombrarRel(d.titulo, rel);
+      docs.forEach(o => (o.lineas || []).forEach(l => {
+        if (l.es_sub && l.nota === d.sufijo) l.ingrediente = _hjpRenombrarRel(l.ingrediente, rel);
+      }));
+    });
     hjpSincronizarCostos(docs);
   }
   return docs;
@@ -294,9 +311,14 @@ function hjpOPsPlan(g) {
     filas.forEach(x => {
       const share = x.gramos / tot;
       const docs = hjpEscalarDocs(inf.docs, share);
+      let ajuste = '';
+      docs.forEach(d => {
+        if (!d.ajuste) return;
+        ajuste = 'Levain ' + _hjpRelTxt(d.ajuste.rel) + ' (fórmula ' + _hjpRelTxt(d.ajuste.form) + ')';
+      });
       drafts.push({
         key: x.key, lote: j + 1, nLotes: e.lotes.length, cod: x.p.cod, nombre: x.p.nombre, uds: x.uds, pesoU: x.p.pesoU,
-        masaG: opgR2(lg * share), merma: g.mermaPct, docs,
+        masaG: opgR2(lg * share), merma: g.mermaPct, docs, ajuste,
         costo: opgR2(docs.filter(d => !d.en_principal).reduce((a, d) => a + (d.costo_std || 0), 0))
       });
     });
@@ -343,7 +365,7 @@ async function hjpEmitirOPs(rc) {
       const c = { b: { docs: d.docs, orden: {
         producto_cod: d.cod, producto_nombre: d.nombre, receta_code: g.recCode, receta_nombre: g.recNombre,
         unidades: d.uds, peso_unidad_g: d.pesoU, masa_cruda_g: d.masaG, merma_pct: d.merma || 0,
-        costo_std_total: d.costo, notas: 'Lote ' + d.lote + ' de ' + d.nLotes + ' · Hoja del panadero'
+        costo_std_total: d.costo, notas: 'Lote ' + d.lote + ' de ' + d.nLotes + ' · Hoja del panadero' + (d.ajuste ? ' · ' + d.ajuste : '')
       } } };
       const r = await opgEmitir({ fecha }, c);
       hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: r.orden.numero });
@@ -392,6 +414,7 @@ const _HJP_CSS = `
 .hjp-meta div:last-child{border-right:none}
 .hjp-meta small{display:block;font-size:10px;color:#4A5058}
 .hjp-meta b{font-size:14px}
+.hjp-aj{border:1px solid #B26A00;background:#FFF4E0;color:#7A4800;padding:4px 8px;margin:0 0 4px;font-size:11px}
 .hjp-err{border:1px solid #B3261E;color:#B3261E;padding:6px 9px;margin:8px 0;font-size:12px}
 .hjp-obs{border:1px solid #111418;margin-top:14px;min-height:70px;padding:6px 9px;font-size:10px;color:#4A5058}
 @media (max-width:640px){.hjp-meta{grid-template-columns:repeat(2,1fr)}.hjp-meta div:nth-child(2){border-right:none}.hjp-meta div{border-bottom:1px solid #111418}}
@@ -412,7 +435,9 @@ function _hjpDocHTML(doc, docs) {
     const pct = l.pct_panadero === null || l.pct_panadero === undefined ? '—' : opgF(l.pct_panadero);
     return `<tr><td>${pmEsc(l.ingrediente)}${nota}</td><td class="n">${pct}</td><td class="n"><b>${opgF(l.cant_std_g)}</b></td><td class="ck"></td></tr>`;
   }).join('');
-  return `<div class="hjp-doc"><div class="hjp-h3">${titulo}</div>
+  const aviso = doc.ajuste
+    ? `<div class="hjp-aj">Prepara el levain en relación <b>${pmEsc(_hjpRelTxt(doc.ajuste.rel))}</b> (masa madre : harina : agua), como indican los gramos de abajo.</div>` : '';
+  return `<div class="hjp-doc"><div class="hjp-h3">${titulo}</div>${aviso}
     <table class="hjp-t"><thead><tr><th>Ingrediente</th><th class="n">${base === 'harina' ? '% panadero' : '% del total'}</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
       ${filas}
       <tr class="tot"><td>Total</td><td class="n"></td><td class="n">${opgF(opgSumG(lineas))}</td><td></td></tr>
@@ -448,6 +473,8 @@ function _hjpHojaHTML(plan) {
 
   // Una página por receta: primer nivel y, debajo, cada subreceta con su 100 %
   // (es la receta con la MASA TOTAL; si hay lotes con visto bueno, siguen sus páginas por lote)
+  // Documentos de la receta con la masa total y, si se cambió, la relación del levain de esta hoja
+  const docsTotal = g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel);
   const porReceta = plan.grupos.map(g => `<section class="hjp-rec">
     ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado ? 'TOTAL' : '')}
     <div class="hjp-meta">
@@ -457,7 +484,7 @@ function _hjpHojaHTML(plan) {
       <div><small>Masa a mezclar</small><b>${opgF(g.masaMezclarG)} g · ${_hjpKg(g.masaMezclarG)}</b></div>
     </div>
     ${g.errores.length ? `<div class="hjp-err">⚠ La fórmula no cuadró, no la uses sin revisar: ${pmEsc(g.errores.join('; '))}</div>` : ''}
-    ${g.docs.map(doc => _hjpDocHTML(doc, g.docs)).join('')}
+    ${docsTotal(g).map((doc, i, arr) => _hjpDocHTML(doc, arr)).join('')}
     <div class="hjp-obs">Observaciones</div>
   </section>${_hjpLotesHTML(g, tituloRec)}`).join('');
 
