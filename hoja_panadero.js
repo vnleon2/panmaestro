@@ -190,6 +190,12 @@ function hjpSincronizarCostos(docs) {
   return docs;
 }
 
+// Cambia la primera relación «a: b: c» que aparece en un nombre por la ajustada (respeta el estilo «1: 3: 3»).
+function _hjpRenombrarRel(txt, rel) {
+  const n = x => String(Math.round(x * 100) / 100);
+  return String(txt || '').replace(/\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?\s*:\s*\d+(?:[.,]\d+)?/, [rel.a, rel.b, rel.c].map(n).join(': '));
+}
+
 // Documentos de UN lote de mezcla (loteG gramos de masa a mezclar), con la relación del levain si se cambió.
 function hjpDocsLote(g, loteG, rel) {
   const f = g.masaMezclarG > 0 ? loteG / g.masaMezclarG : 0;
@@ -199,6 +205,13 @@ function hjpDocsLote(g, loteG, rel) {
       const form = hjpRelacion(d);   // la de la fórmula (maestro), antes de ajustar
       hjpAplicarRelacion(d, rel.a, rel.b, rel.c);
       d.ajuste = { rel: { a: rel.a, b: rel.b, c: rel.c }, form };
+      // El nombre de la subreceta lleva la relación escrita («Mm 1: 5: 5 Base…»): se reescribe con la ajustada,
+      // tanto en su título como en la línea que la representa en la receta de primer nivel.
+      const viejo = String(d.titulo || '').replace(/^[^·]*· ?/, '');
+      d.titulo = _hjpRenombrarRel(d.titulo, rel);
+      docs.forEach(o => (o.lineas || []).forEach(l => {
+        if (l.es_sub && l.nota === d.sufijo) l.ingrediente = _hjpRenombrarRel(l.ingrediente, rel);
+      }));
     });
     hjpSincronizarCostos(docs);
   }
