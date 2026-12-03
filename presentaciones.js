@@ -23,6 +23,10 @@
 
 const PRS_PASO_PRECIO = 50;   // el precio sugerido se redondea a múltiplos de ₡50
 
+const PRS_MARGEN_DEF = 40;    // % de margen sobre el precio de venta (precio = costo total ÷ (1 − margen))
+
+let _prsCtx = null;   // { porKg, n } conversión + gastos por kg, promedio de los productos con costo completo
+
 let _prs = null;   // { tipo, nombre, rec, filas:[{peso,precio,auto}], familia:[...], limpiarForm }
 
 // ── Lógica pura (se prueba sin pantalla) ───────────────────────
@@ -32,6 +36,48 @@ function _prsSugerirPrecio(refPeso, refPrecio, peso, paso) {
   const rp = Number(refPeso), rpr = Number(refPrecio), p = Number(peso), st = paso || PRS_PASO_PRECIO;
   if (!(rp > 0) || !(rpr > 0) || !(p > 0)) return 0;
   return Math.round((rpr / rp * p) / st) * st;
+}
+
+// Precio que garantiza el margen sobre el costo total, redondeado hacia arriba al paso. 0 si falta algo.
+function _prsPrecioPorMargen(costoTotal, margen, paso) {
+  const c = Number(costoTotal), m = Number(margen), st = paso || PRS_PASO_PRECIO;
+  if (!(c > 0) || !(m >= 0) || m >= 95) return 0;
+  return Math.ceil((c / (1 - m / 100)) / st) * st;
+}
+
+// Costo total estimado de UNA pieza de `peso` g con la receta `recCod`:
+// materiales (receta con merma × peso) + conversión y gastos (₡/kg promedio de los productos ya costeados).
+// El empaque no entra (depende de cada producto). null si la receta no es costeable.
+function _prsCostoPieza(recCod, peso, ctx) {
+  const w = Number(peso);
+  if (!recCod || !(w > 0) || typeof _sbRecLista !== 'function') return null;
+  const r = (_sbRecLista() || []).find(x => x.code === recCod);
+  if (!r) return null;
+  const c = pmCostoReceta(r);
+  if (!c || !(c.totalMerma > 0) || !(c.mass > 0)) return null;
+  const mat = c.totalMerma / c.mass * w;
+  const otros = ctx && ctx.porKg > 0 ? ctx.porKg * w / 1000 : null;
+  return { mat, otros, total: otros === null ? null : mat + otros };
+}
+
+// Carga (una vez por sesión) los datos del módulo de Costos y saca la conversión + gastos por kg.
+async function _prsCargarCostos() {
+  if (_prsCtx) return _prsCtx;
+  let porKg = null, n = 0;
+  try {
+    if (typeof cstRepCalcular === 'function' && pmDB.disponible()) {
+      await cstCfgCargar(); await cstPersonalDatos(); await cstPerCargar(); await cstRutDatos();
+      await cstEmpCargarMaestros(); cstPerInicial(); await cstTasCargar();
+      let suma = 0, kg = 0;
+      cstRepCalcular().forEach(f => {
+        if (f.completo && f.conv !== null && f.capa2 !== null && f.kgPz > 0) { suma += f.conv + f.capa2; kg += f.kgPz; n++; }
+      });
+      if (kg > 0) porKg = suma / kg;
+    }
+  } catch (e) { console.warn('[prs costos]', e.message); }
+  const ctx = { porKg, n };
+  if (porKg !== null) _prsCtx = ctx;   // si falló no se cachea: reintenta la próxima vez
+  return ctx;
 }
 
 function _prsListaTipo(tipo) { return (tipo === 'pan' ? G.tiposPan : G.tiposGalleta) || []; }
@@ -90,7 +136,10 @@ function _prsRecalcAuto(st) {
   const ref = _prsReferencia(st);
   st.filas.forEach(f => {
     if (f.auto || !(Number(f.precio) > 0)) {
-      const s = ref ? _prsSugerirPrecio(ref.peso, ref.precio, f.peso, PRS_PASO_PRECIO) : 0;
+      let s = 0;
+      const cp = st.ctx ? _prsCostoPieza(st.rec, f.peso, st.ctx) : null;
+      if (cp && cp.total) s = _prsPrecioPorMargen(cp.total, st.margen, PRS_PASO_PRECIO);
+      if (!s) s = ref ? _prsSugerirPrecio(ref.peso, ref.precio, f.peso, PRS_PASO_PRECIO) : 0;
       f.precio = s || '';
       f.auto = !!s;
     }
@@ -121,8 +170,19 @@ async function prsDesdeFormulario(tipo) {
   });
 }
 
+// Desde Costeo: con la receta abierta, "Crear pan". Nombre sugerido = nombre de la receta.
+async function prsDesdeReceta(id) {
+  const r = (typeof _sbRecLista === 'function' ? _sbRecLista() : []).find(x => String(x.id) === String(id));
+  if (!r) { pmToast('No encontré la receta', 'err'); return; }
+  const gall = /gall/i.test(String(r.cat || ''));
+  await _prsAbrir(gall ? 'galleta' : 'pan', { nombre: r.name || '', rec: r.code || '', desdeReceta: true, filas: [{ peso: '', precio: '', auto: false }] });
+}
+
 async function _prsAbrir(tipo, ini) {
-  _prs = { tipo, nombre: ini.nombre || '', rec: ini.rec || '', filas: ini.filas, familia: [], limpiarForm: !!ini.limpiarForm, guardando: false };
+  pmToast('Calculando costos…');
+  const ctx = await _prsCargarCostos();
+  _prs = { tipo, nombre: ini.nombre || '', rec: ini.rec || '', filas: ini.filas, familia: [], limpiarForm: !!ini.limpiarForm, guardando: false,
+    desdeReceta: !!ini.desdeReceta, margen: PRS_MARGEN_DEF, ctx: ctx && ctx.porKg > 0 ? ctx : null };
   _prs.familia = _prsFamilia(tipo, _prs.nombre);
   _prsRecalcAuto(_prs);
   const recetas = await _prsRecetas();
@@ -135,19 +195,29 @@ async function _prsAbrir(tipo, ini) {
     '<option value="' + pmEsc(r.code) + '"' + (r.code === _prs.rec ? ' selected' : '') + '>' + pmEsc(r.name) + ' · ' + pmEsc(r.code) + '</option>').join('');
   ov.innerHTML =
     '<div class="card" style="max-width:560px;width:100%;max-height:92vh;overflow:auto;background:#fff;padding:16px">' +
-      '<div style="font-weight:700;font-size:15px;margin-bottom:10px">＋ Presentaciones de ' + (tipo === 'pan' ? 'pan' : 'galleta') + '</div>' +
+      '<div id="prs-titulo" style="font-weight:700;font-size:15px;margin-bottom:10px">＋ Presentaciones de ' + (tipo === 'pan' ? 'pan' : 'galleta') + '</div>' +
+      (_prs.desdeReceta ?
+        '<div style="display:flex;gap:8px;margin-bottom:10px">' +
+          '<div style="flex:1"><label style="font-size:11px;color:var(--cream2)">Crear como</label>' +
+            '<select id="prs-tipo" style="' + inp + '" onchange="prsTipo(this.value)"><option value="pan"' + (tipo === 'pan' ? ' selected' : '') + '>Pan</option><option value="galleta"' + (tipo === 'galleta' ? ' selected' : '') + '>Galleta</option></select></div>' +
+          '<div style="flex:1"><label style="font-size:11px;color:var(--cream2)">¿Cuántos tamaños?</label>' +
+            '<input id="prs-cant" type="number" min="1" max="8" step="1" style="' + inp + '" value="' + _prs.filas.length + '" onchange="prsCantidad(this.value)"></div>' +
+        '</div>' : '') +
       '<label style="font-size:11px;color:var(--cream2)">Nombre (sin el peso)</label>' +
       '<input id="prs-nom" type="text" style="' + inp + '" value="' + pmEsc(_prs.nombre) + '" oninput="prsNombre(this.value)" placeholder="Pan de Masa Madre Integral">' +
       '<div id="prs-fam" style="font-size:11px;color:var(--cream2);margin:4px 0 8px"></div>' +
       '<label style="font-size:11px;color:var(--cream2)">Receta (la misma para todas las presentaciones)</label>' +
-      '<select id="prs-rec" style="' + inp + ';margin-bottom:10px" onchange="_prs.rec=this.value">' + recOpts + '</select>' +
+      '<select id="prs-rec" style="' + inp + ';margin-bottom:10px" onchange="prsRec(this.value)">' + recOpts + '</select>' +
+      '<div style="display:flex;gap:8px;align-items:center;margin:-4px 0 4px"><label style="font-size:11px;color:var(--cream2)">Margen sobre el precio %</label>' +
+        '<input id="prs-margen" type="number" min="0" max="90" step="any" style="' + inp + ';width:80px" value="' + _prs.margen + '" oninput="prsMargen(this.value)"></div>' +
+      '<div id="prs-costo-nota" style="font-size:11px;color:var(--cream2);margin-bottom:8px"></div>' +
       '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
         '<th style="text-align:left;font-size:11px;color:var(--cream2);padding:2px 4px;width:90px">Peso g</th>' +
         '<th style="text-align:left;font-size:11px;color:var(--cream2);padding:2px 4px;width:110px">Precio ₡</th>' +
         '<th style="text-align:left;font-size:11px;color:var(--cream2);padding:2px 4px">Quedará como</th><th></th></tr></thead>' +
         '<tbody id="prs-filas"></tbody></table>' +
       '<div style="margin-top:8px"><button class="btn btn-out btn-sm" onclick="prsAddFila()">＋ Presentación</button></div>' +
-      '<div style="font-size:11px;color:var(--cream2);margin-top:8px">El precio se sugiere proporcional a los gramos de la primera presentación (en amarillo); escribí otro si querés. Cada presentación se crea como un producto con su propio código.</div>' +
+      '<div style="font-size:11px;color:var(--cream2);margin-top:8px">El precio sugerido (en amarillo) sale del costo total con el margen elegido; sin costo disponible, es proporcional a los gramos de la primera presentación. Escribí otro si querés. Cada presentación se crea como un producto con su propio código.</div>' +
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
         '<button class="btn btn-out" onclick="prsCerrar()">Cancelar</button>' +
         '<button class="btn btn-gold" id="prs-guardar" onclick="prsGuardar()">💾 Guardar todas</button></div>' +
@@ -155,6 +225,7 @@ async function _prsAbrir(tipo, ini) {
   document.body.appendChild(ov);
   prsRenderFilas();
   _prsRenderFamilia();
+  _prsRenderNota();
   if (!_prs.nombre) document.getElementById('prs-nom')?.focus();
 }
 
@@ -176,8 +247,25 @@ function prsNombre(v) {
   _prsActualizarTodo();
 }
 
-function prsAddFila() { _prs.filas.push({ peso: '', precio: '', auto: false }); prsRenderFilas(); }
-function prsDelFila(i) { _prs.filas.splice(i, 1); _prsRecalcAuto(_prs); prsRenderFilas(); }
+function prsRec(v) { _prs.rec = v; _prsRecalcAuto(_prs); _prsActualizarTodo(); }
+function prsMargen(v) { _prs.margen = Math.min(90, Math.max(0, parseFloat(v) || 0)); _prsRecalcAuto(_prs); _prsActualizarTodo(); }
+function prsTipo(v) {
+  _prs.tipo = v === 'galleta' ? 'galleta' : 'pan';
+  _prs.familia = _prsFamilia(_prs.tipo, _prs.nombre);
+  const t = document.getElementById('prs-titulo'); if (t) t.textContent = '＋ Presentaciones de ' + (_prs.tipo === 'pan' ? 'pan' : 'galleta');
+  _prsRenderFamilia(); _prsActualizarTodo();
+}
+function prsCantidad(v) {
+  const n = Math.min(8, Math.max(1, parseInt(v, 10) || 1));
+  while (_prs.filas.length < n) _prs.filas.push({ peso: '', precio: '', auto: false });
+  if (_prs.filas.length > n) _prs.filas.length = n;
+  const el = document.getElementById('prs-cant'); if (el) el.value = n;
+  _prsRecalcAuto(_prs); prsRenderFilas();
+}
+
+function _prsSyncCant() { const el = document.getElementById('prs-cant'); if (el && _prs) el.value = _prs.filas.length; }
+function prsAddFila() { _prs.filas.push({ peso: '', precio: '', auto: false }); _prsSyncCant(); prsRenderFilas(); }
+function prsDelFila(i) { _prs.filas.splice(i, 1); _prsRecalcAuto(_prs); _prsSyncCant(); prsRenderFilas(); }
 
 function prsPeso(i, v) {
   _prs.filas[i].peso = parseFloat(v) || '';
@@ -222,8 +310,28 @@ function _prsActualizarTodo(foco) {
     const rep = p > 0 && vistos[p] > 1;
     pv.innerHTML = (existe || rep)
       ? '<span style="color:var(--red)">⚠ ' + (existe ? 'ya existe con ese peso' : 'peso repetido') + '</span>'
-      : (p > 5 ? pmEsc(pmNombreProd(_prs.nombre || '…', p)) + ' <span style="font-family:\'DM Mono\',monospace;font-size:10px;color:var(--gold3)">' + cods[i] + '</span>' : '<span style="color:var(--cream2)">—</span>');
+      : (p > 5 ? pmEsc(pmNombreProd(_prs.nombre || '…', p)) + ' <span style="font-family:\'DM Mono\',monospace;font-size:10px;color:var(--gold3)">' + cods[i] + '</span>' + _prsLineaCosto(f) : '<span style="color:var(--cream2)">—</span>');
   });
+}
+
+// Costo estimado y margen real de una fila (texto chico bajo el nombre)
+function _prsLineaCosto(f) {
+  const cp = _prs.ctx ? _prsCostoPieza(_prs.rec, f.peso, _prs.ctx) : null;
+  if (!cp || !cp.total) return '';
+  const precio = Number(f.precio);
+  const mg = precio > 0 ? (precio - cp.total) / precio * 100 : null;
+  const iva = precio > 0 ? precio * (1 + pmIvaPct() / 100) : 0;
+  return '<div style="font-size:10px;color:var(--cream2)">Costo ' + pmMoney(Math.round(cp.total)) +
+    (mg !== null ? ' · margen <b style="color:' + (mg >= _prs.margen - 0.5 ? 'var(--green)' : 'var(--red)') + '">' + mg.toFixed(1) + ' %</b>' : '') +
+    (iva ? ' · con IVA ' + pmMoney(Math.round(iva)) : '') + '</div>';
+}
+
+function _prsRenderNota() {
+  const el = document.getElementById('prs-costo-nota');
+  if (!el || !_prs) return;
+  el.innerHTML = _prs.ctx
+    ? 'Costo total estimado = materiales de la receta (con merma) + conversión y gastos de ' + pmMoney(Math.round(_prs.ctx.porKg)) + '/kg (promedio de ' + _prs.ctx.n + ' productos ya costeados). Sin empaque.'
+    : '<span style="color:var(--red)">No hay datos de Costos para estimar el costo total (rutas, tarifas); el precio se sugiere proporcional.</span>';
 }
 
 async function prsGuardar() {

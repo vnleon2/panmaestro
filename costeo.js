@@ -274,6 +274,7 @@ function recCard(r, _sharedCache) {
       <div style="margin-top:10px;display:flex;gap:6px">
         <button class="btn btn-out btn-sm" onclick="recEditar('${r.id}')">✏️ Editar</button>
         <button class="btn btn-out btn-sm" onclick="recClonar('${r.id}')">📋 Clonar</button>
+        <button class="btn btn-gold btn-sm" onclick="prsDesdeReceta('${r.id}')">🍞 Crear pan</button>
         <button class="btn btn-red btn-sm" onclick="recEliminar('${r.id}')">🗑 Eliminar</button>
       </div>
     </div>
