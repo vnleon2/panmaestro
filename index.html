@@ -110,7 +110,9 @@
         <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
         <button class="ntab" data-tab="pg-costos-activos" onclick="showTab('pg-costos-activos');pmCloseNav()">📦 Activos depreciables</button>
         <button class="ntab" data-tab="pg-costos-resbud" onclick="showTab('pg-costos-resbud');pmCloseNav()">📊 Resultados presupuestarios</button>
+        <div class="drop-h">Variaciones de costo</div>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
+        <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
         <div class="drop-h">Módulo de costos · 1 · Datos base</div>
         <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
         <button class="ntab" data-tab="pg-costos-personal" onclick="showTab('pg-costos-personal');pmCloseNav()">👥 Personal</button>
@@ -2526,6 +2528,24 @@
   <div id="cstvb-tabla"></div>
 </div>
 
+<!-- ═══ 💲 Costos · Variaciones de costo · Consumo de materiales ═══ -->
+<div class="page" id="pg-costos-varmat">
+  <div class="pg-title">🌾 Consumo de materiales contra el Budget</div>
+  <div class="pg-sub">Variación de volumen de materiales a costo estándar: lo realmente vendido (= producido) valorado al costo estándar de la receta, contra lo presupuestado en el Budget de ventas. Por categoría de mercadeo y, debajo, los productos</div>
+  <div class="card">
+    <div class="ctitle">Mes</div>
+    <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="col" style="flex:2"><label>Mes a comparar</label><select id="cstvm-mes" onchange="cstVmElegirMes(this.value)"></select></div>
+      <div id="cstvm-orden"></div>
+      <button class="btn btn-gold btn-sm" onclick="cstVmGuardar()">💾 Guardar el mes</button>
+    </div>
+    <div id="cstvm-guardado" style="margin-top:6px"></div>
+  </div>
+  <div class="stats" id="cstvm-stats"></div>
+  <div id="cstvm-avisos"></div>
+  <div id="cstvm-tabla"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Costo unitario y precio sugerido ═══ -->
 <div class="page" id="pg-costos-unitarios">
   <div class="pg-title">🏷️ Costo unitario y precio sugerido</div>
@@ -2694,6 +2714,7 @@
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
+<script src="costos_varmat.js?v=20261203a"></script>
 <script src="costos_unitarios.js?v=20261114j"></script>
 <script src="mps_forecast.js?v=20261201a"></script>
 <script src="mps_proyectado.js?v=20261201a"></script>

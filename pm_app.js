@@ -76,7 +76,7 @@ function showTab(id, desdeAtras) {
     'pg-com':'COMERCIAL','pg-promo':'PROMOCIONAL','pg-reversos':'REVERSOS','pg-prod':'PRODUCCIÓN','pg-rep':'REPORTES',
     'pg-gastos':'GASTOS','pg-costeo':'COSTEO','pg-hid':'HIDRATACIÓN',
     'app-inner':'MAESTROS','pg-rec':'RECETARIO','pg-gmrec':'GLUTEN MORGEN',
-    'pg-etiquetas':'ETIQUETAS','pg-mercadeo':'MERCADEO','pg-ventas-reales':'VENTAS REALES','pg-reporte-ventas':'REPORTE DE VENTAS','pg-reporte-prod':'REPORTE DE PRODUCCIÓN','pg-cierre':'CIERRE DE MES','pg-listado-prod':'PEDIDOS POR PRODUCIR','pg-tienda':'TIENDA WEB','pg-mps':'MPS','pg-opgen':'ÓRDENES','pg-hoja':'HOJA PANADERO','pg-hoja-control':'CONTROL PROCESO','pg-programacion':'PROGRAMACIÓN','pg-ing-estandar':'ING. INDUSTRIAL','pg-ing-horno':'ING. INDUSTRIAL','pg-ing-equipos':'ING. INDUSTRIAL','pg-presupuesto':'PRESUPUESTO','pg-depuracion':'DEPURACIÓN','pg-simulador':'SIMULADOR','pg-molde':'MASA POR MOLDE','pg-crq':'DÓNDE SE USA','pg-empaques':'COSTOS','pg-costos-config':'COSTOS','pg-costos-maestros':'COSTOS','pg-costos-personal':'COSTOS','pg-costos-laboral':'COSTOS','pg-costos-gastos':'COSTOS','pg-costos-capacidad':'COSTOS','pg-costos-rutas':'COSTOS','pg-costos-plan':'COSTOS','pg-costos-tarifas':'COSTOS','pg-costos-reportes':'COSTOS','pg-costos-equilibrio':'COSTOS','pg-costos-budget':'COSTOS','pg-costos-compras':'COSTOS','pg-costos-nomest':'COSTOS','pg-costos-gasbud':'COSTOS','pg-costos-activos':'COSTOS','pg-costos-resbud':'COSTOS','pg-costos-varbud':'COSTOS','pg-costos-unitarios':'COSTOS','pg-costos-consulta':'COSTOS'
+    'pg-etiquetas':'ETIQUETAS','pg-mercadeo':'MERCADEO','pg-ventas-reales':'VENTAS REALES','pg-reporte-ventas':'REPORTE DE VENTAS','pg-reporte-prod':'REPORTE DE PRODUCCIÓN','pg-cierre':'CIERRE DE MES','pg-listado-prod':'PEDIDOS POR PRODUCIR','pg-tienda':'TIENDA WEB','pg-mps':'MPS','pg-opgen':'ÓRDENES','pg-hoja':'HOJA PANADERO','pg-hoja-control':'CONTROL PROCESO','pg-programacion':'PROGRAMACIÓN','pg-ing-estandar':'ING. INDUSTRIAL','pg-ing-horno':'ING. INDUSTRIAL','pg-ing-equipos':'ING. INDUSTRIAL','pg-presupuesto':'PRESUPUESTO','pg-depuracion':'DEPURACIÓN','pg-simulador':'SIMULADOR','pg-molde':'MASA POR MOLDE','pg-crq':'DÓNDE SE USA','pg-empaques':'COSTOS','pg-costos-config':'COSTOS','pg-costos-maestros':'COSTOS','pg-costos-personal':'COSTOS','pg-costos-laboral':'COSTOS','pg-costos-gastos':'COSTOS','pg-costos-capacidad':'COSTOS','pg-costos-rutas':'COSTOS','pg-costos-plan':'COSTOS','pg-costos-tarifas':'COSTOS','pg-costos-reportes':'COSTOS','pg-costos-equilibrio':'COSTOS','pg-costos-budget':'COSTOS','pg-costos-compras':'COSTOS','pg-costos-nomest':'COSTOS','pg-costos-gasbud':'COSTOS','pg-costos-activos':'COSTOS','pg-costos-resbud':'COSTOS','pg-costos-varbud':'COSTOS','pg-costos-varmat':'COSTOS','pg-costos-unitarios':'COSTOS','pg-costos-consulta':'COSTOS'
   };
   const modEl = document.querySelector('.brand-mod');
   if (modEl) modEl.textContent = labels[id] || 'PANMAESTRO';
@@ -111,6 +111,7 @@ function showTab(id, desdeAtras) {
     'pg-costos-activos': () => { cstActInit(); },
     'pg-costos-resbud': () => { cstRbInit(); },
     'pg-costos-varbud': () => { cstVbInit(); },
+    'pg-costos-varmat': () => { cstVmInit(); },
     'pg-costos-unitarios': () => { cstUnInit(); },
     'pg-costos-capacidad': () => { cstCapInit(); },
     'pg-costos-rutas': () => { cstRutInit(); },
