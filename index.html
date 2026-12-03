@@ -500,7 +500,7 @@
         <div class="pg-title">Costeo y Recetas</div>
         <div class="pg-sub">Recetas con costeo automático desde ingredientes</div>
       </div>
-      <div style="display:flex;gap:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-maestro');cvMaestroRender()">📋 Maestro</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-nombres');cnmInit()">✏️ Nombres</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-gm');gmRenderList()">🌾 Gluten Morgen</button>
@@ -579,9 +579,9 @@
     </div>
     <!-- Paso 2: Ingredientes -->
     <div class="card" style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px">
         <div class="ctitle" style="margin-bottom:0">2 · Ingredientes</div>
-        <div style="display:flex;gap:6px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn btn-out btn-sm" onclick="mrAddIng()">+ Harina/Otro</button>
           <button class="btn btn-out btn-sm" onclick="mrAddSub()">+ Sub-receta %</button>
           <button class="btn btn-gold btn-sm" onclick="mrAddAddon()">+ Relleno/Cobertura</button>
@@ -2636,7 +2636,7 @@
 
 <script src="gastos.js?v=20261001c"></script>
 
-<script src="costeo.js?v=20261026b"></script>
+<script src="costeo.js?v=20261203a"></script>
 <script src="costeo_nombres.js?v=20261018a"></script>
 
 <script src="gluten_morgen.js?v=20261001c"></script>

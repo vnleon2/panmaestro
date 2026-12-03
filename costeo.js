@@ -271,7 +271,7 @@ function recCard(r, _sharedCache) {
         </tbody>
       </table>
       ${r.notes?`<div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px;font-size:11px;color:var(--cream2);white-space:pre-wrap;margin-top:8px">${r.notes}</div>`:''}
-      <div style="margin-top:10px;display:flex;gap:6px">
+      <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn btn-out btn-sm" onclick="recEditar('${r.id}')">✏️ Editar</button>
         <button class="btn btn-out btn-sm" onclick="recClonar('${r.id}')">📋 Clonar</button>
         <button class="btn btn-gold btn-sm" onclick="prsDesdeReceta('${r.id}')">🍞 Crear pan</button>
