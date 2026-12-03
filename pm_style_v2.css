@@ -115,3 +115,13 @@ body.nuevo .drop-sep{background:var(--border)}
 body.nuevo .nav-group{border-top-color:var(--border)}
 /* azules sueltos: etiquetas informativas pasan a corteza */
 body.nuevo .b1,body.nuevo .b5{background:rgba(138,90,43,.12);color:var(--corteza);border-color:var(--corteza)}
+
+/* ── Encabezado fijo en las tablas anchas ──
+   Las tablas dentro de un contenedor con scroll horizontal (overflow-x:auto) se recortan a la altura de la
+   pantalla y hacen su propio scroll vertical, así el encabezado (thead) se queda arriba al bajar. */
+.page div[style*="overflow-x:auto"]{max-height:calc(100vh - 170px);overflow:auto}
+.page div[style*="overflow-x:auto"] > table > thead th{position:sticky;top:0;z-index:2;background:var(--card,#fff)}
+@media print{
+  .page div[style*="overflow-x:auto"]{max-height:none !important;overflow:visible !important}
+  .page div[style*="overflow-x:auto"] > table > thead th{position:static}
+}

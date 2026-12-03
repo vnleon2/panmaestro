@@ -343,3 +343,23 @@ document.addEventListener('click', (e) => {
     if (ud) ud.classList.remove('show');
   }
 });
+
+
+// Encabezados de dos filas (rowspan/colspan): la segunda fila se pega justo debajo de la primera al hacer scroll
+(function () {
+  let t = null;
+  function ajustar() {
+    document.querySelectorAll('.page thead').forEach(th => {
+      const filas = th.querySelectorAll('tr');
+      if (filas.length < 2) return;
+      const h = filas[0].getBoundingClientRect().height;
+      if (!(h > 0)) return;
+      filas[1].querySelectorAll('th').forEach(c => { c.style.top = Math.round(h) + 'px'; });
+    });
+  }
+  function programar() { clearTimeout(t); t = setTimeout(ajustar, 120); }
+  if (typeof MutationObserver !== 'undefined') {
+    const iniciar = () => new MutationObserver(programar).observe(document.body, { childList: true, subtree: true });
+    if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
+  }
+})();
