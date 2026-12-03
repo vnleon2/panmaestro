@@ -113,6 +113,7 @@
         <div class="drop-h">Variaciones de costo</div>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
         <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
+        <button class="ntab" data-tab="pg-costos-vervta" onclick="showTab('pg-costos-vervta');pmCloseNav()">📈 Ventas contra Budget y Forecast</button>
         <div class="drop-h">Módulo de costos · 1 · Datos base</div>
         <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
         <button class="ntab" data-tab="pg-costos-personal" onclick="showTab('pg-costos-personal');pmCloseNav()">👥 Personal</button>
@@ -2546,6 +2547,21 @@
   <div id="cstvm-tabla"></div>
 </div>
 
+<!-- ═══ 💲 Costos · Variaciones de costo · Ventas contra Budget y Forecast ═══ -->
+<div class="page" id="pg-costos-vervta">
+  <div class="pg-title">📈 Ventas contra Budget y Rolling forecast</div>
+  <div class="pg-sub">Venta real (pagada) del mes contra el Budget y contra el rolling forecast, en unidades y en colones a precio de lista. Por categoría de mercadeo y, debajo, los productos</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="col" style="flex:2"><label>Mes</label><select id="cstvv-mes" onchange="cstVvElegirMes(this.value)"></select></div>
+      <div id="cstvv-orden"></div>
+    </div>
+  </div>
+  <div class="stats" id="cstvv-stats"></div>
+  <div id="cstvv-avisos"></div>
+  <div id="cstvv-tabla"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Costo unitario y precio sugerido ═══ -->
 <div class="page" id="pg-costos-unitarios">
   <div class="pg-title">🏷️ Costo unitario y precio sugerido</div>
@@ -2715,6 +2731,7 @@
 <script src="costos_resbud.js?v=20261114c"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
 <script src="costos_varmat.js?v=20261203a"></script>
+<script src="costos_vervta.js?v=20261203a"></script>
 <script src="costos_unitarios.js?v=20261114j"></script>
 <script src="mps_forecast.js?v=20261201a"></script>
 <script src="mps_proyectado.js?v=20261201a"></script>
