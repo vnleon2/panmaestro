@@ -25,8 +25,6 @@ const PRS_PASO_PRECIO = 50;   // el precio sugerido se redondea a múltiplos de 
 
 const PRS_MARGEN_DEF = 40;    // % de margen sobre el precio de venta (precio = costo total ÷ (1 − margen))
 
-let _prsCtx = null;   // { porKg, n } conversión + gastos por kg, promedio de los productos con costo completo
-
 let _prs = null;   // { tipo, nombre, rec, filas:[{peso,precio,auto}], familia:[...], limpiarForm }
 
 // ── Lógica pura (se prueba sin pantalla) ───────────────────────
@@ -45,39 +43,20 @@ function _prsPrecioPorMargen(costoTotal, margen, paso) {
   return Math.ceil((c / (1 - m / 100)) / st) * st;
 }
 
-// Costo total estimado de UNA pieza de `peso` g con la receta `recCod`:
-// materiales (receta con merma × peso) + conversión y gastos (₡/kg promedio de los productos ya costeados).
-// El empaque no entra (depende de cada producto). null si la receta no es costeable.
-function _prsCostoPieza(recCod, peso, ctx) {
+// Costo total de UNA pieza de `peso` g con la receta `recCod`, igual que lo calcula Costeo en la receta:
+// materiales (con merma) × (1 + MOD % + gastos generales %), con los porcentajes propios de la receta
+// (si no tiene, 80 % y 45 % como en Costeo). null si la receta no es costeable.
+function _prsCostoPieza(recCod, peso) {
   const w = Number(peso);
   if (!recCod || !(w > 0) || typeof _sbRecLista !== 'function') return null;
   const r = (_sbRecLista() || []).find(x => x.code === recCod);
   if (!r) return null;
   const c = pmCostoReceta(r);
   if (!c || !(c.totalMerma > 0) || !(c.mass > 0)) return null;
+  const modPct = r.modPct !== undefined && r.modPct !== null ? Number(r.modPct) : 80;
+  const ggPct = r.ggPct !== undefined && r.ggPct !== null ? Number(r.ggPct) : 45;
   const mat = c.totalMerma / c.mass * w;
-  const otros = ctx && ctx.porKg > 0 ? ctx.porKg * w / 1000 : null;
-  return { mat, otros, total: otros === null ? null : mat + otros };
-}
-
-// Carga (una vez por sesión) los datos del módulo de Costos y saca la conversión + gastos por kg.
-async function _prsCargarCostos() {
-  if (_prsCtx) return _prsCtx;
-  let porKg = null, n = 0;
-  try {
-    if (typeof cstRepCalcular === 'function' && pmDB.disponible()) {
-      await cstCfgCargar(); await cstPersonalDatos(); await cstPerCargar(); await cstRutDatos();
-      await cstEmpCargarMaestros(); cstPerInicial(); await cstTasCargar();
-      let suma = 0, kg = 0;
-      cstRepCalcular().forEach(f => {
-        if (f.completo && f.conv !== null && f.capa2 !== null && f.kgPz > 0) { suma += f.conv + f.capa2; kg += f.kgPz; n++; }
-      });
-      if (kg > 0) porKg = suma / kg;
-    }
-  } catch (e) { console.warn('[prs costos]', e.message); }
-  const ctx = { porKg, n };
-  if (porKg !== null) _prsCtx = ctx;   // si falló no se cachea: reintenta la próxima vez
-  return ctx;
+  return { mat, modPct, ggPct, total: mat * (1 + modPct / 100 + ggPct / 100) };
 }
 
 function _prsListaTipo(tipo) { return (tipo === 'pan' ? G.tiposPan : G.tiposGalleta) || []; }
@@ -137,7 +116,7 @@ function _prsRecalcAuto(st) {
   st.filas.forEach(f => {
     if (f.auto || !(Number(f.precio) > 0)) {
       let s = 0;
-      const cp = st.ctx ? _prsCostoPieza(st.rec, f.peso, st.ctx) : null;
+      const cp = _prsCostoPieza(st.rec, f.peso);
       if (cp && cp.total) s = _prsPrecioPorMargen(cp.total, st.margen, PRS_PASO_PRECIO);
       if (!s) s = ref ? _prsSugerirPrecio(ref.peso, ref.precio, f.peso, PRS_PASO_PRECIO) : 0;
       f.precio = s || '';
@@ -179,10 +158,8 @@ async function prsDesdeReceta(id) {
 }
 
 async function _prsAbrir(tipo, ini) {
-  pmToast('Calculando costos…');
-  const ctx = await _prsCargarCostos();
   _prs = { tipo, nombre: ini.nombre || '', rec: ini.rec || '', filas: ini.filas, familia: [], limpiarForm: !!ini.limpiarForm, guardando: false,
-    desdeReceta: !!ini.desdeReceta, margen: PRS_MARGEN_DEF, ctx: ctx && ctx.porKg > 0 ? ctx : null };
+    desdeReceta: !!ini.desdeReceta, margen: PRS_MARGEN_DEF };
   _prs.familia = _prsFamilia(tipo, _prs.nombre);
   _prsRecalcAuto(_prs);
   const recetas = await _prsRecetas();
@@ -316,7 +293,7 @@ function _prsActualizarTodo(foco) {
 
 // Costo estimado y margen real de una fila (texto chico bajo el nombre)
 function _prsLineaCosto(f) {
-  const cp = _prs.ctx ? _prsCostoPieza(_prs.rec, f.peso, _prs.ctx) : null;
+  const cp = _prsCostoPieza(_prs.rec, f.peso);
   if (!cp || !cp.total) return '';
   const precio = Number(f.precio);
   const mg = precio > 0 ? (precio - cp.total) / precio * 100 : null;
@@ -329,9 +306,10 @@ function _prsLineaCosto(f) {
 function _prsRenderNota() {
   const el = document.getElementById('prs-costo-nota');
   if (!el || !_prs) return;
-  el.innerHTML = _prs.ctx
-    ? 'Costo total estimado = materiales de la receta (con merma) + conversión y gastos de ' + pmMoney(Math.round(_prs.ctx.porKg)) + '/kg (promedio de ' + _prs.ctx.n + ' productos ya costeados). Sin empaque.'
-    : '<span style="color:var(--red)">No hay datos de Costos para estimar el costo total (rutas, tarifas); el precio se sugiere proporcional.</span>';
+  const cp = _prs.rec ? _prsCostoPieza(_prs.rec, 1000) : null;
+  el.innerHTML = cp
+    ? 'Costo total = materiales de la receta (con merma) + mano de obra ' + cp.modPct + ' % + gastos generales ' + cp.ggPct + ' %, como en Costeo. Precio = costo ÷ (1 − margen).'
+    : '<span style="color:var(--red)">Elegí una receta con costo calculable para sugerir el precio por margen; si no, se sugiere proporcional a los gramos.</span>';
 }
 
 async function prsGuardar() {
