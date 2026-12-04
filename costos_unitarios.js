@@ -50,7 +50,7 @@ function cstUnCalcular() {
     // costo remanente por cubrir = gastos del período (venta, mercadeo y administración), que el margen bruto debe pagar
     const matEmp = f.mat !== null ? f.mat + f.emp : null;
     const primo = matEmp !== null && mod !== null ? matEmp + mod : null;
-    const precioSin = f.precio > 0 ? f.precio / (1 + (Number(f.iva) || 0) / 100) : null;
+    const precioSin = f.precio > 0 ? cstPrecioNeto(f.precio, f.iva) : null;
     // Costeo directo: costo variable total = costo primo + gasto de fábrica variable (CIF variable); margen bruto = precio − costo variable;
     // costo remanente por cubrir = costos fijos = CIF fijo + gastos del período (venta, mercadeo y administración)
     const conversion = mod !== null && vari !== null ? mod + vari : null;   // costo de conversión = mano de obra directa + gasto de fábrica variable
@@ -209,7 +209,7 @@ function cstUnRender() {
       html += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left">${pmEsc(p.nombre)}</td><td style="${td};color:var(--cream2)">${f.un > 0 ? _cstNum(f.un, 0) : '—'}</td>` +
         `<td style="${td};border-left:1px solid var(--bdr)">${U(f.mat)}</td><td style="${td}">${f.sinEmp && f.mat !== null ? '<span style="color:#b45309;font-size:11px" title="No tiene empaque asignado (Empaques › Por producto)">sin asignar</span>' : U(f.emp)}</td><td style="${td}">${U(f.mod)}</td><td style="${td};font-weight:700;${bg}">${U(f.directo)}</td>` +
         `<td style="${td};border-left:1px solid var(--bdr)">${U(f.fija)}</td><td style="${td}">${U(f.vari)}</td><td style="${td};font-weight:700;${bg}">${U(f.indirecto)}</td>` +
-        `<td style="${td};font-weight:800;border-left:1px solid var(--bdr)">${U(f.fabrica)}</td><td style="${td}">${U(f.gastos)}</td><td style="${td};font-weight:800;border-left:1px solid var(--bdr)">${U(f.total)}</td><td style="${td};font-weight:700">${P(f.sugerido)}</td><td style="${td};font-weight:700">${P(f.sugeridoIva)}</td><td style="${td};color:var(--cream2)">${f.precio === null ? '—' : P(f.precio)}</td></tr>`;
+        `<td style="${td};font-weight:800;border-left:1px solid var(--bdr)">${U(f.fabrica)}</td><td style="${td}">${U(f.gastos)}</td><td style="${td};font-weight:800;border-left:1px solid var(--bdr)">${U(f.total)}</td><td style="${td};font-weight:700">${P(f.sugerido)}</td><td style="${td};font-weight:700">${P(f.sugeridoIva)}</td><td style="${td};color:var(--cream2)">${f.precio === null ? '—' : P(cstPrecioConIva(f.precio, f.iva))}</td></tr>`;
     });
   });
   html += '</tbody></table></div>';
