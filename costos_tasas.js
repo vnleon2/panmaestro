@@ -359,7 +359,7 @@ function cstTasRenderResumen() {
     stat('CIF fijo', cstMoney(sum('cifF')), 'después del reparto') +
     stat('CIF variable', cstMoney(sum('cifV')), 'después del reparto') +
     stat('Gasto del período', cstMoney(v.gasto.total), 'venta · mercadeo · admin.') +
-    stat('Gasto por kg vendido', v.tasaKg === null ? '—' : cstMoneyU(v.tasaKg), v.kg > 0 ? 'sobre ' + _cstNum(v.kg) + ' kg' : 'faltan los kg normales') +
+    stat('Gasto por kg vendido', v.tasaKg === null ? '—' : cstMoney(v.tasaKg, 2, 2), v.kg > 0 ? 'sobre ' + _cstNum(v.kg) + ' kg' : 'faltan los kg normales') +
     (ocioso > 0 ? stat('Capacidad ociosa', cstMoney(ocioso), 'horas sin trabajo · no va a las piezas') : '');
 
   // Avisos y estado de la aprobación
@@ -378,7 +378,7 @@ function cstTasRenderResumen() {
   const mono = ";text-align:right;font-family:'DM Mono',monospace";
   const th = (t, r) => `<th style="${celda}${r ? ';text-align:right' : ''}">${t}</th>`;
   const head = 'text-align:left;font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--cream2)';
-  const rate = (x, u) => x === null ? '<span style="color:var(--red)">—</span>' : cstMoneyU(x) + '/' + pmEsc(u || 'u');
+  const rate = (x, u) => x === null ? '<span style="color:var(--red)">—</span>' : cstMoney(x, 2, 2) + '/' + pmEsc(u || 'u');
   tarEl.innerHTML = v.tarifas.length ? `
     <div class="card" style="padding:0;overflow-x:auto">
       <table style="width:100%;border-collapse:collapse;min-width:720px">
@@ -403,7 +403,7 @@ function cstTasRenderResumen() {
   const sin = prods.length - con.length;
   const f = y => x === 'kg' ? (y.c.kgPz > 0 ? 1 / y.c.kgPz : null) : 1;
   const val = (y, k) => { const m = f(y); return m === null || y.c[k] === null ? null : y.c[k] * m; };
-  const cel = (y, k, neg) => { const n = !y.c.completo && y.c.conv === 0 ? null : val(y, k); return `<td style="${celda}${mono}${neg ? ';font-weight:600' : ''}">${n === null ? '—' : cstMoneyU(n)}</td>`; };
+  const cel = (y, k, neg) => { const n = !y.c.completo && y.c.conv === 0 ? null : val(y, k); return `<td style="${celda}${mono}${neg ? ';font-weight:600' : ''}">${n === null ? '—' : (k === 'total' ? cstMoney(n, 4, 4) : cstMoney(n, 2, 2))}</td>`; };
   prodEl.innerHTML = `
     <div class="sec" style="margin-top:14px"><h2>Costo de conversión por producto</h2></div>
     <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
