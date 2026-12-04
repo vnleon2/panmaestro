@@ -146,6 +146,8 @@ function cstUnRender() {
   const th = 'padding:6px 8px;text-align:right;font-size:11px;white-space:nowrap';
   const td = 'padding:5px 8px;text-align:right';
   const bg = 'background:rgba(128,128,128,.10);';
+  // En el encabezado fijo el fondo tiene que ser OPACO: con el gris translúcido las filas se ven pasar por detrás al hacer scroll
+  const bgH = 'background:linear-gradient(rgba(128,128,128,.10),rgba(128,128,128,.10)),var(--card,#fff);';
   const stat = (t, v, s) => `<div class="stat"><div class="stat-lbl">${t}</div><div class="stat-val" style="font-size:17px">${v}</div>${s ? `<div class="stat-sub">${s}</div>` : ''}</div>`;
   if (stats) stats.innerHTML = stat('Kg de ventas normales', r.kgNormales > 0 ? _cstNum(r.kgNormales, 1) + ' kg' : 'sin definir', 'base de la tasa de gasto del estándar') +
     stat('Gasto del período por kg', r.tasaKg === null || r.tasaKg === undefined ? '—' : cstMoney(r.tasaKg, 2), 'venta + mercadeo + administración') +
@@ -169,10 +171,10 @@ function cstUnRender() {
     let h = `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px"><thead>` +
       `<tr style="border-bottom:1px solid var(--bdr)"><th style="${th};text-align:left">Producto</th>` +
       `<th style="${th}" title="Materiales de la receta + empaque (material directo)">Costo de materiales</th>` +
-      `<th style="${th};border-left:1px solid var(--bdr)">Mano de obra directa</th><th style="${th}" title="CIF variable: gasto de fábrica que se aplica directo a la pieza">Gasto de fábrica variable</th><th style="${th};${bg}" title="Mano de obra directa + gasto de fábrica variable">COSTO DE CONVERSIÓN</th>` +
-      `<th style="${th};${bg}" title="Costo de materiales + costo de conversión">COSTO VARIABLE</th>` +
-      `<th style="${th};border-left:1px solid var(--bdr)" title="Precio de venta actual del maestro, sin IVA">Precio de venta (sin IVA)</th><th style="${th};${bg}" title="Precio de venta − costo variable">MARGEN BRUTO</th><th style="${th}">% s/ precio</th>` +
-      `<th style="${th};border-left:1px solid var(--bdr)">CIF fijo</th><th style="${th}" title="Venta, mercadeo y administración por unidad">Gastos del período</th><th style="${th};${bg}" title="CIF fijo + gastos del período: lo que el margen bruto todavía tiene que pagar">COSTO REMANENTE POR CUBRIR</th>` +
+      `<th style="${th};border-left:1px solid var(--bdr)">Mano de obra directa</th><th style="${th}" title="CIF variable: gasto de fábrica que se aplica directo a la pieza">Gasto de fábrica variable</th><th style="${th};${bgH}" title="Mano de obra directa + gasto de fábrica variable">COSTO DE CONVERSIÓN</th>` +
+      `<th style="${th};${bgH}" title="Costo de materiales + costo de conversión">COSTO VARIABLE</th>` +
+      `<th style="${th};border-left:1px solid var(--bdr)" title="Precio de venta actual del maestro, sin IVA">Precio de venta (sin IVA)</th><th style="${th};${bgH}" title="Precio de venta − costo variable">MARGEN BRUTO</th><th style="${th}">% s/ precio</th>` +
+      `<th style="${th};border-left:1px solid var(--bdr)">CIF fijo</th><th style="${th}" title="Venta, mercadeo y administración por unidad">Gastos del período</th><th style="${th};${bgH}" title="CIF fijo + gastos del período: lo que el margen bruto todavía tiene que pagar">COSTO REMANENTE POR CUBRIR</th>` +
       `<th style="${th}" title="Margen bruto − costo remanente">Resultado por unidad</th></tr></thead><tbody>`;
     if (!r.filas.length) h += `<tr><td colspan="13" style="padding:14px;color:var(--cream2)">No hay productos para mostrar.</td></tr>`;
     _cstBudGrupos(r.filas.map(f => f.p)).forEach(g => {
