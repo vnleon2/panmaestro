@@ -1117,6 +1117,9 @@ function _hjpResumenHoja(r) {
   return { nPanes: filas.length, cods, ops };
 }
 
+let _hjpIdx = [];                                   // hojas traídas de la base (se filtran en pantalla)
+const _hjpFil = { desde: '', hasta: '', estado: 'activa', txt: '' };   // por defecto: solo las vigentes
+
 async function hjpPintarIndice() {
   const el = document.getElementById('hjp-lista');
   const res = document.getElementById('hjp-res');
@@ -1128,33 +1131,92 @@ async function hjpPintarIndice() {
     return;
   }
   el.innerHTML = '<div class="hjp-mu">Cargando hojas emitidas…</div>';
-  let rows = [];
-  try { rows = await pmDB.get(HJP_TABLA, {}) || []; }
+  try { _hjpIdx = await pmDB.get(HJP_TABLA, {}) || []; }
   catch (e) { _hjpErrTabla(e); el.innerHTML = '<div class="hjp-mal">No pude cargar las hojas: ' + pmEsc(e.message) + '</div>'; return; }
   if (_hjpVista !== 'lista') return;   // mientras cargaba, abrió una hoja
-  rows.sort((a, b) => String(b.numero || '').localeCompare(String(a.numero || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
-  const filas = rows.map(r => {
-    const x = _hjpResumenHoja(r);
-    const estado = !x.nPanes ? '<span class="hjp-mu">En blanco</span>' : x.ops ? '<span class="hjp-ok">✅ ' + x.ops + ' OP emitida' + (x.ops > 1 ? 's' : '') + '</span>' : 'En preparación';
-    return `<tr style="cursor:pointer" onclick="hjpAbrirHoja('${pmEsc(r.id)}')">
-      <td><b>${pmEsc(r.numero || '—')}</b></td><td>${pmEsc(opgFechaTxt(r.fecha))}</td>
-      <td>${x.nPanes ? x.nPanes + ' pan' + (x.nPanes > 1 ? 'es' : '') + ' · <span class="hjp-mu">' + pmEsc(x.cods.join(', ')) + '</span>' : '—'}</td>
-      <td>${estado}</td><td style="text-align:right"><button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAbrirHoja('${pmEsc(r.id)}')">Abrir</button></td></tr>`;
-  }).join('');
+  _hjpIdx.sort((a, b) => String(b.numero || '').localeCompare(String(a.numero || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
   el.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px">
       <div><div style="font-weight:700">Hojas del panadero emitidas</div>
-        <div class="hjp-mu">Toca una para abrirla aquí mismo. Cada hoja tiene su número y no se mezcla con las demás.</div></div>
+        <div class="hjp-mu">Toca una para abrirla aquí mismo. Cada hoja tiene su número y no se mezcla con las demás. Una hoja anulada conserva su número.</div></div>
       <button class="btn btn-gold btn-sm" onclick="hjpNuevaHoja()">➕ Emitir nueva hoja</button>
     </div>
-    ${rows.length ? `<table class="hjp-t" style="font-size:13px"><thead><tr><th>Hoja N.º</th><th>Fecha</th><th>Panes</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
-      : '<div class="hjp-mu">Todavía no hay hojas emitidas. Usa «Emitir nueva hoja».</div>'}`;
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px">
+      <div><label style="font-size:11px;color:var(--cream2);display:block">Desde</label><input type="date" value="${pmEsc(_hjpFil.desde)}" oninput="hjpFiltroSet('desde',this.value)"></div>
+      <div><label style="font-size:11px;color:var(--cream2);display:block">Hasta</label><input type="date" value="${pmEsc(_hjpFil.hasta)}" oninput="hjpFiltroSet('hasta',this.value)"></div>
+      <div><label style="font-size:11px;color:var(--cream2);display:block">Estado</label>
+        <select onchange="hjpFiltroSet('estado',this.value)">
+          <option value="activa" ${_hjpFil.estado === 'activa' ? 'selected' : ''}>Vigentes</option>
+          <option value="anulada" ${_hjpFil.estado === 'anulada' ? 'selected' : ''}>Anuladas</option>
+          <option value="todas" ${_hjpFil.estado === 'todas' ? 'selected' : ''}>Todas</option></select></div>
+      <div><label style="font-size:11px;color:var(--cream2);display:block">Buscar (N.º o código de pan)</label><input type="text" value="${pmEsc(_hjpFil.txt)}" placeholder="HP-0003 o P055" oninput="hjpFiltroSet('txt',this.value)"></div>
+      <button class="btn btn-out btn-sm" onclick="hjpFiltroLimpiar()">Quitar filtros</button>
+    </div>
+    <div id="hjp-idx-tabla"></div>`;
+  _hjpRenderIndice();
+}
+
+function _hjpRenderIndice() {
+  const el = document.getElementById('hjp-idx-tabla');
+  if (!el) return;
+  const t = _hjpNorm(_hjpFil.txt).trim();
+  const lst = _hjpIdx.filter(r => {
+    const est = r.estado === 'anulada' ? 'anulada' : 'activa';
+    if (_hjpFil.estado !== 'todas' && est !== _hjpFil.estado) return false;
+    if (_hjpFil.desde && String(r.fecha) < _hjpFil.desde) return false;
+    if (_hjpFil.hasta && String(r.fecha) > _hjpFil.hasta) return false;
+    if (t) { const x = _hjpResumenHoja(r); if (!_hjpNorm((r.numero || '') + ' ' + x.cods.join(' ')).includes(t)) return false; }
+    return true;
+  });
+  const filas = lst.map(r => {
+    const x = _hjpResumenHoja(r), anul = r.estado === 'anulada';
+    const estado = anul ? '<span class="hjp-mal">ANULADA</span>' + (r.anulada_motivo ? ' <span class="hjp-mu">· ' + pmEsc(r.anulada_motivo) + '</span>' : '')
+      : !x.nPanes ? '<span class="hjp-mu">En blanco</span>' : x.ops ? '<span class="hjp-ok">✅ ' + x.ops + ' OP emitida' + (x.ops > 1 ? 's' : '') + '</span>' : 'En preparación';
+    const id = pmEsc(r.id);
+    return `<tr ${anul ? 'style="opacity:.6"' : `style="cursor:pointer" onclick="hjpAbrirHoja('${id}')"`}>
+      <td><b ${anul ? 'style="text-decoration:line-through"' : ''}>${pmEsc(r.numero || '—')}</b></td><td>${pmEsc(opgFechaTxt(r.fecha))}</td>
+      <td>${x.nPanes ? x.nPanes + ' pan' + (x.nPanes > 1 ? 'es' : '') + ' · <span class="hjp-mu">' + pmEsc(x.cods.join(', ')) + '</span>' : '—'}</td>
+      <td>${estado}</td>
+      <td style="text-align:right;white-space:nowrap">${anul ? '' : `<button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAbrirHoja('${id}')">Abrir</button> <button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAnular('${id}')">Anular</button>`}</td></tr>`;
+  }).join('');
+  el.innerHTML = lst.length
+    ? `<div class="hjp-mu" style="margin-bottom:4px">${lst.length} hoja${lst.length > 1 ? 's' : ''}</div><table class="hjp-t" style="font-size:13px"><thead><tr><th>Hoja N.º</th><th>Fecha</th><th>Panes</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
+    : '<div class="hjp-mu">' + (_hjpIdx.length ? 'Ninguna hoja coincide con los filtros.' : 'Todavía no hay hojas emitidas. Usa «Emitir nueva hoja».') + '</div>';
+}
+function hjpFiltroSet(k, v) { _hjpFil[k] = v; _hjpRenderIndice(); }
+function hjpFiltroLimpiar() { _hjpFil.desde = ''; _hjpFil.hasta = ''; _hjpFil.estado = 'activa'; _hjpFil.txt = ''; hjpPintarIndice(); }
+
+// Anular = marcar la hoja como anulada (el número se conserva, no se borra nada). Si tiene OP vigentes, primero se anulan esas OP.
+async function hjpAnular(id) {
+  const r = _hjpIdx.find(x => x.id === id);
+  if (!r || r.estado === 'anulada') return;
+  const lotes = (r.lotes && typeof r.lotes === 'object') ? r.lotes : {};
+  const ops = Object.keys(lotes).reduce((a, k) => a.concat((lotes[k] && lotes[k].ops) || []), []);
+  const vivas = [];
+  try {
+    for (const o of ops) {
+      const f = await pmDB.get('op_ordenes', { numero: o.numero });
+      if (f && f[0] && f[0].estado !== 'anulada') vivas.push(o.numero);
+    }
+  } catch (e) { pmToast('No pude verificar las OP de la hoja: ' + e.message, 'err'); return; }
+  if (vivas.length) { pmToast('La hoja ' + (r.numero || '') + ' tiene OP vigentes (' + vivas.join(', ') + '). Anúlalas primero en Órdenes de producción', 'err', 9000); return; }
+  const motivo = prompt('Anular la hoja ' + (r.numero || '') + '. Escribe el motivo (queda registrado; el número no se reutiliza):');
+  if (motivo === null) return;
+  if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
+  try {
+    const u = await pmDB.updateWhere(HJP_TABLA, { id, rev: r.rev }, { estado: 'anulada', anulada_motivo: motivo.trim(), anulada_at: new Date().toISOString(), rev: (r.rev || 1) + 1 });
+    if (!u || !u.length) { pmToast('Otro aparato cambió esa hoja: recarga la lista e intenta de nuevo', 'err'); hjpPintarIndice(); return; }
+  } catch (e) { _hjpErrTabla(e); pmToast('No se pudo anular: ' + e.message, 'err', 8000); return; }
+  pmToast('✓ Hoja ' + (r.numero || '') + ' anulada');
+  hjpPintarIndice();
 }
 
 // Abre una hoja ya emitida (en esta misma pantalla).
 async function hjpAbrirHoja(id) {
   if (_hjpOcupado) return;
   if (!(await _hjpBajar(id))) { pmToast('No pude abrir esa hoja', 'err'); return; }
+  const ix = _hjpIdx.find(x => x.id === id);
+  if (ix && ix.estado === 'anulada') { pmToast('Esa hoja está anulada', 'err'); return; }
   await _hjpEntrarHoja();
 }
 async function _hjpEntrarHoja() {
