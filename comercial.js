@@ -339,6 +339,7 @@ function pcCard(p) {
         <select title="Método de pago" onchange="pcSetMetodoPago('${p.id}',this.value)" style="font-size:12px;flex:0 0 auto">${pmMetodoPagoOpts(p.metodoPago)}</select>
         <select onchange="pcChgSt('${p.id}',this.value)" style="flex:1;font-size:12px">${estOpts}</select>
         <button class="btn btn-out btn-sm" onclick="pcOpenLinea('${p.id}')">+ Producto</button>
+        ${typeof rcbBoton === 'function' ? rcbBoton('com', p) : ''}
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('com','${p.id}')">🚫 Anular</button>
       </div>
     </div>
@@ -365,6 +366,8 @@ async function pcChgSt(pedId, st) {
 
     // Crear venta al marcar Pagado / En recepción pagado
     if ((st === 'Pagado' || st === 'En recepción pagado') && prevSt !== st) {
+      // Recibo (recibos.js): emite el recibo por el saldo; si ya estaba cubierto por abonos no emite nada.
+      if (typeof rcbAlPagar === 'function') await rcbAlPagar('com', p);
       const refId = 'COM-' + pedId;
       let exist;
       try { exist = await pmDB.ventas.dePedido(p._sbId, refId); }
@@ -389,6 +392,7 @@ async function pcChgSt(pedId, st) {
     }
     // Anular venta al desmarcar Pagado
     if ((prevSt === 'Pagado' || prevSt === 'En recepción pagado') && st !== prevSt) {
+      if (st !== 'Pagado' && st !== 'En recepción pagado' && typeof rcbAlReabrir === 'function') await rcbAlReabrir('com', p);
       const refId = 'COM-' + pedId;
       try {
         const exist = await pmDB.ventas.dePedido(p._sbId, refId);
