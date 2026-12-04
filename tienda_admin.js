@@ -60,6 +60,13 @@ async function tndPedCargar() {
   }
 }
 
+// Día (hora de Costa Rica / del aparato) en que llegó el pedido: created_at viene en UTC y de noche caería en el día siguiente
+function _tndDiaLocal(ts) {
+  const d = new Date(ts);
+  if (isNaN(d)) return String(ts || '').slice(0, 10);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 function tndFiltrar(f) { _tndFiltro = f; tndPedRender(); }
 
 function tndPedRender() {
@@ -72,9 +79,13 @@ function tndPedRender() {
       '<button class="pill' + (_tndFiltro === e ? ' on' : '') + '" onclick="tndFiltrar(\'' + e + '\')">' +
       (e === 'todos' ? 'Todos' : pmEsc(e)) + ' (' + (e === 'todos' ? _tndPed.length : cuenta(e)) + ')</button>').join('');
   }
-  const lista = _tndPed.filter(p => _tndFiltro === 'todos' || p.estado === _tndFiltro);
+  // filtro común (Mes trae todo el mes; Desde/Hasta afinan dentro de él), por la fecha en que llegó el pedido
+  let pf = document.getElementById('tnd-pmf');
+  if (!pf) { pf = document.createElement('div'); pf.id = 'tnd-pmf'; cont.parentNode.insertBefore(pf, cont); pf.innerHTML = pmfHTML('tnd', { onChange: 'tndPedRender', txt: 'Cliente, teléfono o N.º' }); }
+  const lista = _tndPed.filter(p => (_tndFiltro === 'todos' || p.estado === _tndFiltro) &&
+    pmfPasaFecha('tnd', _tndDiaLocal(p.created_at)) && pmfPasaTexto('tnd', p.nombre, p.telefono, p.codigo));
   if (!lista.length) {
-    cont.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">No hay pedidos en esta vista.</div>';
+    cont.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">No hay pedidos en esta vista (' + pmfDescripcion('tnd') + ').</div>';
     return;
   }
   cont.innerHTML = lista.map(p => {

@@ -150,12 +150,22 @@ const pmDB = (() => {
    * @param {string} select — ej: 'id,nombre,precio' (default: '*')
    * @returns {Array}
    */
+  // Pedidos anulados (columna pedidos.anulado): se quedan en la base con su número y motivo, pero NINGUNA
+  // consulta normal los trae (reportes, MPS, órdenes, cartera…). Para verlos hay que pedirlos expresamente
+  // (la consulta menciona «anulado»). Si la columna aún no existe (falta correr sql_anulaciones.sql) todo sigue como antes.
+  let _colAnulado = true;
   async function get(tabla, filtros = {}, select = '*') {
     let query = `${tabla}?select=${select}`;
     for (const [k, v] of Object.entries(filtros)) {
       query += `&${k}=eq.${v}`;
     }
-    return await _fetch(query);
+    const filtrar = tabla === 'pedidos' && _colAnulado && !/anulado/.test(query);
+    if (!filtrar) return await _fetch(query);
+    try { return await _fetch(query + '&anulado=eq.false'); }
+    catch (e) {
+      if (/anulado/.test(e.message) && /42703|does not exist|column/i.test(e.message)) { _colAnulado = false; return await _fetch(query); }
+      throw e;
+    }
   }
 
   /**
@@ -358,6 +368,11 @@ const pmDB = (() => {
      */
     cambiarStatus: (id, status) => update('pedidos', id, {
       status,
+      updated_at: new Date().toISOString()
+    }),
+    // Anular (no borrar): el pedido queda con su número, el motivo y la fecha; deja de contar en todo.
+    anular: (id, motivo) => update('pedidos', id, {
+      anulado: true, anulado_motivo: motivo, anulado_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     }),
     lineas: {

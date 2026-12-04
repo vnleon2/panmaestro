@@ -410,6 +410,9 @@
       <div class="col sm"><label id="r-fecha-lbl">Fecha</label><input type="date" id="r-fecha" onchange="rgoCambio()"></div>
       <div class="col sm" id="r-hasta-col" style="display:none"><label>Hasta</label><input type="date" id="r-hasta" onchange="rgoCambio()"></div>
       <div class="col sm"><label>Mes</label><input type="month" id="r-mes" onchange="repRender()"></div>
+      <div class="col sm" id="r-mrango-1" style="display:none"><label>Desde (afina)</label><input type="date" id="r-mdesde" onchange="repMesRango()"></div>
+      <div class="col sm" id="r-mrango-2" style="display:none"><label>Hasta (afina)</label><input type="date" id="r-mhasta" onchange="repMesRango()"></div>
+      <div class="col xs" id="r-mrango-3" style="display:none"><label>&nbsp;</label><button class="btn btn-out" title="Quitar el rango y ver todo el mes" onclick="repMesLimpiarRango()">Quitar rango</button></div>
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="rgoLimpiar();repRender()">Ver</button></div>
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-out" onclick="window.print()">🖨 PDF</button></div>
     </div>
@@ -485,10 +488,7 @@
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="gastoAdd()">+ Agregar</button></div>
     </div>
   </div>
-  <div class="row" style="margin-bottom:12px;gap:8px">
-    <div class="col srch"><input type="text" id="g-search" placeholder="Buscar..." oninput="gastoRender()"></div>
-    <div class="col sm"><input type="month" id="g-mes" onchange="gastoRender()"></div>
-  </div>
+  <div id="g-filtro"></div>
   <div class="stats" id="g-stats"></div>
   <div id="g-list"></div>
 </div>
@@ -2652,27 +2652,28 @@
 <!-- ══════════════════════════════════════════ CATÁLOGO -->
 <!-- pm_db.js debe estar en la misma carpeta que este HTML -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="pm_db.js?v=20261001c"></script>
+<script src="pm_db.js?v=20261204d"></script>
 <script src="pm_core.js?v=20261128b"></script>
+<script src="pm_filtro.js?v=20261204d"></script>
 <script src="pm_picker.js?v=20261201a"></script>
 
 <script src="dashboard.js?v=20261001c"></script>
 
-<script src="pan.js?v=20261130b"></script>
+<script src="pan.js?v=20261204d"></script>
 
-<script src="galletas.js?v=20261130b"></script>
-<script src="pedidos_vista.js?v=20261130a"></script>
+<script src="galletas.js?v=20261204d"></script>
+<script src="pedidos_vista.js?v=20261204d"></script>
 
-<script src="comercial.js?v=20261128b"></script>
+<script src="comercial.js?v=20261204d"></script>
 
 <script src="produccion.js?v=20261202b"></script>
 
-<script src="reporte_rango.js?v=20261129a"></script>
-<script src="reportes.js?v=20261129a"></script>
+<script src="reporte_rango.js?v=20261204d"></script>
+<script src="reportes.js?v=20261204d"></script>
 <script src="emision_factura.js?v=20261130a"></script>
 <script src="reporte_pedidos.js?v=20261111e"></script>
 
-<script src="gastos.js?v=20261001c"></script>
+<script src="gastos.js?v=20261204d"></script>
 
 <script src="costeo.js?v=20261203a"></script>
 <script src="costeo_nombres.js?v=20261018a"></script>
@@ -2701,9 +2702,9 @@
 <script src="etiquetas_opciones.js?v=20261126a"></script>
 
 <script src="mercadeo.js?v=20261129a"></script>
-<script src="cotizador.js?v=20261130b"></script>
+<script src="cotizador.js?v=20261204d"></script>
 <script src="cartera.js?v=20261127a"></script>
-<script src="tienda_admin.js?v=20261106a"></script>
+<script src="tienda_admin.js?v=20261204d"></script>
 <script src="mps.js?v=20261201a"></script>
 <script src="mps_ventas.js?v=20261130b"></script>
 <script src="mps_balance.js?v=20261130b"></script>
@@ -2748,18 +2749,18 @@
 <script src="precio_venta.js?v=20261130b"></script>
 <script src="explosion.js?v=20261130b"></script>
 <script src="ordenes_prod.js?v=20261202a"></script>
-<script src="hoja_panadero.js?v=20261204b"></script>
-<script src="hoja_control.js?v=20261201c"></script>
+<script src="hoja_panadero.js?v=20261204d"></script>
+<script src="hoja_control.js?v=20261204d"></script>
 <script src="reporte_control.js?v=20261129c"></script>
 <script src="simulador.js?v=20261130b"></script>
 <script src="molde.js?v=20261031a"></script>
 <script src="consulta_receta.js?v=20261130b"></script>
-<script src="promo.js?v=20261130b"></script>
-<script src="reversos.js?v=20261129a"></script>
+<script src="promo.js?v=20261204d"></script>
+<script src="reversos.js?v=20261204d"></script>
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261202a"></script>
 
-<script src="pm_app.js?v=20261203a"></script>
+<script src="pm_app.js?v=20261204d"></script>
 
 </body>
 </html>

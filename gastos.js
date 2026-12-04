@@ -24,37 +24,74 @@ function gastoAdd() {
   }
 }
 
+let _gasAnulados = [];   // gastos anulados (tabla gastos_anulados), solo para la vista «Anuladas»
+
+async function gastoCargarAnulados() {
+  if (!pmDB.disponible()) { _gasAnulados = []; return; }
+  try { _gasAnulados = await pmDB.get('gastos_anulados', {}) || []; }
+  catch (e) { _gasAnulados = []; if (/gastos_anulados|relation|schema/i.test(e.message)) pmToast('Para ver gastos anulados corré sql_anulaciones.sql en Supabase', 'err', 6000); }
+  gastoRender();
+}
+
 function gastoRender() {
-  const q   = document.getElementById('g-search').value.toLowerCase();
-  const mes = document.getElementById('g-mes').value;
-  let list  = G.gastos;
-  if (q)   list = list.filter(g => g.prov.toLowerCase().includes(q)||(g.det||'').toLowerCase().includes(q));
-  if (mes) list = list.filter(g => g.fecha.startsWith(mes));
-  list = [...list].sort((a,b) => b.id-a.id);
+  const fil = document.getElementById('g-filtro');
+  if (fil && !fil.innerHTML) fil.innerHTML = pmfHTML('gas', { onChange: 'gastoRender', estados: [['', 'Vigentes'], ['anulado', 'Anulados']], txt: 'Proveedor o detalle', conservarEstado: true });
+  const s = pmfEstado('gas');
+  const anul = s.estado === 'anulado';
+  if (anul && !gastoRender._cargoAnul) { gastoRender._cargoAnul = true; gastoCargarAnulados(); }
+  if (!anul) gastoRender._cargoAnul = false;
+  const base = anul ? _gasAnulados.map(a => ({ id: a.id, fecha: a.fecha, prov: a.proveedor_nom || '', det: a.detalle || '', monto: Number(a.monto) || 0, motivo: a.motivo, anuladoAt: a.anulado_at })) : G.gastos;
+  // Mes trae todo el mes; Desde/Hasta afinan dentro de él (el filtro común hace ambas cosas)
+  const list0 = base.filter(g => pmfPasaFecha('gas', g.fecha) && pmfPasaTexto('gas', g.prov, g.det));
+  const list = [...list0].sort((a,b) => String(b.fecha).localeCompare(String(a.fecha)) || (b.id > a.id ? 1 : -1));
   const total = list.reduce((s,g)=>s+g.monto,0);
   const prom  = list.length ? total/list.length : 0;
   document.getElementById('g-stats').innerHTML = `
-    <div class="stat"><div class="stat-lbl">Total</div><div class="stat-val" style="font-size:18px;color:var(--red)">${pmMoney(total)}</div><div class="stat-sub">${list.length} registros</div></div>
+    <div class="stat"><div class="stat-lbl">${anul ? 'Total anulado (no cuenta)' : 'Total'}</div><div class="stat-val" style="font-size:18px;color:var(--red)">${pmMoney(total)}</div><div class="stat-sub">${list.length} registros · ${pmfDescripcion('gas')}</div></div>
     <div class="stat"><div class="stat-lbl">Promedio</div><div class="stat-val" style="font-size:18px">${pmMoney(Math.round(prom))}</div><div class="stat-sub">por registro</div></div>
   `;
   const el = document.getElementById('g-list');
-  if (!list.length) { el.innerHTML='<div class="ph"><span class="ph-icon">💰</span>Sin gastos registrados</div>'; return; }
-  el.innerHTML = list.map(g => `
+  if (!list.length) { el.innerHTML=`<div class="ph"><span class="ph-icon">💰</span>${anul ? 'Sin gastos anulados' : 'Sin gastos registrados'} para ese filtro</div>`; return; }
+  el.innerHTML = list.map(g => anul ? `
+    <div class="item-row" style="opacity:.7">
+      <div style="min-width:48px;font-size:10px;color:var(--cream2)">${pmFmtDateShort(g.fecha)}</div>
+      <div style="flex:1"><div class="item-name" style="text-decoration:line-through">${pmEsc(g.prov)}</div><div style="font-size:11px;color:var(--cream2)">${pmEsc(g.det||'')} · <b>Motivo:</b> ${pmEsc(g.motivo || '—')}</div></div>
+      <div style="font-family:'DM Mono',monospace;font-size:13px;color:var(--cream2);text-decoration:line-through">${pmMoney(g.monto)}</div>
+      <span class="badge" style="background:#F6E5E5;color:#9B3030">ANULADO</span>
+    </div>` : `
     <div class="item-row">
       <div style="min-width:48px;font-size:10px;color:var(--cream2)">${pmFmtDateShort(g.fecha)}</div>
       <div style="flex:1"><div class="item-name">${g.prov}</div><div style="font-size:11px;color:var(--cream2)">${g.det||''}</div></div>
       <div style="font-family:'DM Mono',monospace;font-size:13px;color:var(--gold2)">${pmMoney(g.monto)}</div>
-      <button class="btn btn-red btn-xs" onclick="gastoDel(${g.id})">✕</button>
+      <button class="btn btn-red btn-xs" title="Anular el gasto (no se borra)" onclick="gastoAnular(${g.id})">🚫 Anular</button>
     </div>`).join('');
 }
 
-function gastoDel(id) {
+// Anular = el gasto pasa a gastos_anulados con su motivo y deja de contar (reportes, cierre de mes). No se pierde.
+async function gastoAnular(id) {
   const g = G.gastos.find(x => x.id === id);
-  G.gastos = G.gastos.filter(x=>x.id!==id);
-  pmSave('sistema'); gastoRender();
-  // ── Sesión 8: eliminar de Supabase si tiene sbId ──
-  if (g?._sbId && pmDB.disponible()) {
-    pmDB.gastos.eliminar(g._sbId).catch(e => console.warn('[pmDB] gastoDel:', e.message));
+  if (!g) return;
+  const motivo = prompt('Anular el gasto de ' + g.prov + ' por ' + pmMoney(g.monto) + ' (' + g.fecha + ').\nNo se borra: queda en «Anulados» con este motivo y deja de contar.\n\nMotivo de la anulación:');
+  if (motivo === null) return;
+  if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
+  if (g._sbId) {
+    if (!pmDB.disponible()) { pmToast('Hace falta conexión con Supabase para anular el gasto', 'err'); return; }
+    let auditoId = null;
+    try {
+      const orig = (await pmDB.get('gastos', { id: g._sbId })) || [];
+      const r = await pmDB.insert('gastos_anulados', {
+        gasto_id: g._sbId, fecha: g.fecha, proveedor_nom: g.prov, detalle: g.det || '', monto: g.monto,
+        motivo: motivo.trim(), original: orig[0] || null
+      });
+      auditoId = Array.isArray(r) ? (r[0] || {}).id : (r || {}).id;
+      await pmDB.gastos.eliminar(g._sbId);
+    } catch (e) {
+      if (auditoId) { try { await pmDB.hardDelete('gastos_anulados', auditoId); } catch (_) { /* nada más que hacer */ } }   // no dejar una anulación a medias
+      pmToast(/gastos_anulados|relation|schema/i.test(e.message) ? 'Para anular gastos corré sql_anulaciones.sql en Supabase' : 'No se pudo anular: ' + e.message, 'err', 8000);
+      return;
+    }
   }
+  G.gastos = G.gastos.filter(x => x.id !== id);
+  pmSave('sistema'); gastoRender();
+  pmToast('✓ Gasto anulado');
 }
-

@@ -133,7 +133,7 @@ function showTab(id, desdeAtras) {
     'pg-programacion': () => { prgInit(); },
     'pg-prod':    () => { document.getElementById('prod-date').value = pmHoy(); prodRenderConSb(); },
     'pg-rep':     () => { const rf=document.getElementById('r-fecha'); const rm=document.getElementById('r-mes'); if(rf&&!rf.value)rf.value=pmHoy(); if(rm&&!rm.value)rm.value=pmHoy().slice(0,7); repCurrentTab=repCurrentTab||'pan'; repRender(); },
-    'pg-gastos':  () => { document.getElementById('g-fecha').value = pmHoy(); document.getElementById('g-mes').value = pmHoy().slice(0,7); gastoRender(); },
+    'pg-gastos':  () => { document.getElementById('g-fecha').value = pmHoy(); pmfEstado('gas').mes = pmHoy().slice(0,7); const gf = document.getElementById('g-filtro'); if (gf) gf.innerHTML = ''; gastoRender(); },
     'pg-costeo':  () => { _sbCosteoCargar().then(() => { cvMostrar('cv-lista'); recRender(); }); const el = document.getElementById('mro-margen-default'); if(el) el.value = G.margenDefault||40; },
     'pg-hid':     () => { hidCalc(); },
     'app-inner':  () => { currentTab = currentTab||'pan'; if(currentTab==='sync') pmSyncUIRefresh(); panRecetaPopulate(); panCargarSb(); ingCargarSb(); },

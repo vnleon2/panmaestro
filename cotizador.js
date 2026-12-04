@@ -178,17 +178,18 @@ async function cotInit() {
 
 // ── Lista ──────────────────────────────────────────────────────
 function cotFiltro(f) { _cot.filtro = f; cotRenderLista(); }
+function cotRenderTabla() { cotRenderLista(true); }
 function cotBuscar(v) { _cot.busca = v; cotRenderLista(true); }
 
 function cotRenderLista(soloTabla) {
   const out = document.getElementById('cot-out');
   if (!out) return;
-  const q = _cot.busca.trim().toLowerCase();
   let lista = _cot.lista.filter(c => {
     const e = _cotEstadoReal(c);
     if (_cot.filtro === 'vigentes' && e !== 'vigente') return false;
     if (_cot.filtro !== 'todas' && _cot.filtro !== 'vigentes' && e !== _cot.filtro) return false;
-    return !q || (String(c.numero).toLowerCase().includes(q) || String(c.cliente_nombre).toLowerCase().includes(q));
+    // filtro común: Mes trae todo el mes, Desde/Hasta afinan dentro del mes (por la fecha de la cotización)
+    return pmfPasaFecha('cot', c.fecha) && pmfPasaTexto('cot', c.numero, c.cliente_nombre);
   });
 
   const filas = lista.map(c => {
@@ -206,6 +207,7 @@ function cotRenderLista(soloTabla) {
   }).join('');
 
   const tabla =
+    '<div class="cot-hint" style="margin:2px 2px 6px">' + lista.length + ' cotización(es) · ' + pmfDescripcion('cot') + '</div>' +
     '<div class="cot-scroll"><table class="cot-t cot-lista">' +
     '<thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th>Tipo</th><th>Válida hasta</th><th>Estado</th><th class="n">Total</th></tr></thead>' +
     '<tbody>' + (filas || '<tr><td colspan="7" class="cot-hint" style="padding:14px">No hay cotizaciones en esta vista.</td></tr>') + '</tbody></table></div>';
@@ -219,10 +221,10 @@ function cotRenderLista(soloTabla) {
   out.innerHTML =
     '<div class="cot-bar">' +
       '<select onchange="cotFiltro(this.value)" style="max-width:160px">' + sel + '</select>' +
-      '<input type="text" placeholder="Buscar por número o cliente…" value="' + pmEsc(_cot.busca) + '" oninput="cotBuscar(this.value)" style="max-width:260px;padding:6px 8px;font-size:13px">' +
       '<span class="sp"></span>' +
       '<button class="btn btn-gold" onclick="cotNueva()">+ Nueva cotización</button>' +
     '</div>' +
+    pmfHTML('cot', { onChange: 'cotRenderTabla', txt: 'Número o cliente', conservarEstado: true }) +
     '<div class="card" id="cot-tabla">' + tabla + '</div>';
 }
 

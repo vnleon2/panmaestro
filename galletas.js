@@ -258,7 +258,7 @@ function pgCard(p) {
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="pgToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="pgListo(${p.id})">✓ Listo</button>`}
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pgImprimirPedido(${p.id})">🖨️ PDF</button>
-        <button class="btn btn-red btn-sm" onclick="pgDel(${p.id})">✕</button>
+        <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('galleta',${p.id})">🚫 Anular</button>
       </div>
     </div>
     <div style="padding:4px 16px 8px;background:var(--sf);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;flex-wrap:wrap">
