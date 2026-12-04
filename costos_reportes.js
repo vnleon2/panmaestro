@@ -85,7 +85,7 @@ function cstRepCalcular() {
     const total = completo ? mat + emp + conv + capa2 : null;
     const precio = Number(p.precio_full) > 0 ? Number(p.precio_full) : null;
     const iva = m.ok ? m.iva : 13;
-    const neto = precio !== null ? precio / (1 + iva / 100) : null;
+    const neto = precio !== null ? cstPrecioNeto(precio, iva) : null;
     const margen = total !== null && neto > 0 ? (neto - total) / neto * 100 : null;
     const actual = m.ok ? m.actual : null;
     return {

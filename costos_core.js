@@ -115,6 +115,19 @@ function cstMoney(n, min, max) {
   return cstFormat(n, _cstCfg, mn, max === undefined ? mn : Math.max(mn, max));
 }
 
+// ── Precio del maestro: SIN IVA ─────────────────────────────
+// El precio que se escribe en el maestro del producto es el precio de venta SIN IVA: si hubiera que cobrar IVA, se le suma encima.
+// (Antes el reporte lo trataba como "con IVA" y lo dividía entre 1,01 o 1,13: restaba un IVA que no se cobra.)
+const CST_PRECIO_SIN_IVA = true;
+function cstPrecioNeto(precio, iva) {
+  if (!(precio > 0)) return null;
+  return CST_PRECIO_SIN_IVA ? precio : precio / (1 + (Number(iva) || 0) / 100);
+}
+function cstPrecioConIva(precio, iva) {
+  if (!(precio > 0)) return null;
+  return CST_PRECIO_SIN_IVA ? precio * (1 + (Number(iva) || 0) / 100) : precio;
+}
+
 // Costos unitarios: muestra al menos los decimales de totales y, si hace falta,
 // hasta los de costo unitario (los ceros sobrantes se omiten: ₡45,50 / ₡12,3456).
 function cstMoneyU(n) {
