@@ -66,17 +66,21 @@ function panPesoCadaUno(peso, ppu) {
   return w > 0 ? w / n : 0;
 }
 function panFmtG(g) { return (Math.round(g * 10) / 10).toString().replace('.', ',') + ' g'; }
-// Texto del formulario: «4 panes × 60 g = 240 g». Devuelve { html, error }
-function panPPUResumen(pesoId, ppuId, outId) {
-  const peso = parseFloat(document.getElementById(pesoId)?.value) || 0;
+// Formulario: se escribe el peso de CADA pan y los panes por unidad; el peso de venta se calcula
+// (cada pan × panes) y se pone en su campo (solo lectura). Con 1 pan por unidad, venta = cada pan.
+function panPPUCalc(cadaId, ppuId, ventaId, outId) {
+  const cada = parseFloat(document.getElementById(cadaId)?.value) || 0;
   const raw = document.getElementById(ppuId)?.value;
   const ppu = raw === '' || raw == null ? 1 : Number(raw);
-  const out = document.getElementById(outId);
+  const venta = document.getElementById(ventaId), out = document.getElementById(outId);
+  const ok = Number.isInteger(ppu) && ppu >= 1;
+  const total = cada > 0 && ok ? Math.round(cada * ppu * 100) / 100 : 0;
+  if (venta) { venta.value = total || ''; venta.dispatchEvent(new Event('input')); }
   if (!out) return;
-  if (!(peso > 0)) { out.style.color = 'var(--red)'; out.textContent = '⚠ Falta el peso de venta'; return; }
-  if (!Number.isInteger(ppu) || ppu < 1) { out.style.color = 'var(--red)'; out.textContent = '⚠ Panes por unidad: un número entero, 1 o más'; return; }
+  if (!(cada > 0)) { out.style.color = 'var(--red)'; out.textContent = '⚠ Falta el peso de cada pan'; return; }
+  if (!ok) { out.style.color = 'var(--red)'; out.textContent = '⚠ Panes por unidad: un número entero, 1 o más'; return; }
   out.style.color = 'var(--cream2)';
-  out.textContent = ppu === 1 ? 'Cada pan pesa ' + panFmtG(peso) : ppu + ' panes × ' + panFmtG(peso / ppu) + ' = ' + panFmtG(peso);
+  out.textContent = ppu === 1 ? 'Se vende de a 1 pan: ' + panFmtG(total) : ppu + ' × ' + panFmtG(cada) + ' = ' + panFmtG(total);
 }
 
 function panAdd() {
@@ -98,8 +102,9 @@ function panAdd() {
   document.getElementById('pan-nom').value='';
   document.getElementById('pan-pr').value='';
   document.getElementById('pan-peso').value='';
+  document.getElementById('pan-cada').value='';
   document.getElementById('pan-ppu').value='1';
-  panPPUResumen('pan-peso','pan-ppu','pan-ppu-res');
+  panPPUCalc('pan-cada','pan-ppu','pan-peso','pan-ppu-res');
   document.getElementById('pan-rec').value='';
   panRender();
   pmToast('Tipo de pan agregado ✓');
@@ -488,14 +493,18 @@ async function panEdit(id) {
       <label style="font-size:11px;color:var(--cream2)">Precio ₡</label>
       <input id="pe-pr-${id}" type="number" value="${p.precio||0}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:80px">
     </div>
-    <div style="display:flex;flex-direction:column;gap:2px;min-width:70px">
-      <label style="font-size:11px;color:var(--cream2)">Peso g</label>
-      <input id="pe-peso-${id}" type="number" oninput="pmPrevNombre('pe-nom-${id}','pe-peso-${id}','pe-prev-${id}');panPPUResumen('pe-peso-${id}','pe-ppu-${id}','pe-res-${id}')" value="${p.peso||0}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:70px">
-    </div>
     <div style="display:flex;flex-direction:column;gap:2px;min-width:80px">
+      <label style="font-size:11px;color:var(--cream2)">Peso de cada pan g</label>
+      <input id="pe-cada-${id}" type="number" step="any" oninput="panPPUCalc('pe-cada-${id}','pe-ppu-${id}','pe-peso-${id}','pe-res-${id}')" value="${panPPU(p) > 0 && p.peso > 0 ? Math.round(p.peso / panPPU(p) * 10000) / 10000 : ''}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:80px">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:70px">
       <label style="font-size:11px;color:var(--cream2)" title="Cuántos panes trae la unidad de venta">Panes/unidad</label>
-      <input id="pe-ppu-${id}" type="number" min="1" step="1" oninput="panPPUResumen('pe-peso-${id}','pe-ppu-${id}','pe-res-${id}')" value="${panPPU(p)}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:70px">
-      <div id="pe-res-${id}" style="font-size:10px;color:var(--cream2);white-space:nowrap">${(Number(p.peso) > 0) ? (panPPU(p) === 1 ? 'Cada pan pesa ' + panFmtG(p.peso) : panPPU(p) + ' panes × ' + panFmtG(p.peso / panPPU(p)) + ' = ' + panFmtG(p.peso)) : '⚠ Falta el peso de venta'}</div>
+      <input id="pe-ppu-${id}" type="number" min="1" step="1" oninput="panPPUCalc('pe-cada-${id}','pe-ppu-${id}','pe-peso-${id}','pe-res-${id}')" value="${panPPU(p)}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:70px">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:90px">
+      <label style="font-size:11px;color:var(--cream2)">Peso de venta g</label>
+      <input id="pe-peso-${id}" type="number" readonly oninput="pmPrevNombre('pe-nom-${id}','pe-peso-${id}','pe-prev-${id}')" value="${p.peso||''}" style="font-size:12px;padding:4px 7px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--gold2);width:90px">
+      <div id="pe-res-${id}" style="font-size:10px;color:var(--cream2);white-space:nowrap"></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:2px;flex:2;min-width:160px">
       <label style="font-size:11px;color:var(--cream2)">Receta</label>
@@ -506,6 +515,7 @@ async function panEdit(id) {
       <button class="btn btn-out btn-sm" onclick="panEditCancelar()">✕</button>
     </div>`;
   row.after(form);
+  panPPUCalc('pe-cada-' + id, 'pe-ppu-' + id, 'pe-peso-' + id, 'pe-res-' + id);
   document.getElementById('pe-nom-' + id)?.focus();
 }
 

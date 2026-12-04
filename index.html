@@ -799,8 +799,9 @@
       <div class="row">
         <div class="col sm"><label>Nombre</label><input type="text" id="pan-nom" placeholder="Pan masa madre 1kg"></div>
         <div class="col xs"><label>Precio ₡</label><input type="number" id="pan-pr" placeholder="3000"></div>
-        <div class="col xs"><label>Peso de venta g</label><input type="number" id="pan-peso" placeholder="1000" oninput="panPPUResumen('pan-peso','pan-ppu','pan-ppu-res')"></div>
-        <div class="col xs"><label title="Cuántos panes trae la unidad de venta">Panes/unidad</label><input type="number" id="pan-ppu" min="1" step="1" value="1" oninput="panPPUResumen('pan-peso','pan-ppu','pan-ppu-res')"><div id="pan-ppu-res" style="font-size:10px;color:var(--cream2);margin-top:2px"></div></div>
+        <div class="col xs"><label>Peso de cada pan g</label><input type="number" id="pan-cada" step="any" placeholder="1000" oninput="panPPUCalc('pan-cada','pan-ppu','pan-peso','pan-ppu-res')"></div>
+        <div class="col xs"><label title="Cuántos panes trae la unidad de venta">Panes/unidad</label><input type="number" id="pan-ppu" min="1" step="1" value="1" oninput="panPPUCalc('pan-cada','pan-ppu','pan-peso','pan-ppu-res')"></div>
+        <div class="col xs"><label>Peso de venta g</label><input type="number" id="pan-peso" readonly placeholder="se calcula" style="color:var(--gold2)"><div id="pan-ppu-res" style="font-size:10px;color:var(--cream2);margin-top:2px"></div></div>
         <div class="col xs"><label>Receta</label><select id="pan-rec" style="font-family:'DM Mono',monospace;font-size:12px;padding:4px 6px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:100%"><option value="">— Sin receta —</option></select></div>
         <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="panAdd()">+ Agregar</button><button class="btn btn-out btn-sm" style="margin-top:4px" title="Crear varias presentaciones (pesos) del mismo pan de una vez" onclick="prsDesdeFormulario('pan')">＋ Presentaciones</button></div>
       </div>
@@ -2684,7 +2685,7 @@
 
 <script src="hidratacion.js?v=20261001c"></script>
 
-<script src="maestros.js?v=20261203a"></script>
+<script src="maestros.js?v=20261203b"></script>
 <script src="presentaciones.js?v=20261203b"></script>
 <script src="maestros_export.js?v=20261024a"></script>
 <script src="ing_import.js?v=20261005a"></script>
