@@ -57,21 +57,54 @@ function pmPrevNombre(idNom, idPeso, idPrev) {
   }
 }
 
+// ── Panes por unidad de venta ───────────────────────────────
+// peso_g = PESO DE VENTA (lo que se entrega por el precio). panes_por_unidad = cuántos panes trae
+// (por defecto 1). Peso de cada pan = peso de venta ÷ panes por unidad (se calcula, no se guarda).
+function panPPU(p) { const n = parseInt(p && p.ppu, 10); return n >= 1 ? n : 1; }
+function panPesoCadaUno(peso, ppu) {
+  const w = Number(peso) || 0, n = parseInt(ppu, 10) >= 1 ? parseInt(ppu, 10) : 1;
+  return w > 0 ? w / n : 0;
+}
+function panFmtG(g) { return (Math.round(g * 10) / 10).toString().replace('.', ',') + ' g'; }
+// Formulario: se escribe el peso de CADA pan y los panes por unidad; el peso de venta se calcula
+// (cada pan × panes) y se pone en su campo (solo lectura). Con 1 pan por unidad, venta = cada pan.
+function panPPUCalc(cadaId, ppuId, ventaId, outId) {
+  const cada = parseFloat(document.getElementById(cadaId)?.value) || 0;
+  const raw = document.getElementById(ppuId)?.value;
+  const ppu = raw === '' || raw == null ? 1 : Number(raw);
+  const venta = document.getElementById(ventaId), out = document.getElementById(outId);
+  const ok = Number.isInteger(ppu) && ppu >= 1;
+  const total = cada > 0 && ok ? Math.round(cada * ppu * 100) / 100 : 0;
+  if (venta) { venta.value = total || ''; venta.dispatchEvent(new Event('input')); }
+  if (!out) return;
+  if (!(cada > 0)) { out.style.color = 'var(--red)'; out.textContent = '⚠ Falta el peso de cada pan'; return; }
+  if (!ok) { out.style.color = 'var(--red)'; out.textContent = '⚠ Panes por unidad: un número entero, 1 o más'; return; }
+  out.style.color = 'var(--cream2)';
+  out.textContent = ppu === 1 ? 'Se vende de a 1 pan: ' + panFmtG(total) : ppu + ' × ' + panFmtG(cada) + ' = ' + panFmtG(total);
+}
+
 function panAdd() {
   const nom = document.getElementById('pan-nom').value.trim();
   const pr  = parseFloat(document.getElementById('pan-pr').value)||0;
   const peso= parseFloat(document.getElementById('pan-peso').value)||0;
+  const ppuRaw = document.getElementById('pan-ppu').value;
+  const ppu = ppuRaw === '' ? 1 : Number(ppuRaw);
   const rec = document.getElementById('pan-rec').value.trim();
   if (!nom) { pmToast('Ingresá el nombre','err'); return; }
+  if (!(peso > 0)) { pmToast('Falta el peso de venta (g): el horno y el empaque lo necesitan','err'); return; }
+  if (!Number.isInteger(ppu) || ppu < 1) { pmToast('Panes por unidad: un número entero, 1 o más','err'); return; }
   if (pmNombreTienePeso(nom)) { pmToast('El nombre no lleva el peso: escribilo solo en el campo Peso g y el sistema lo agrega al nombre', 'err'); return; }
   const existing = G.tiposPan.map(p => parseInt(p.id.replace('P',''))||0);
   const next = String(Math.max(0,...existing)+1).padStart(3,'0');
   const newId = 'P'+next;
-  G.tiposPan.push(pmAplicarNombre({ id:newId, precio:pr, recetaCod: rec }, nom, peso));
+  G.tiposPan.push(pmAplicarNombre({ id:newId, precio:pr, recetaCod: rec, ppu }, nom, peso));
   pmSave('sistema');
   document.getElementById('pan-nom').value='';
   document.getElementById('pan-pr').value='';
   document.getElementById('pan-peso').value='';
+  document.getElementById('pan-cada').value='';
+  document.getElementById('pan-ppu').value='1';
+  panPPUCalc('pan-cada','pan-ppu','pan-peso','pan-ppu-res');
   document.getElementById('pan-rec').value='';
   panRender();
   pmToast('Tipo de pan agregado ✓');
@@ -81,7 +114,7 @@ function panAdd() {
     // Si esto falla, el tipo de pan queda SOLO local (como pasó con
     // "Pan del Día") y cualquier pedido que lo use nunca podrá
     // sincronizar su línea a Supabase, sin ninguna pista de por qué.
-    pmDB.productos.crear({ codigo:newId, nombre:nom, tipo:'pan', presentacion:'unidad', peso_g:peso||null, precio_full:pr, receta_cod:rec||null, activo:true })
+    pmDB.productos.crear({ codigo:newId, nombre:nom, tipo:'pan', presentacion:'unidad', peso_g:peso||null, panes_por_unidad:ppu, precio_full:pr, receta_cod:rec||null, activo:true })
       .then(rows => { if (rows?.[0]) { if(!_sbProdMap)_sbProdMap={}; if(!_sbProdMapInv)_sbProdMapInv={}; _sbProdMap[newId]=rows[0].id; _sbProdMapInv[rows[0].id]=newId; } else {
         pmToast('⚠️ "' + nom + '" guardado solo local — revisá la sincronización con Supabase', 'err');
       } })
@@ -111,6 +144,7 @@ async function panCargarSb() {
             nombre: pmNombreProd(r.nombre_base ?? r.nombre, peso),  // lo que se muestra: nombre + peso
             precio: r.precio_full || r.precio || 0,
             peso,
+            ppu: r.panes_por_unidad >= 1 ? r.panes_por_unidad : (local?.ppu || 1),
             recetaCod: r.receta_cod || local?.recetaCod || ''
           };
         });
@@ -361,6 +395,11 @@ function panRender() {
     if (el) el.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>No se pudo mostrar la lista: ' + pmEsc(e.message) + '</div>';
   }
 }
+function _panPesoTag(p) {
+  if (!(Number(p.peso) > 0)) return '<div style="font-size:10px;color:var(--red);font-weight:600">⚠ Sin peso de venta</div>';
+  const n = panPPU(p);
+  return n > 1 ? `<div style="font-size:10px;color:var(--cream2)">${n} panes × ${panFmtG(p.peso / n)} = ${panFmtG(p.peso)}</div>` : '';
+}
 function _panRenderInterno() {
   _ordenProdIniciar('pan-orden', panRender);
   const list = _panListaFiltrada();
@@ -381,7 +420,7 @@ function _panRenderInterno() {
     return `
     <div class="item-row" id="pan-row-${p.id}">
       <div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--gold3);min-width:44px">${p.id}</div>
-      <div class="item-name">${pmEsc(p.nombre)}</div>
+      <div class="item-name">${pmEsc(p.nombre)}${_panPesoTag(p)}</div>
       <div style="font-size:10px;color:var(--cream2);white-space:nowrap">${pmEsc(_panClaseTexto(p.id))}</div>
       <div class="item-meta">${pmMoney(p.precio)}</div>
       ${p.recetaCod ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--blue);background:rgba(74,128,192,.12);padding:2px 7px;border-radius:10px;border:1px solid rgba(74,128,192,.3)">${p.recetaCod}</div>` : `<div style="font-size:10px;color:var(--cream2);opacity:.4">—</div>`}
@@ -454,9 +493,18 @@ async function panEdit(id) {
       <label style="font-size:11px;color:var(--cream2)">Precio ₡</label>
       <input id="pe-pr-${id}" type="number" value="${p.precio||0}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:80px">
     </div>
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:80px">
+      <label style="font-size:11px;color:var(--cream2)">Peso de cada pan g</label>
+      <input id="pe-cada-${id}" type="number" step="any" oninput="panPPUCalc('pe-cada-${id}','pe-ppu-${id}','pe-peso-${id}','pe-res-${id}')" value="${panPPU(p) > 0 && p.peso > 0 ? Math.round(p.peso / panPPU(p) * 10000) / 10000 : ''}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:80px">
+    </div>
     <div style="display:flex;flex-direction:column;gap:2px;min-width:70px">
-      <label style="font-size:11px;color:var(--cream2)">Peso g</label>
-      <input id="pe-peso-${id}" type="number" oninput="pmPrevNombre('pe-nom-${id}','pe-peso-${id}','pe-prev-${id}')" value="${p.peso||0}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:70px">
+      <label style="font-size:11px;color:var(--cream2)" title="Cuántos panes trae la unidad de venta">Panes/unidad</label>
+      <input id="pe-ppu-${id}" type="number" min="1" step="1" oninput="panPPUCalc('pe-cada-${id}','pe-ppu-${id}','pe-peso-${id}','pe-res-${id}')" value="${panPPU(p)}" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:70px">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:2px;min-width:90px">
+      <label style="font-size:11px;color:var(--cream2)">Peso de venta g</label>
+      <input id="pe-peso-${id}" type="number" readonly oninput="pmPrevNombre('pe-nom-${id}','pe-peso-${id}','pe-prev-${id}')" value="${p.peso||''}" style="font-size:12px;padding:4px 7px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--gold2);width:90px">
+      <div id="pe-res-${id}" style="font-size:10px;color:var(--cream2);white-space:nowrap"></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:2px;flex:2;min-width:160px">
       <label style="font-size:11px;color:var(--cream2)">Receta</label>
@@ -467,6 +515,7 @@ async function panEdit(id) {
       <button class="btn btn-out btn-sm" onclick="panEditCancelar()">✕</button>
     </div>`;
   row.after(form);
+  panPPUCalc('pe-cada-' + id, 'pe-ppu-' + id, 'pe-peso-' + id, 'pe-res-' + id);
   document.getElementById('pe-nom-' + id)?.focus();
 }
 
@@ -480,8 +529,12 @@ async function panEditSave(id) {
   const nom  = document.getElementById('pe-nom-'  + id)?.value.trim();
   const pr   = parseFloat(document.getElementById('pe-pr-'   + id)?.value)||0;
   const peso = parseFloat(document.getElementById('pe-peso-' + id)?.value)||0;
+  const ppuRaw = document.getElementById('pe-ppu-' + id)?.value;
+  const ppu  = ppuRaw === '' || ppuRaw == null ? 1 : Number(ppuRaw);
   const rec  = document.getElementById('pe-rec-'  + id)?.value || '';
   if (!nom) { pmToast('El nombre no puede estar vacío','err'); return; }
+  if (!(peso > 0)) { pmToast('Falta el peso de venta (g): el horno y el empaque lo necesitan','err'); return; }
+  if (!Number.isInteger(ppu) || ppu < 1) { pmToast('Panes por unidad: un número entero, 1 o más','err'); return; }
   if (pmNombreTienePeso(nom)) { pmToast('El nombre no lleva el peso: déjalo solo en el campo Peso g y el sistema lo agrega al nombre', 'err'); return; }
 
   // Punto 5 del plan de auditoría — optimistic locking: verificamos que
@@ -510,14 +563,14 @@ async function panEditSave(id) {
     }
   }
 
-  pmAplicarNombre(p, nom, peso); p.precio = pr; p.recetaCod = rec;
+  pmAplicarNombre(p, nom, peso); p.precio = pr; p.recetaCod = rec; p.ppu = ppu;
   pmSave('sistema');
   panRender();
   pmToast('Actualizado ✓');
   if (pmDB.disponible()) {
     _sbProdEnsureMap().then(() => {
       const uuid = _sbProdMap?.[id];
-      if (uuid) pmDB.productos.editar(uuid, { nombre:p.nombreBase, precio_full:p.precio, peso_g:p.peso||null, receta_cod:p.recetaCod||null })
+      if (uuid) pmDB.productos.editar(uuid, { nombre:p.nombreBase, precio_full:p.precio, peso_g:p.peso||null, panes_por_unidad:p.ppu||1, receta_cod:p.recetaCod||null })
         .catch(e => console.warn('[pmDB] panEditSave sync error:', e.message));
     });
   }
