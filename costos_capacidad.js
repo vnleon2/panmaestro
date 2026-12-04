@@ -21,6 +21,9 @@
 let _cstCapRows = [];   // cost_capacidad del período
 let _cstRepRows = [];   // cost_reparto_maestro: bases por departamento, fijas del presupuesto (valen para todos los períodos)
 
+// Criterio de Victor (3 dic 2026): los sueldos de los colaboradores van SOLO a la mano de obra directa (tarifa por hora × horas de las etapas).
+// Los gastos de venta, mercadeo y administración son únicamente los gastos reales/presupuestados de esas cuentas, sin sueldos.
+const CST_NOMINA_SOLO_MOD = true;
 const CST_DRV_SIN_REPARTO = ['DIRECTO', 'PCT_VENTA'];   // bases que no sirven para repartir
 
 // ── Utilidades ──────────────────────────────────────────────
@@ -356,7 +359,10 @@ function cstRepartoCalc() {
   const rs = cstLabResumen();
   Object.values(rs.porDepto).forEach(x => {
     const d = get(x.depto.id);
-    if (cstTratamiento(x.depto.tipo) === 'MOD') d.mod += x.costo; else d.nomF += x.costo;
+    const trat = cstTratamiento(x.depto.tipo);
+    if (trat === 'MOD') d.mod += x.costo;
+    else if (trat === 'OCIOSA' || !CST_NOMINA_SOLO_MOD) d.nomF += x.costo;
+    // Con CST_NOMINA_SOLO_MOD el sueldo solo va a la mano de obra productiva (tarifa por hora): la parte del tiempo en venta, mercadeo, administración y apoyo no se carga al costo
   });
 
   // 3. Departamentos de apoyo → producción (directo)
