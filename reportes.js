@@ -202,7 +202,7 @@ async function _pmPedidosPagadosDelMes(tipo, mes) {
     const filtrados = (todos||[]).filter(p => {
       const f = p.fecha || '';
       const st = (p.status||'').toLowerCase();
-      return f.startsWith(mes) && (st.includes('pagado') || st.includes('recepción'));
+      return repFechaOk(f) && (st.includes('pagado') || st.includes('recepción'));
     });
     for (const sb of filtrados) {
       let total = 0;
@@ -224,7 +224,7 @@ async function _pmPedidosPagadosDelMes(tipo, mes) {
   const totalFn  = tipo === 'pan' ? pmTotalPan : pmTotalGall;
   arrLocal.filter(p => {
     const st = (p.status||'').toLowerCase();
-    return (p.date||'').startsWith(mes) && (st.includes('pagado')||st.includes('recepción'))
+    return repFechaOk(p.date||'') && (st.includes('pagado')||st.includes('recepción'))
       && (!p._sbId || !vistos.has(p._sbId));
   }).forEach(p => {
     out.push({ _sbId: p._sbId||null, date: p.date, cli: p.cliNom||p.cli, status: p.status, total: totalFn(p), refId: prefix+p.id });
@@ -245,7 +245,7 @@ async function repContable(mes) {
     const todas = await pmDB.get('ventas', {});
     ventas = (todas||[]).filter(v => {
       const f = v.fecha_pago || v.created_at?.slice(0,10) || '';
-      return f.startsWith(mes);
+      return repFechaOk(f);
     });
   } catch(e) {
     return `<div class="ph"><span class="ph-icon">⚠️</span>Error al cargar ventas: ${e.message}</div>`;
@@ -491,9 +491,14 @@ async function repRender() {
   const mesEl   = document.getElementById('r-mes');
   if (!fechaEl) { setTimeout(repRender, 100); return; }
   if (!fechaEl.value) fechaEl.value = pmHoy();
-  if (mesEl && !mesEl.value) mesEl.value = pmHoy().slice(0,7);
+  // Pestañas por mes: Gastos, Ventas y Mensual aceptan el mes vacío cuando hay un rango (el rango manda solo);
+  // las demás siempre necesitan un mes.
+  const _rangoMes = !!((document.getElementById('r-mdesde') || {}).value || (document.getElementById('r-mhasta') || {}).value);
+  const _mesOpcional = ['gastos', 'ventas', 'mensual'].includes(repCurrentTab) && _rangoMes;
+  if (mesEl && !mesEl.value && !_mesOpcional) mesEl.value = pmHoy().slice(0,7);
   const fecha = fechaEl.value;
   const mes   = mesEl ? mesEl.value : pmHoy().slice(0,7);
+  repFiltroFechas(mes);
   const out   = document.getElementById('rep-out');
   if (!out) { console.error('rep-out NOT FOUND'); return; }
   try {
@@ -1093,7 +1098,7 @@ async function repFacturasCliente(mes) {
   await _repFacXCliRefrescar(cliId);
 
   const peds = (G.pedidosCom||[])
-    .filter(p => String(p.cliId) === String(cliId) && (p.date||'').startsWith(mes))
+    .filter(p => String(p.cliId) === String(cliId) && repFechaOk(p.date||''))
     .sort((a,b) => (a.date||'').localeCompare(b.date||''));
 
   window._repFacXCliPeds = peds;
@@ -1275,18 +1280,31 @@ function repProduccion(fecha) {
   return `<div class="card" id="rep-prod-inner">${inner}</div>`;
 }
 
+// ── Filtro de fechas de los reportes por mes (Gastos, Ventas, Mensual, Contable…) ──
+// MES trae todo el mes; «Desde / Hasta (afina)» recortan DENTRO del mes. Si el mes se deja vacío, el rango manda solo
+// (Gastos, Ventas y Mensual lo permiten). Lo dibuja repRender; aquí solo se lee.
+function repFiltroFechas(mes) {
+  const s = pmfEstado('repm');
+  s.mes = mes || '';
+  s.desde = (document.getElementById('r-mdesde') || {}).value || '';
+  s.hasta = (document.getElementById('r-mhasta') || {}).value || '';
+}
+function repFechaOk(f) { return pmfPasaFecha('repm', f); }
+function repMesRango() { repRender(); }
+function repMesLimpiarRango() {
+  ['r-mdesde', 'r-mhasta'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+  repRender();
+}
+
 // ── Sesión 8: repGastos lee de Supabase con fallback a G.gastos ──
 async function repGastos(mes) {
   let list;
   let fuenteSb = false;
   if (pmDB.disponible()) {
     try {
-      const [anio, mesN] = mes.split('-');
-      const inicio = `${mes}-01`;
-      const fin    = `${mes}-31`;
       const rows = await pmDB.get('gastos', {}, '*');
-      // Filtrar por mes en cliente (la tabla no tiene filtro de rango en pmDB.get básico)
-      const sbRows = (rows || []).filter(r => r.fecha && r.fecha >= inicio && r.fecha <= fin);
+      // Mes + rango (filtro común): el mes trae todo el mes y Desde/Hasta afinan
+      const sbRows = (rows || []).filter(r => r.fecha && repFechaOk(r.fecha));
       if (sbRows.length) {
         list = sbRows.map(r => ({
           fecha: r.fecha,
@@ -1300,7 +1318,7 @@ async function repGastos(mes) {
   }
   // Fallback a localStorage
   if (!list) {
-    list = G.gastos.filter(g => g.fecha.startsWith(mes)).map(g => ({
+    list = G.gastos.filter(g => repFechaOk(g.fecha)).map(g => ({
       fecha: g.fecha, prov: g.prov, det: g.det || '', monto: g.monto
     }));
   }
@@ -1313,7 +1331,7 @@ async function repGastos(mes) {
     : '<span style="font-size:10px;color:var(--cream2);margin-left:8px">● localStorage</span>';
   return `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
-      <div><div class="rep-ph">💰 Gastos ${mes}${fuenteLabel}</div></div>
+      <div><div class="rep-ph">💰 Gastos · ${pmfDescripcion('repm')}${fuenteLabel}</div></div>
       <div style="display:flex;gap:8px">${repStatBox('Total',pmMoney(total),'var(--red)')}${repStatBox('Registros',list.length)}</div>
     </div>
     <div style="margin-bottom:12px">
@@ -1356,15 +1374,13 @@ async function repVentas(mes) {
 
   let ventas = [], pedidosSb = [];
   try {
-    const inicio = `${mes}-01`;
-    const fin    = `${mes}-31`;
-    // Leer ventas del mes (filtro en cliente)
+    // Leer ventas del periodo (mes y/o rango, filtro en cliente)
     const allVentas = await pmDB.ventas.listar();
-    ventas = (allVentas || []).filter(v => v.fecha_pago >= inicio && v.fecha_pago <= fin);
-    // Leer pedidos cerrados del mes para el comparativo
+    ventas = (allVentas || []).filter(v => repFechaOk(v.fecha_pago));
+    // Leer pedidos cerrados del periodo para el comparativo
     const allPeds = await pmDB.pedidos.listar();
     pedidosSb = (allPeds || []).filter(p =>
-      p.fecha >= inicio && p.fecha <= fin &&
+      repFechaOk(p.fecha) &&
       (p.status === 'Pagado' || p.status === 'En recepción pagado')
     );
   } catch(e) {
@@ -1374,7 +1390,7 @@ async function repVentas(mes) {
   if (!ventas.length) {
     return `<div class="ph" style="flex-direction:column;align-items:flex-start;padding:24px">
       <span style="font-size:32px">💳</span>
-      <div style="font-size:15px;font-weight:600;color:var(--cream);margin:8px 0 4px">Sin ventas registradas para ${mes}</div>
+      <div style="font-size:15px;font-weight:600;color:var(--cream);margin:8px 0 4px">Sin ventas registradas para ${pmfDescripcion('repm')}</div>
       <div style="font-size:12px;color:var(--cream2)">Las ventas se crean automáticamente cuando un pedido pasa a estado Pagado.</div>
     </div>`;
   }
@@ -1466,7 +1482,7 @@ async function repVentas(mes) {
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px">
       <div>
         <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:900;color:var(--cream)">💳 Registro de Ventas</div>
-        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${mes} · desde Supabase</div>
+        <div style="font-size:12px;color:var(--cream2);margin-top:2px">${pmfDescripcion('repm')} · desde Supabase</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${repStatBox('Total cobrado', pmMoney(totalVentas))}
@@ -1524,16 +1540,14 @@ async function repMensual(mes) {
   let gastosSbPorDia = null;
   if (pmDB.disponible()) {
     try {
-      const inicio = `${mes}-01`;
-      const fin    = `${mes}-31`;
       const allV = await pmDB.ventas.listar();
       const allG = await pmDB.get('gastos', {}, '*');
       ventasSbPorDia = {};
-      (allV||[]).filter(v=>v.fecha_pago>=inicio&&v.fecha_pago<=fin).forEach(v=>{
+      (allV||[]).filter(v=>repFechaOk(v.fecha_pago)).forEach(v=>{
         ventasSbPorDia[v.fecha_pago] = (ventasSbPorDia[v.fecha_pago]||0) + (parseFloat(v.total)||0);
       });
       gastosSbPorDia = {};
-      (allG||[]).filter(g=>g.fecha>=inicio&&g.fecha<=fin).forEach(g=>{
+      (allG||[]).filter(g=>repFechaOk(g.fecha)).forEach(g=>{
         gastosSbPorDia[g.fecha] = (gastosSbPorDia[g.fecha]||0) + (parseFloat(g.monto)||0);
       });
     } catch(e) { console.warn('[pmDB] repMensual:', e.message); }
@@ -1541,14 +1555,14 @@ async function repMensual(mes) {
 
   // Fallback: fechas desde localStorage
   const dates = new Set([
-    ...G.pedidosPan.filter(p=>p.date.startsWith(mes)).map(p=>p.date),
-    ...G.pedidosGalletas.filter(p=>p.date.startsWith(mes)).map(p=>p.date),
-    ...G.pedidosCom.filter(p=>p.date.startsWith(mes)).map(p=>p.date),
+    ...G.pedidosPan.filter(p=>repFechaOk(p.date)).map(p=>p.date),
+    ...G.pedidosGalletas.filter(p=>repFechaOk(p.date)).map(p=>p.date),
+    ...G.pedidosCom.filter(p=>repFechaOk(p.date)).map(p=>p.date),
     ...(ventasSbPorDia ? Object.keys(ventasSbPorDia) : []),
     ...(gastosSbPorDia ? Object.keys(gastosSbPorDia) : []),
   ]);
   const sorted = [...dates].sort();
-  if (!sorted.length) return `<div class="ph"><span class="ph-icon">📅</span>Sin datos para ${mes}</div>`;
+  if (!sorted.length) return `<div class="ph"><span class="ph-icon">📅</span>Sin datos para ${pmfDescripcion('repm')}</div>`;
 
   let totRev=0, totGast=0;
   const fuenteVentas = ventasSbPorDia ? '● Supabase' : '● localStorage';
@@ -1580,7 +1594,7 @@ async function repMensual(mes) {
   return `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
       <div>
-        <div class="rep-ph">📅 Resumen Mensual ${mes}</div>
+        <div class="rep-ph">📅 Resumen · ${pmfDescripcion('repm')}</div>
         <div style="font-size:10px;color:${fuenteColor};margin-top:3px">${fuenteVentas}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">

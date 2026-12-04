@@ -58,16 +58,32 @@ function hcpVolver() { _hcp.cur = null; return hcpInit(); }
 // ── Lista ───────────────────────────────────────────────────────
 function hcpRenderLista() {
   _hcp.cur = null;
-  const filas = _hcp.hojas.map(h => `
-    <div class="card" style="cursor:pointer" onclick="hcpAbrir('${h.id}')">
+  if (!pmfEstado('hcp').estado) pmfEstado('hcp').estado = 'activas';   // por defecto: abiertas y cerradas (sin las anuladas)
+  document.getElementById('hcp-main').innerHTML =
+    '<div class="row" style="margin-bottom:12px"><button class="btn btn-gold" onclick="hcpNueva()">➕ Nueva hoja</button><button class="btn btn-out" onclick="hcpImprimir(true)">🖨️ Hoja en blanco</button></div>' +
+    pmfHTML('hcp', { onChange: 'hcpRenderTabla', estados: [['activas', 'Abiertas y cerradas'], ['abierta', 'Abiertas'], ['cerrada', 'Cerradas'], ['anulada', 'Anuladas'], ['todas', 'Todas']], txt: 'N.º, producto u OP', conservarEstado: true }) +
+    '<div id="hcp-tabla"></div>';
+  hcpRenderTabla();
+}
+
+// Solo repinta las hojas (así el filtro no pierde el foco al escribir)
+function hcpRenderTabla() {
+  const el = document.getElementById('hcp-tabla');
+  if (!el) return;
+  const est = pmfEstado('hcp').estado;
+  const lista = _hcp.hojas.filter(h => {
+    if (est === 'activas' ? h.estado === 'anulada' : !pmfPasaEstado('hcp', h.estado)) return false;
+    return pmfPasaFecha('hcp', h.fecha) && pmfPasaTexto('hcp', h.numero, h.producto_nombre, h.op_numero);   // Mes trae todo el mes; Desde/Hasta afinan dentro de él
+  });
+  const filas = lista.map(h => `
+    <div class="card" style="cursor:pointer;${h.estado === 'anulada' ? 'opacity:.65' : ''}" onclick="hcpAbrir('${h.id}')">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-        <b>${pmEsc(h.numero)}</b>
-        <span class="badge" style="background:${h.estado === 'abierta' ? '#E6F2EA' : '#EEE'};color:#2E6B45">${pmEsc(h.estado)}</span>
+        <b ${h.estado === 'anulada' ? 'style="text-decoration:line-through"' : ''}>${pmEsc(h.numero)}</b>
+        <span class="badge" style="background:${h.estado === 'abierta' ? '#E6F2EA' : h.estado === 'anulada' ? '#F6E5E5' : '#EEE'};color:${h.estado === 'anulada' ? '#9B3030' : '#2E6B45'}">${pmEsc(h.estado)}</span>
       </div>
       <div style="font-size:12px;color:#5F6F63">${pmEsc(h.fecha)} · ${pmEsc(h.producto_nombre || 'Sin producto')}${h.op_numero ? ' · ' + pmEsc(h.op_numero) : ''}</div>
-    </div>`).join('') || '<div class="card" style="color:#5F6F63">Aún no hay hojas. Crea la primera.</div>';
-  document.getElementById('hcp-main').innerHTML =
-    '<div class="row" style="margin-bottom:12px"><button class="btn btn-gold" onclick="hcpNueva()">➕ Nueva hoja</button><button class="btn btn-out" onclick="hcpImprimir(true)">🖨️ Hoja en blanco</button></div>' + filas;
+    </div>`).join('') || '<div class="card" style="color:#5F6F63">' + (_hcp.hojas.length ? 'Ninguna hoja coincide con el filtro.' : 'Aún no hay hojas. Crea la primera.') + '</div>';
+  el.innerHTML = '<div style="font-size:11px;color:#5F6F63;margin:2px 2px 8px">' + lista.length + ' hoja(s) · ' + pmfDescripcion('hcp') + '</div>' + filas;
 }
 
 async function hcpNueva() {

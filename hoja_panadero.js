@@ -1118,7 +1118,6 @@ function _hjpResumenHoja(r) {
 }
 
 let _hjpIdx = [];                                   // hojas traídas de la base (se filtran en pantalla)
-const _hjpFil = { desde: '', hasta: '', estado: 'activa', txt: '' };   // por defecto: solo las vigentes
 
 async function hjpPintarIndice() {
   const el = document.getElementById('hjp-lista');
@@ -1126,6 +1125,7 @@ async function hjpPintarIndice() {
   if (!el) return;
   if (res) res.innerHTML = '';
   _hjpVista = 'lista';
+  if (!pmfEstado('hjp').estado) pmfEstado('hjp').estado = 'activa';   // por defecto: solo las vigentes
   if (!pmDB.disponible() || !_hjpNube.ok) {
     el.innerHTML = '<div class="hjp-mu">Hace falta conexión con Supabase para ver y emitir hojas del panadero.</div>';
     return;
@@ -1141,17 +1141,7 @@ async function hjpPintarIndice() {
         <div class="hjp-mu">Toca una para abrirla aquí mismo. Cada hoja tiene su número y no se mezcla con las demás. Una hoja anulada conserva su número.</div></div>
       <button class="btn btn-gold btn-sm" onclick="hjpNuevaHoja()">➕ Emitir nueva hoja</button>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px">
-      <div><label style="font-size:11px;color:var(--cream2);display:block">Desde</label><input type="date" value="${pmEsc(_hjpFil.desde)}" oninput="hjpFiltroSet('desde',this.value)"></div>
-      <div><label style="font-size:11px;color:var(--cream2);display:block">Hasta</label><input type="date" value="${pmEsc(_hjpFil.hasta)}" oninput="hjpFiltroSet('hasta',this.value)"></div>
-      <div><label style="font-size:11px;color:var(--cream2);display:block">Estado</label>
-        <select onchange="hjpFiltroSet('estado',this.value)">
-          <option value="activa" ${_hjpFil.estado === 'activa' ? 'selected' : ''}>Vigentes</option>
-          <option value="anulada" ${_hjpFil.estado === 'anulada' ? 'selected' : ''}>Anuladas</option>
-          <option value="todas" ${_hjpFil.estado === 'todas' ? 'selected' : ''}>Todas</option></select></div>
-      <div><label style="font-size:11px;color:var(--cream2);display:block">Buscar (N.º o código de pan)</label><input type="text" value="${pmEsc(_hjpFil.txt)}" placeholder="HP-0003 o P055" oninput="hjpFiltroSet('txt',this.value)"></div>
-      <button class="btn btn-out btn-sm" onclick="hjpFiltroLimpiar()">Quitar filtros</button>
-    </div>
+    ${pmfHTML('hjp', { onChange: '_hjpRenderIndice', estados: [['activa', 'Vigentes'], ['anulada', 'Anuladas'], ['todas', 'Todas']], txt: 'HP-0003 o P055', conservarEstado: true })}
     <div id="hjp-idx-tabla"></div>`;
   _hjpRenderIndice();
 }
@@ -1159,14 +1149,12 @@ async function hjpPintarIndice() {
 function _hjpRenderIndice() {
   const el = document.getElementById('hjp-idx-tabla');
   if (!el) return;
-  const t = _hjpNorm(_hjpFil.txt).trim();
   const lst = _hjpIdx.filter(r => {
     const est = r.estado === 'anulada' ? 'anulada' : 'activa';
-    if (_hjpFil.estado !== 'todas' && est !== _hjpFil.estado) return false;
-    if (_hjpFil.desde && String(r.fecha) < _hjpFil.desde) return false;
-    if (_hjpFil.hasta && String(r.fecha) > _hjpFil.hasta) return false;
-    if (t) { const x = _hjpResumenHoja(r); if (!_hjpNorm((r.numero || '') + ' ' + x.cods.join(' ')).includes(t)) return false; }
-    return true;
+    if (!pmfPasaEstado('hjp', est)) return false;
+    if (!pmfPasaFecha('hjp', r.fecha)) return false;   // Mes trae todo el mes; Desde/Hasta afinan dentro de él
+    const x = _hjpResumenHoja(r);
+    return pmfPasaTexto('hjp', r.numero, x.cods.join(' '));
   });
   const filas = lst.map(r => {
     const x = _hjpResumenHoja(r), anul = r.estado === 'anulada';
@@ -1180,11 +1168,9 @@ function _hjpRenderIndice() {
       <td style="text-align:right;white-space:nowrap">${anul ? '' : `<button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAbrirHoja('${id}')">Abrir</button> <button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAnular('${id}')">Anular</button>`}</td></tr>`;
   }).join('');
   el.innerHTML = lst.length
-    ? `<div class="hjp-mu" style="margin-bottom:4px">${lst.length} hoja${lst.length > 1 ? 's' : ''}</div><table class="hjp-t" style="font-size:13px"><thead><tr><th>Hoja N.º</th><th>Fecha</th><th>Panes</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
+    ? `<div class="hjp-mu" style="margin-bottom:4px">${lst.length} hoja${lst.length > 1 ? 's' : ''} · ${pmfDescripcion('hjp')}</div><table class="hjp-t" style="font-size:13px"><thead><tr><th>Hoja N.º</th><th>Fecha</th><th>Panes</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
     : '<div class="hjp-mu">' + (_hjpIdx.length ? 'Ninguna hoja coincide con los filtros.' : 'Todavía no hay hojas emitidas. Usa «Emitir nueva hoja».') + '</div>';
 }
-function hjpFiltroSet(k, v) { _hjpFil[k] = v; _hjpRenderIndice(); }
-function hjpFiltroLimpiar() { _hjpFil.desde = ''; _hjpFil.hasta = ''; _hjpFil.estado = 'activa'; _hjpFil.txt = ''; hjpPintarIndice(); }
 
 // Anular = marcar la hoja como anulada (el número se conserva, no se borra nada). Si tiene OP vigentes, primero se anulan esas OP.
 async function hjpAnular(id) {

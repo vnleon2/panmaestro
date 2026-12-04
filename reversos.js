@@ -78,6 +78,8 @@ async function rvsInit(filtro) {
     return;
   }
   if (!_rvs.mes && !_rvs.q) _rvs.mes = pmHoy().slice(0, 7);
+  // filtro común: Mes trae todo el mes, Desde/Hasta afinan dentro del mes
+  { const f = pmfEstado('rvs'); f.mes = _rvs.mes; f.txt = _rvs.q; f.desde = ''; f.hasta = ''; }
   try {
     _rvs.ventas = (await pmDB.ventas.listar()) || [];
   } catch (e) {
@@ -104,12 +106,9 @@ function _rvsFiltradas() {
   const q = _rvs.q.trim().toLowerCase();
   return _rvs.ventas.filter(v => {
     if (v.es_reverso) return false;
-    if (_rvs.mes && !String(v.fecha_pago || '').startsWith(_rvs.mes)) return false;
+    if (!pmfPasaFecha('rvs', v.fecha_pago)) return false;
     if (_rvs.tipo && v.tipo !== _rvs.tipo) return false;
-    if (q) {
-      const txt = ((v.cliente_nom || '') + ' ' + (v.notas || '') + ' ' + (v.total || '')).toLowerCase();
-      if (!txt.includes(q)) return false;
-    }
+    if (!pmfPasaTexto('rvs', v.cliente_nom, v.notas, v.total)) return false;
     return true;
   }).sort((a, b) => String(b.fecha_pago || '').localeCompare(String(a.fecha_pago || '')) ||
                     String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -122,6 +121,13 @@ function rvsRenderLista() {
   const out = document.getElementById('rvs-out');
   if (!out) return;
   _rvs.abierta = null;
+  // El filtro se dibuja una sola vez (así no se pierde el foco al escribir); solo la tabla se repinta
+  if (!document.getElementById('rvs-tabla')) {
+    out.innerHTML = '<div id="rvs-nc"></div><div class="rvs-bar" id="rvs-filtro"></div><div id="rvs-tabla"></div>';
+    document.getElementById('rvs-filtro').innerHTML = pmfHTML('rvs', { onChange: 'rvsRenderLista', txt: 'Cliente, referencia o monto', conservarEstado: true }) +
+      '<select onchange="rvsFiltro(\'tipo\',this.value)" style="max-width:150px">' +
+        ['', 'pan', 'galletas', 'comercial'].map(t => '<option value="' + t + '"' + (t === _rvs.tipo ? ' selected' : '') + '>' + (t || 'Todos los tipos') + '</option>').join('') + '</select>';
+  }
   const lista = _rvsFiltradas();
   const filas = lista.map(v => {
     const saldo = _rvsSaldo(v), rev = _rvsR2(_rvsN(v.total) - saldo);
@@ -137,18 +143,8 @@ function rvsRenderLista() {
   }).join('');
   const tot = lista.reduce((s, v) => s + _rvsSaldo(v), 0);
 
-  out.innerHTML =
-    '<div id="rvs-nc"></div>' +
-    '<div class="rvs-bar">' +
-      '<input type="month" value="' + pmEsc(_rvs.mes) + '" onchange="rvsFiltro(\'mes\',this.value)" style="max-width:160px">' +
-      '<select onchange="rvsFiltro(\'tipo\',this.value)" style="max-width:150px">' +
-        ['', 'pan', 'galletas', 'comercial'].map(t => '<option value="' + t + '"' + (t === _rvs.tipo ? ' selected' : '') + '>' + (t || 'Todos los tipos') + '</option>').join('') +
-      '</select>' +
-      '<input type="text" value="' + pmEsc(_rvs.q) + '" placeholder="Cliente, referencia o monto" oninput="_rvs.q=this.value" onchange="rvsRenderLista()" style="max-width:240px">' +
-      '<button class="btn btn-out btn-sm" onclick="rvsRenderLista()">Buscar</button>' +
-      '<span class="sp"></span>' +
-      '<span class="rvs-hint">' + lista.length + ' ventas · saldo ' + pmMoney(Math.round(tot)) + '</span>' +
-    '</div>' +
+  document.getElementById('rvs-tabla').innerHTML =
+    '<div class="rvs-hint" style="margin:4px 2px 8px">' + lista.length + ' ventas · saldo ' + pmMoney(Math.round(tot)) + ' · ' + pmfDescripcion('rvs') + '</div>' +
     '<div class="card"><div class="rvs-scroll"><table class="rvs-t rvs-lista">' +
       '<thead><tr><th>Fecha</th><th>Cliente</th><th>Tipo</th><th>Referencia</th><th class="n">Venta</th><th class="n">Reversado</th><th class="n">Saldo</th></tr></thead>' +
       '<tbody>' + (filas || '<tr><td colspan="7" class="rvs-hint" style="padding:14px">No hay ventas con ese filtro.</td></tr>') + '</tbody>' +

@@ -33,6 +33,9 @@ function rgoBarra(tab) {
   const rango = !!RGO_TABS[tab];
   if (col) col.style.display = rango ? '' : 'none';
   if (lbl) lbl.textContent = rango ? 'Desde' : 'Fecha';
+  // Pestañas por mes: «Desde / Hasta (afina)» recortan dentro del mes (o mandan solas si el mes se deja vacío)
+  const porMes = ['gastos', 'ventas', 'mensual', 'contable', 'facxcli'].includes(tab);
+  ['r-mrango-1', 'r-mrango-2', 'r-mrango-3'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = porMes ? '' : 'none'; });
 }
 
 function rgoLimpiar() { _rgo.clave = {}; }

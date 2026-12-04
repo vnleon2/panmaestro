@@ -189,7 +189,9 @@ async function prmInit() {
 }
 
 // ── Lista de pedidos ───────────────────────────────────────────
-function prmFiltro(f) { _prm.filtro = f; prmRenderLista(); }
+function prmFiltro(f) { _prm.filtro = f; _prmForzarBarra(); prmRenderLista(); }
+// al cambiar el estado se vuelve a dibujar todo (la barra lleva el select); si no, solo la tabla
+function _prmForzarBarra() { const t = document.getElementById('prm-tabla'); if (t) t.removeAttribute('id'); }
 
 function prmRenderLista() {
   const out = document.getElementById('prm-out');
@@ -198,6 +200,8 @@ function prmRenderLista() {
   let lista = _prm.pedidos.slice();
   if (_prm.filtro === 'abiertos') lista = lista.filter(p => !cerrados.includes(p.estado));
   else if (_prm.filtro !== 'todos') lista = lista.filter(p => p.estado === _prm.filtro);
+  // filtro común: Mes trae todo el mes, Desde/Hasta afinan dentro del mes (por la fecha de entrega)
+  lista = lista.filter(p => pmfPasaFecha('prm', p.fecha_entrega || p.fecha) && pmfPasaTexto('prm', _prmCliNombre(p.cliente_id), p.titulo, p.numero));
 
   const filtros = [['abiertos', 'Abiertos'], ['borrador', 'Borrador'], ['confirmado', 'Confirmados'],
     ['entregado', 'Entregados'], ['cobrado', 'Cobrados'], ['anulado', 'Anulados'], ['todos', 'Todos']];
@@ -215,6 +219,14 @@ function prmRenderLista() {
       '</tr>';
   }).join('');
 
+  const tabla =
+    '<div class="prm-hint" style="margin:2px 2px 6px">' + lista.length + ' pedido(s) · ' + pmfDescripcion('prm') + '</div>' +
+    '<div class="card"><div class="prm-scroll"><table class="prm-t prm-lista">' +
+      '<thead><tr><th>Entrega</th><th>Cliente</th><th>Pedido</th><th>Estado</th><th class="n">Total a cobrar</th><th class="n">Margen (costo receta)</th></tr></thead>' +
+      '<tbody>' + (filas || '<tr><td colspan="6" class="prm-hint" style="padding:14px">No hay pedidos en esta vista.</td></tr>') + '</tbody>' +
+    '</table></div></div>';
+  // El filtro se dibuja una sola vez (para no perder el foco al escribir); solo la tabla se repinta
+  if (document.getElementById('prm-tabla')) { document.getElementById('prm-tabla').innerHTML = tabla; return; }
   out.innerHTML =
     '<div class="prm-bar">' +
       '<select onchange="prmFiltro(this.value)" style="max-width:190px">' + sel + '</select>' +
@@ -222,10 +234,8 @@ function prmRenderLista() {
       '<button class="btn btn-out btn-sm" onclick="prmConfigSinpe()">📱 Teléfono SINPE: ' + pmEsc(_prm.sinpe || '(sin definir)') + '</button>' +
       '<button class="btn btn-gold" onclick="prmNuevo()">+ Nuevo pedido promocional</button>' +
     '</div>' +
-    '<div class="card"><div class="prm-scroll"><table class="prm-t prm-lista">' +
-      '<thead><tr><th>Entrega</th><th>Cliente</th><th>Pedido</th><th>Estado</th><th class="n">Total a cobrar</th><th class="n">Margen (costo receta)</th></tr></thead>' +
-      '<tbody>' + (filas || '<tr><td colspan="6" class="prm-hint" style="padding:14px">No hay pedidos en esta vista.</td></tr>') + '</tbody>' +
-    '</table></div></div>';
+    pmfHTML('prm', { onChange: 'prmRenderLista', txt: 'Cliente o pedido', conservarEstado: true }) +
+    '<div id="prm-tabla">' + tabla + '</div>';
 }
 
 // ── Teléfono SINPE (config_pago) ───────────────────────────────
