@@ -257,6 +257,7 @@ function pgCard(p) {
         ${locked?`<button class="btn btn-out btn-sm" onclick="pgDesbloquear(${p.id})">🔓</button>`:`<select style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="pgChgSt(${p.id},this.value)">${estOpts}</select>`}
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="pgToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="pgListo(${p.id})">✓ Listo</button>`}
+        ${typeof rcbBoton === 'function' ? rcbBoton('galleta', p) : ''}
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pgImprimirPedido(${p.id})">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('galleta',${p.id})">🚫 Anular</button>
       </div>
@@ -395,6 +396,8 @@ async function pgChgSt(id, st) {
     if (p._sbId) pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] pgChgSt:', e.message));
     // Crear venta al pagar
     if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
+      // Recibo (recibos.js): emite el recibo por el saldo; si ya estaba cubierto por abonos no emite nada.
+      if (typeof rcbAlPagar === 'function') await rcbAlPagar('galleta', p);
       const refId = 'GALL-' + id;
       let exist;
       try { exist = await pmDB.ventas.dePedido(p._sbId, refId); }
@@ -425,6 +428,7 @@ async function pgChgSt(id, st) {
     // Anular venta al desmarcar Pagado
     if (prevSt === 'Pagado' || prevSt === 'en recepción pagado') {
       if (st !== 'Pagado' && st !== 'en recepción pagado') {
+        if (typeof rcbAlReabrir === 'function') await rcbAlReabrir('galleta', p);
         const refId = 'GALL-' + id;
         try {
           const exist = await pmDB.ventas.dePedido(p._sbId, refId);
