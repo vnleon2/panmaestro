@@ -14,7 +14,7 @@
 // kg de ventas normales, que también se pueden escribir a mano). No toca el costo actual de Costeo / Precio de venta.
 
 let _cstUnMargen = 40;       // % de margen sobre el precio
-let _cstUnVista = 'margen';   // 'margen' (costo primo → costo de fábrica → precio actual → margen bruto) o 'sugerido' (costo total y precio sugerido)
+let _cstUnVista = 'estandar';   // 'margen' (costo primo → costo de fábrica → precio actual → margen bruto) o 'sugerido' (costo total y precio sugerido)
 let _cstUnSel = '';           // producto con el detalle de conversión abierto
 let _cstUnSoloBudget = false; // listar solo los productos con unidades en el Budget (por defecto, todos)
 
@@ -89,7 +89,7 @@ function cstUnSetInicio(v) {
   cstUnRender();
 }
 function cstUnVerDetalle(id) { _cstUnSel = _cstUnSel === id ? '' : id; cstUnRender(); }
-function cstUnSetVista(v) { _cstUnVista = v === 'sugerido' ? 'sugerido' : 'margen'; cstUnRender(); }
+function cstUnSetVista(v) { _cstUnVista = (v === 'sugerido' || v === 'margen') ? v : 'estandar'; cstUnRender(); }
 function cstUnSoloBud(v) { _cstUnSoloBudget = !!v; cstUnRender(); }
 function cstUnSetMargen(v) {
   const n = parseFloat(String(v).replace(',', '.'));
@@ -165,6 +165,33 @@ function cstUnRender() {
   const sinEmp = r.filas.filter(f => f.sinEmp);
   if (sinEmp.length) L.push(`📦 ${sinEmp.length} de ${r.filas.length} productos no tienen empaque asignado (su costo total no lo incluye): ${sinEmp.map(f => f.p.nombre).join(' · ')}. Se asigna en Empaques › Por producto.`);
   if (av) av.innerHTML = L.length ? `<div class="card">${L.map(x => `<div style="font-size:12px;margin:3px 0">${pmEsc(x)}</div>`).join('')}</div>` : '';
+  if (_cstUnVista === 'estandar') {
+    // Pantalla limpia: costo estándar (materiales + MOD + CIF + gastos imputados) vs precio de venta sin IVA → margen neto
+    const PC2 = x => (x === null || x === undefined ? '—' : _cstNum(x, 1) + ' %');
+    const neg2 = x => (x !== null && x !== undefined && x < 0 ? 'color:#b91c1c;' : '');
+    let h = `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px"><thead>` +
+      `<tr style="border-bottom:1px solid var(--bdr)"><th style="${th};text-align:left">Producto</th>` +
+      `<th style="${th}" title="Materiales + empaque + mano de obra + CIF + gastos imputados, con las tarifas del presupuesto del período">Costo estándar</th>` +
+      `<th style="${th}" title="Precio del maestro, sin IVA">Precio de venta (sin IVA)</th>` +
+      `<th style="${th}" title="Precio de venta − costo estándar">Margen neto</th><th style="${th}">% s/ precio</th></tr></thead><tbody>`;
+    if (!r.filas.length) h += `<tr><td colspan="5" style="padding:14px;color:var(--cream2)">No hay productos para mostrar.</td></tr>`;
+    _cstBudGrupos(r.filas.map(f => f.p)).forEach(g => {
+      h += `<tr><td colspan="5" style="padding:9px 8px 3px;font-size:11px;font-weight:700;color:var(--gold,#b8860b);text-transform:uppercase">${pmEsc(g.nombre)}</td></tr>`;
+      g.prods.forEach(p => {
+        const f = r.filas.find(x => x.p.id === p.id);
+        const ok = f.total !== null && f.total !== undefined;
+        const mn = ok && f.precioSin ? f.precioSin - f.total : null;
+        h += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left">${pmEsc(p.nombre)}</td>` +
+          `<td style="${td};font-weight:800">${ok ? cstMoney(f.total, 4, 4) : '—'}</td>` +
+          `<td style="${td}">${f.precioSin ? cstMoney(f.precioSin, 2, 2) : '—'}</td>` +
+          `<td style="${td};font-weight:700;${neg2(mn)}">${mn === null ? '—' : cstMoney(mn, 2, 2)}</td>` +
+          `<td style="${td};${neg2(mn)}">${PC2(mn !== null ? mn / f.precioSin * 100 : null)}</td></tr>`;
+      });
+    });
+    h += '</tbody></table></div>';
+    tabla.innerHTML = h;
+    return;
+  }
   if (_cstUnVista === 'margen') {
     const PC = x => (x === null || x === undefined ? '—' : _cstNum(x, 1) + ' %');
     const neg = x => (x !== null && x !== undefined && x < 0 ? 'color:#b91c1c;' : '');
