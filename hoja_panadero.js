@@ -29,51 +29,51 @@
 // donde docs son los mismos documentos que arma opgConstruir() (principal +
 // subrecetas/rellenos/coberturas, con % panadero por documento).
 
-const HJP_LS = 'pm_hjp_v1';
+const HJP_LS = 'pm_hjp_v1';   // clave vieja: ya no se usa (la hoja vive en la base); se borra al abrir
 
 let _hjpFilas = [];
 let _hjpFecha = '';
 let _hjpEstiloOk = false;
 let _hjpPlan = null;
+let _hjpVista = 'lista';   // 'lista' (hojas emitidas) | 'hoja' (una hoja abierta)
 
 function _hjpFilaNueva() { return { key: '', uds: '', peso: '' }; }
 
-function _hjpLocal() {
-  try { localStorage.setItem(HJP_LS, JSON.stringify({ filas: _hjpFilas, fecha: _hjpFecha, lotes: _hjpLotes })); } catch (e) { /* sin almacenamiento */ }
-}
-function _hjpGuardar() { _hjpLocal(); _hjpProgramarSubida(); }
+function _hjpLocal() { /* la verdad es la base; ya no se guarda copia local (la copia vieja era la que mezclaba hojas) */ }
+function _hjpGuardar() { _hjpProgramarSubida(); }
 
-// ── Hoja compartida: una hoja por fecha en la base (hjp_hojas_dia) ──
-// La copia local queda como respaldo; la verdad es la de la base, así la hoja es igual en todos los aparatos.
+// ── Hojas compartidas: UNA FILA POR HOJA en la base (hjp_hojas_dia, llave id) ──
+// Cada hoja tiene su número HP-xxxx desde que se emite. Varias hojas pueden tener la misma fecha.
 // rev evita que dos pantallas se pisen: si la base ya trae una revisión más nueva, se recarga en vez de sobrescribir.
 const HJP_TABLA = 'hjp_hojas_dia';
-const _hjpNube = { rev: null, numero: null, fecha: '', timer: null, subiendo: false, pendiente: false, ok: true };
+const _hjpNube = { id: null, rev: null, numero: null, fecha: '', timer: null, subiendo: false, pendiente: false, ok: true };
 
 function _hjpAplicarFila(r) {
   _hjpFilas = (Array.isArray(r.filas) ? r.filas : []).map(f => ({ key: String(f.key || ''), uds: f.uds === undefined ? '' : f.uds, peso: f.peso === undefined ? '' : f.peso }));
   if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
   _hjpLotes = (r.lotes && typeof r.lotes === 'object') ? r.lotes : {};
-  _hjpNube.rev = r.rev; _hjpNube.fecha = r.fecha; _hjpNube.numero = r.numero || null;
-  _hjpLocal();
+  _hjpFecha = r.fecha || pmHoy();
+  _hjpNube.id = r.id; _hjpNube.rev = r.rev; _hjpNube.fecha = r.fecha; _hjpNube.numero = r.numero || null;
 }
-// Trae la hoja de esa fecha. Devuelve 'hay' | 'vacia' | 'error'.
-async function _hjpBajar(fecha) {
-  if (!pmDB.disponible() || !_hjpNube.ok) return 'error';
-  try {
-    const r = await pmDB.get(HJP_TABLA, { fecha });
-    if (r && r[0]) { _hjpAplicarFila(r[0]); return 'hay'; }
-    _hjpNube.rev = null; _hjpNube.fecha = fecha; _hjpNube.numero = null;
-    return 'vacia';
-  } catch (e) {
-    if (/hjp_hojas_dia|relation|schema/i.test(e.message)) _hjpNube.ok = false;
-    console.warn('[hjpBajar]', e.message);
-    return 'error';
+function _hjpErrTabla(e) {
+  if (/hjp_hojas_dia|relation|schema|column/i.test(e.message)) {
+    _hjpNube.ok = false;
+    pmToast('Para manejar varias hojas corré sql_hoja_panadero_varias.sql en Supabase', 'err', 8000);
   }
 }
-// Número de la hoja (HP-0001…): se asigna cuando la hoja ya tiene al menos un pan; queda igual en todos los aparatos.
+// Trae UNA hoja por su id. Devuelve true si la cargó.
+async function _hjpBajar(id) {
+  if (!pmDB.disponible() || !_hjpNube.ok) return false;
+  try {
+    const r = await pmDB.get(HJP_TABLA, { id });
+    if (r && r[0]) { _hjpAplicarFila(r[0]); return true; }
+    return false;
+  } catch (e) { _hjpErrTabla(e); console.warn('[hjpBajar]', e.message); return false; }
+}
+// Número de la hoja (HP-0001…): las hojas nuevas ya nacen con número; esto cubre hojas viejas que quedaron sin él.
 function _hjpTienePanes() { return _hjpFilas.some(f => f.key); }
 async function _hjpAsegurarNumero() {
-  if (_hjpNube.numero || !_hjpTienePanes() || !pmDB.disponible() || !_hjpNube.ok) return _hjpNube.numero;
+  if (_hjpNube.numero || !_hjpNube.id || !_hjpTienePanes() || !pmDB.disponible() || !_hjpNube.ok) return _hjpNube.numero;
   const n = await _corrSiguiente('hoja_panadero');
   if (n) { _hjpNube.numero = 'HP-' + String(n).padStart(4, '0'); _hjpPintarNumero(); _hjpProgramarSubida(); }
   return _hjpNube.numero;
@@ -81,67 +81,53 @@ async function _hjpAsegurarNumero() {
 function _hjpPintarNumero() { const e = document.getElementById('hjp-num'); if (e) e.textContent = _hjpNube.numero || '—'; }
 function _hjpTxtNumero() { return _hjpNube.numero ? ' ' + _hjpNube.numero : ''; }
 function _hjpProgramarSubida() {
-  if (!pmDB.disponible() || !_hjpNube.ok) return;
+  if (!_hjpNube.id || !pmDB.disponible() || !_hjpNube.ok) return;
   clearTimeout(_hjpNube.timer);
   _hjpNube.timer = setTimeout(() => { _hjpNube.timer = null; _hjpSubir(); }, 900);
 }
 async function _hjpSubir() {
+  if (!_hjpNube.id) return;
   if (_hjpNube.subiendo) { _hjpNube.pendiente = true; return; }
   _hjpNube.subiendo = true;
-  const fecha = _hjpFecha || pmHoy();
+  const id = _hjpNube.id;
   let conflicto = false;
   try {
     await _hjpAsegurarNumero();
     const num = _hjpNube.numero ? { numero: _hjpNube.numero } : {};
-    if (_hjpNube.rev === null || _hjpNube.fecha !== fecha) {
-      try { await pmDB.insert(HJP_TABLA, Object.assign({ fecha, filas: _hjpFilas, lotes: _hjpLotes, rev: 1 }, num), false); _hjpNube.rev = 1; _hjpNube.fecha = fecha; }
-      catch (e) { if (/duplicate|23505|409|already exists/i.test(e.message)) conflicto = true; else throw e; }
-    } else {
-      const r = await pmDB.updateWhere(HJP_TABLA, { fecha, rev: _hjpNube.rev }, Object.assign({ filas: _hjpFilas, lotes: _hjpLotes, rev: _hjpNube.rev + 1 }, num));
-      if (r && r.length) _hjpNube.rev += 1; else conflicto = true;
-    }
+    const r = await pmDB.updateWhere(HJP_TABLA, { id, rev: _hjpNube.rev },
+      Object.assign({ fecha: _hjpFecha || pmHoy(), filas: _hjpFilas, lotes: _hjpLotes, rev: _hjpNube.rev + 1 }, num));
+    if (r && r.length) _hjpNube.rev += 1; else conflicto = true;
   } catch (e) {
     if (/numero/i.test(e.message) && /column|schema/i.test(e.message)) { _hjpNube.numero = null; pmToast('Para numerar la hoja corré sql_hoja_panadero_numero.sql', 'err', 6000); }
-    else if (/hjp_hojas_dia|relation|schema/i.test(e.message)) { _hjpNube.ok = false; pmToast('Para compartir la hoja entre aparatos corré sql_hoja_panadero_dia.sql', 'err', 6000); }
+    else _hjpErrTabla(e);
     console.warn('[hjpSubir]', e.message);
   }
   _hjpNube.subiendo = false;
   if (conflicto) {
-    await _hjpBajar(fecha);
+    await _hjpBajar(id);
     pmToast('Otro aparato cambió esta hoja: se cargó la versión más reciente', 'err', 5000);
     hjpPintarLista(); hjpPintarRes();
     return;
   }
   if (_hjpNube.pendiente) { _hjpNube.pendiente = false; _hjpSubir(); }
 }
-// Al volver a la pantalla: si otro aparato cambió la hoja, se trae (salvo que haya cambios míos sin subir).
+// Al volver a la pantalla: si otro aparato cambió la hoja abierta, se trae (salvo que haya cambios míos sin subir).
 async function _hjpRefrescar() {
-  if (_hjpNube.timer || _hjpNube.subiendo || !pmDB.disponible() || !_hjpNube.ok || _hjpNube.rev === null) return;
-  const fecha = _hjpFecha || pmHoy();
+  if (_hjpVista === 'lista') { hjpPintarIndice(); return; }
+  if (_hjpNube.timer || _hjpNube.subiendo || !_hjpNube.id || !pmDB.disponible() || !_hjpNube.ok || _hjpNube.rev === null) return;
   try {
-    const r = await pmDB.get(HJP_TABLA, { fecha });
+    const r = await pmDB.get(HJP_TABLA, { id: _hjpNube.id });
     if (r && r[0] && r[0].rev > _hjpNube.rev && !_hjpNube.timer && !_hjpNube.subiendo) {
       _hjpAplicarFila(r[0]); hjpPintarLista(); hjpPintarRes();
       pmToast('Hoja actualizada desde otro aparato');
     }
-  } catch (e) { /* sin red: se sigue con la copia local */ }
+  } catch (e) { /* sin red: se sigue con lo que hay en pantalla */ }
 }
 if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('visibilitychange', () => {
     const pg = document.getElementById('pg-hoja');
     if (document.visibilityState === 'visible' && pg && pg.classList.contains('on')) _hjpRefrescar();
   });
-}
-function _hjpCargar() {
-  try {
-    const s = JSON.parse(localStorage.getItem(HJP_LS) || 'null');
-    if (s && Array.isArray(s.filas) && s.filas.length) {
-      _hjpFilas = s.filas.map(f => ({ key: String(f.key || ''), uds: f.uds === undefined ? '' : f.uds, peso: f.peso === undefined ? '' : f.peso }));
-      _hjpFecha = s.fecha || '';
-      // lotes de mezcla por receta (las listas guardadas antes de este cambio no los traen: quedan en "un solo lote")
-      if (s.lotes && typeof s.lotes === 'object') _hjpLotes = s.lotes;
-    }
-  } catch (e) { /* datos viejos o dañados: se empieza en limpio */ }
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -826,8 +812,9 @@ function _hjpFilaHTML(f, i) {
 
 function hjpPintarLista() {
   const el = document.getElementById('hjp-lista');
-  if (!el) return;
+  if (!el || _hjpVista !== 'hoja') return;
   el.innerHTML = `
+    <div style="margin-bottom:10px"><button class="btn btn-out btn-sm" onclick="hjpVolverLista()">← Hojas emitidas</button></div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">
       <div>
         <div style="font-weight:700">Qué se va a producir</div>
@@ -850,6 +837,7 @@ function hjpPintarLista() {
 }
 
 function hjpPintarMasa(i) {
+  if (_hjpVista !== 'hoja') return;
   const c = document.getElementById('hjp-m-' + i);
   const f = _hjpFilas[i];
   if (!c || !f) return;
@@ -861,7 +849,7 @@ function hjpPintarMasa(i) {
 
 function hjpPintarRes() {
   const el = document.getElementById('hjp-res');
-  if (!el) return;
+  if (!el || _hjpVista !== 'hoja') return;
   _hjpPlan = hjpCalcular();
   const plan = _hjpPlan;
   const avisos = [];
@@ -886,7 +874,10 @@ function hjpPintarRes() {
 const _hjpSincHechas = {};
 async function _hjpOPsEnBase(g, fecha) {
   const r = await pmDB.get('op_ordenes', { receta_code: g.recCode, fecha_inicio: fecha });
-  return (r || []).filter(o => o.estado !== 'anulada' && /Hoja del panadero/.test(o.notas || ''));
+  // Solo las de ESTA hoja: con varias hojas el mismo día y la misma receta, no se deben mezclar las OP de una con las de otra.
+  const num = _hjpNube.numero;
+  const esMia = num ? new RegExp('Hoja del panadero ' + num + '(?!\\d)') : /Hoja del panadero(?! HP-\d)/;
+  return (r || []).filter(o => o.estado !== 'anulada' && esMia.test(o.notas || ''));
 }
 // Enlaza a la hoja las OP de la base que corresponden a sus lotes. Devuelve las que no calzan.
 function _hjpAdoptarOPs(g, rc, base) {
@@ -1106,23 +1097,101 @@ function hjpVistoBueno(rc) {
 
 function hjpQuitarVB(rc) { if (_hjpBloq(rc)) return; _hjpCambio(rc); }
 
+// Al entrar a la pantalla: se ve la LISTA de hojas emitidas (nunca una hoja llena por sorpresa).
 async function hjpInit() {
   _hjpEstilo();
-  Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]);
-  _hjpCat = null;   // el catálogo se rearma cada vez que se abre la hoja (por si cambió el maestro o las recetas)
-  if (!_hjpFilas.length) _hjpCargar();
-  if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
-  if (!_hjpFecha) _hjpFecha = pmHoy();
-  // La hoja de la base manda: si ya existe la de esta fecha se usa; si no, la local sube y queda compartida.
-  if (!_hjpNube.timer && !_hjpNube.subiendo) {
-    const est = await _hjpBajar(_hjpFecha);
-    if (est === 'vacia' || (est === 'hay' && !_hjpNube.numero && _hjpTienePanes())) _hjpProgramarSubida();
+  try { localStorage.removeItem(HJP_LS); } catch (e) { /* nada */ }
+  _hjpCat = null;   // el catálogo se rearma cada vez que se abre (por si cambió el maestro o las recetas)
+  if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }   // no perder lo último que se tecleó
+  _hjpVista = 'lista';
+  _hjpNube.id = null; _hjpNube.rev = null; _hjpNube.numero = null;
+  await hjpPintarIndice();
+}
+
+function _hjpResumenHoja(r) {
+  const filas = (Array.isArray(r.filas) ? r.filas : []).filter(f => f && f.key);
+  const items = _exItems();
+  const cods = [...new Set(filas.map(f => { const it = items.find(x => x.key === f.key); return it ? it.cod : null; }).filter(Boolean))];
+  const lotes = (r.lotes && typeof r.lotes === 'object') ? r.lotes : {};
+  const ops = Object.keys(lotes).reduce((a, k) => a + ((lotes[k] && lotes[k].ops) ? lotes[k].ops.length : 0), 0);
+  return { nPanes: filas.length, cods, ops };
+}
+
+async function hjpPintarIndice() {
+  const el = document.getElementById('hjp-lista');
+  const res = document.getElementById('hjp-res');
+  if (!el) return;
+  if (res) res.innerHTML = '';
+  _hjpVista = 'lista';
+  if (!pmDB.disponible() || !_hjpNube.ok) {
+    el.innerHTML = '<div class="hjp-mu">Hace falta conexión con Supabase para ver y emitir hojas del panadero.</div>';
+    return;
   }
+  el.innerHTML = '<div class="hjp-mu">Cargando hojas emitidas…</div>';
+  let rows = [];
+  try { rows = await pmDB.get(HJP_TABLA, {}) || []; }
+  catch (e) { _hjpErrTabla(e); el.innerHTML = '<div class="hjp-mal">No pude cargar las hojas: ' + pmEsc(e.message) + '</div>'; return; }
+  if (_hjpVista !== 'lista') return;   // mientras cargaba, abrió una hoja
+  rows.sort((a, b) => String(b.numero || '').localeCompare(String(a.numero || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const filas = rows.map(r => {
+    const x = _hjpResumenHoja(r);
+    const estado = !x.nPanes ? '<span class="hjp-mu">En blanco</span>' : x.ops ? '<span class="hjp-ok">✅ ' + x.ops + ' OP emitida' + (x.ops > 1 ? 's' : '') + '</span>' : 'En preparación';
+    return `<tr style="cursor:pointer" onclick="hjpAbrirHoja('${pmEsc(r.id)}')">
+      <td><b>${pmEsc(r.numero || '—')}</b></td><td>${pmEsc(opgFechaTxt(r.fecha))}</td>
+      <td>${x.nPanes ? x.nPanes + ' pan' + (x.nPanes > 1 ? 'es' : '') + ' · <span class="hjp-mu">' + pmEsc(x.cods.join(', ')) + '</span>' : '—'}</td>
+      <td>${estado}</td><td style="text-align:right"><button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAbrirHoja('${pmEsc(r.id)}')">Abrir</button></td></tr>`;
+  }).join('');
+  el.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div><div style="font-weight:700">Hojas del panadero emitidas</div>
+        <div class="hjp-mu">Toca una para abrirla aquí mismo. Cada hoja tiene su número y no se mezcla con las demás.</div></div>
+      <button class="btn btn-gold btn-sm" onclick="hjpNuevaHoja()">➕ Emitir nueva hoja</button>
+    </div>
+    ${rows.length ? `<table class="hjp-t" style="font-size:13px"><thead><tr><th>Hoja N.º</th><th>Fecha</th><th>Panes</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
+      : '<div class="hjp-mu">Todavía no hay hojas emitidas. Usa «Emitir nueva hoja».</div>'}`;
+}
+
+// Abre una hoja ya emitida (en esta misma pantalla).
+async function hjpAbrirHoja(id) {
+  if (_hjpOcupado) return;
+  if (!(await _hjpBajar(id))) { pmToast('No pude abrir esa hoja', 'err'); return; }
+  await _hjpEntrarHoja();
+}
+async function _hjpEntrarHoja() {
+  _hjpVista = 'hoja'; _hjpPlan = null;
+  Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]);
   if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache) {
     try { await _sbCosteoCargar(); } catch (e) { console.warn('[hjpInit]', e.message); }
   }
   hjpPintarLista();
   hjpPintarRes();
+  window.scrollTo(0, 0);
+}
+// Emite una hoja en blanco con número nuevo y la abre.
+async function hjpNuevaHoja() {
+  if (_hjpOcupado) return;
+  if (!pmDB.disponible() || !_hjpNube.ok) { pmToast('Hace falta conexión con Supabase para emitir la hoja', 'err'); return; }
+  let hoja = null;
+  try {
+    for (let intento = 0; intento < 5 && !hoja; intento++) {
+      const n = await _corrSiguiente('hoja_panadero');
+      if (!n) throw new Error('no se pudo sacar el número nuevo');
+      const numero = 'HP-' + String(n).padStart(4, '0');
+      try {
+        const ins = await pmDB.insert(HJP_TABLA, { numero, fecha: pmHoy(), filas: [], lotes: {}, rev: 1 });
+        hoja = Array.isArray(ins) ? ins[0] : ins;
+      } catch (e) { if (!/duplicate|23505|409|already exists/i.test(e.message)) throw e; /* número repetido desde otro aparato: se saca el siguiente */ }
+    }
+    if (!hoja || !hoja.id) throw new Error('Supabase no devolvió la hoja creada');
+  } catch (e) { _hjpErrTabla(e); pmToast('No se pudo emitir la hoja: ' + e.message, 'err', 8000); return; }
+  _hjpAplicarFila(hoja);
+  pmToast('✓ Hoja ' + hoja.numero + ' emitida (en blanco)');
+  await _hjpEntrarHoja();
+}
+async function hjpVolverLista() {
+  if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }
+  while (_hjpNube.subiendo) await new Promise(r => setTimeout(r, 100));
+  await hjpInit();
 }
 
 function hjpSet(i, campo, valor) {
@@ -1143,13 +1212,15 @@ function hjpSet(i, campo, valor) {
 let _hjpResT = null;
 function _hjpResDiferido() { clearTimeout(_hjpResT); _hjpResT = setTimeout(hjpPintarRes, 180); }
 
-async function hjpFechaSet(v) {
+function hjpFechaSet(v) {
+  if (Object.keys(_hjpLotes).some(_hjpTieneOPs)) {
+    pmToast('Esta hoja ya tiene OP emitidas con su fecha: no se puede cambiar la fecha. Emite una hoja nueva para otro día', 'err', 6000);
+    const f = document.getElementById('hjp-fecha'); if (f) f.value = _hjpFecha || pmHoy();
+    return;
+  }
   _hjpFecha = v || pmHoy();
-  _hjpLocal();
-  const est = await _hjpBajar(_hjpFecha);
-  if (est === 'hay') { hjpPintarLista(); hjpPintarRes(); return; }
-  // Fecha sin hoja guardada: se conservan los panes pero no el visto bueno, las OP ni las hojas de control de otra fecha
-  _hjpLotes = {}; _hjpNube.rev = null; _hjpNube.numero = null; _hjpNube.fecha = _hjpFecha;
+  // Solo cambia la fecha de esta hoja: no trae ni pisa ninguna otra. Las OP ya emitidas conservan su fecha.
+  Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]);
   _hjpGuardar(); hjpPintarRes();
 }
 
