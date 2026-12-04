@@ -166,26 +166,35 @@ function cstUnRender() {
   if (sinEmp.length) L.push(`📦 ${sinEmp.length} de ${r.filas.length} productos no tienen empaque asignado (su costo total no lo incluye): ${sinEmp.map(f => f.p.nombre).join(' · ')}. Se asigna en Empaques › Por producto.`);
   if (av) av.innerHTML = L.length ? `<div class="card">${L.map(x => `<div style="font-size:12px;margin:3px 0">${pmEsc(x)}</div>`).join('')}</div>` : '';
   if (_cstUnVista === 'estandar') {
-    // Pantalla limpia: costo estándar (materiales + MOD + CIF + gastos imputados) vs precio de venta sin IVA → margen neto
+    // Pantalla limpia del estándar: materiales + MOD + CIF = costo de fábrica; + gastos = costo estándar; precio sin IVA; utilidad neta
     const PC2 = x => (x === null || x === undefined ? '—' : _cstNum(x, 1) + ' %');
     const neg2 = x => (x !== null && x !== undefined && x < 0 ? 'color:#b91c1c;' : '');
+    const M2 = x => (x === null || x === undefined ? '—' : cstMoney(x, 2, 2));
+    const sep = 'border-left:1px solid var(--bdr)';
     let h = `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px"><thead>` +
       `<tr style="border-bottom:1px solid var(--bdr)"><th style="${th};text-align:left">Producto</th>` +
-      `<th style="${th}" title="Materiales + empaque + mano de obra + CIF + gastos imputados, con las tarifas del presupuesto del período">Costo estándar</th>` +
-      `<th style="${th}" title="Precio del maestro, sin IVA">Precio de venta (sin IVA)</th>` +
-      `<th style="${th}" title="Precio de venta − costo estándar">Margen neto</th><th style="${th}">% s/ precio</th></tr></thead><tbody>`;
-    if (!r.filas.length) h += `<tr><td colspan="5" style="padding:14px;color:var(--cream2)">No hay productos para mostrar.</td></tr>`;
+      `<th style="${th}" title="Materiales de la receta + empaque">Materiales</th><th style="${th}">Mano de obra</th><th style="${th}" title="CIF fijo + CIF variable">CIF</th>` +
+      `<th style="${th};${sep};${bgH}" title="Materiales + mano de obra + CIF">COSTO DE FÁBRICA</th>` +
+      `<th style="${th}" title="Venta, mercadeo y administración imputados por kg">Gastos</th>` +
+      `<th style="${th};${sep};${bgH}" title="Costo de fábrica + gastos">COSTO ESTÁNDAR</th>` +
+      `<th style="${th};${sep}" title="Precio del maestro, sin IVA">Precio (sin IVA)</th>` +
+      `<th style="${th};${bgH}" title="Precio − costo estándar">UTILIDAD NETA</th><th style="${th}">% s/ precio</th></tr></thead><tbody>`;
+    if (!r.filas.length) h += `<tr><td colspan="10" style="padding:14px;color:var(--cream2)">No hay productos para mostrar.</td></tr>`;
     _cstBudGrupos(r.filas.map(f => f.p)).forEach(g => {
-      h += `<tr><td colspan="5" style="padding:9px 8px 3px;font-size:11px;font-weight:700;color:var(--gold,#b8860b);text-transform:uppercase">${pmEsc(g.nombre)}</td></tr>`;
+      h += `<tr><td colspan="10" style="padding:9px 8px 3px;font-size:11px;font-weight:700;color:var(--gold,#b8860b);text-transform:uppercase">${pmEsc(g.nombre)}</td></tr>`;
       g.prods.forEach(p => {
         const f = r.filas.find(x => x.p.id === p.id);
         const ok = f.total !== null && f.total !== undefined;
-        const mn = ok && f.precioSin ? f.precioSin - f.total : null;
-        h += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left">${pmEsc(p.nombre)}</td>` +
-          `<td style="${td};font-weight:800">${ok ? cstMoney(f.total, 4, 4) : '—'}</td>` +
-          `<td style="${td}">${f.precioSin ? cstMoney(f.precioSin, 2, 2) : '—'}</td>` +
-          `<td style="${td};font-weight:700;${neg2(mn)}">${mn === null ? '—' : cstMoney(mn, 2, 2)}</td>` +
-          `<td style="${td};${neg2(mn)}">${PC2(mn !== null ? mn / f.precioSin * 100 : null)}</td></tr>`;
+        const un = ok && f.precioSin ? f.precioSin - f.total : null;
+        const aviso = f.avisos.length ? ` <span style="color:#b45309;cursor:help" title="${pmEsc('Costo incompleto: ' + f.avisos.join('; '))}">⚠</span>` : '';
+        h += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left">${pmEsc(p.nombre)}${aviso}</td>` +
+          `<td style="${td}">${M2(f.matEmp)}</td><td style="${td}">${M2(f.mod)}</td><td style="${td}">${M2(f.indirecto)}</td>` +
+          `<td style="${td};font-weight:700;${sep};${bgH}">${M2(f.fabrica)}</td>` +
+          `<td style="${td}">${M2(f.gastos)}</td>` +
+          `<td style="${td};font-weight:800;${sep};${bgH}">${ok ? cstMoney(f.total, 4, 4) : '—'}</td>` +
+          `<td style="${td};${sep}">${f.precioSin ? M2(f.precioSin) : '—'}</td>` +
+          `<td style="${td};font-weight:800;${bgH}${neg2(un)}">${M2(un)}</td>` +
+          `<td style="${td};${neg2(un)}">${PC2(un !== null ? un / f.precioSin * 100 : null)}</td></tr>`;
       });
     });
     h += '</tbody></table></div>';
