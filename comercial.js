@@ -339,7 +339,7 @@ function pcCard(p) {
         <select title="Método de pago" onchange="pcSetMetodoPago('${p.id}',this.value)" style="font-size:12px;flex:0 0 auto">${pmMetodoPagoOpts(p.metodoPago)}</select>
         <select onchange="pcChgSt('${p.id}',this.value)" style="flex:1;font-size:12px">${estOpts}</select>
         <button class="btn btn-out btn-sm" onclick="pcOpenLinea('${p.id}')">+ Producto</button>
-        <button class="btn btn-red btn-sm" onclick="pcDel('${p.id}')">🗑</button>
+        <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('com','${p.id}')">🚫 Anular</button>
       </div>
     </div>
   </div>`;

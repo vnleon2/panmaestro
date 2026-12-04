@@ -139,15 +139,19 @@ function pvPasaBusq(p, q) {
 }
 
 function pvCoincide(p, st, r) {
+  // Los anulados solo se ven en la vista «Anulados»; en las demás no cuentan (ni en la caché)
+  if (p.anulado) return st.estado === 'anulados' && (st.busq ? pvPasaBusq(p, st.busq) : pvEnRango(p, st, r));
+  if (st.estado === 'anulados') return false;
   if (st.busq) return pvPasaBusq(p, st.busq);
   return pvEnRango(p, st, r) && pvPasaEstado(p, st.estado);
 }
 
 // Lista de pedidos que muestra la vista ahora mismo (desde la caché local).
+const _pvAnulados = { pan: [], galleta: [], com: [] };   // vista «🚫 Anulados» (caché aparte)
 function pvLista(kind) {
   const cfg = PV_CFG[kind], st = _pvEstado[kind];
   const r = pvRango(kind);
-  const lista = cfg.arr().filter(p => pvCoincide(p, st, r));
+  const lista = (st.estado === 'anulados' ? (_pvAnulados[kind] || []) : cfg.arr()).filter(p => pvCoincide(p, st, r));
   // Un solo día por creación: se deja el orden de siempre (el de captura).
   // Cualquier otra vista se ordena por fecha para poder agrupar por día.
   const simple = st.modo === 'creacion' && st.rango === 'dia' && !st.busq;
@@ -158,7 +162,7 @@ function pvLista(kind) {
 
 // ── Textos ──────────────────────────────────────────────────────────────────
 const _PV_ESTADOS = [
-  ['todos', 'Todos'], ['pendientes', '🟡 Pendientes'], ['cerrados', '✅ Cerrados'], ['pagados', '💰 Pagados'], ['cobrar', '🔴 Por cobrar']
+  ['todos', 'Todos'], ['pendientes', '🟡 Pendientes'], ['cerrados', '✅ Cerrados'], ['pagados', '💰 Pagados'], ['cobrar', '🔴 Por cobrar'], ['anulados', '🚫 Anulados']
 ];
 
 function pvEtiquetaVista(kind) {
@@ -173,7 +177,7 @@ function pvEtiquetaVista(kind) {
   else if (st.rango === 'semana') donde = `de esta semana (${pmFmtDateShort(r.desde)} al ${pmFmtDateShort(r.hasta)})`;
   else if (st.rango === 'todas')  donde = 'de todas las fechas';
   else donde = `del ${pmFmtDate(r.desde)}`;
-  const est = st.busq ? '' : ({ todos: '', pendientes: ' · pendientes', cerrados: ' · cerrados', pagados: ' · pagados', cobrar: ' · por cobrar' }[st.estado] || '');
+  const est = st.busq ? '' : ({ todos: '', pendientes: ' · pendientes', cerrados: ' · cerrados', pagados: ' · pagados', cobrar: ' · por cobrar', anulados: ' · anulados' }[st.estado] || '');
   return `${que} ${donde}${est}`;
 }
 
@@ -205,6 +209,48 @@ function pvChipFechas(p) {
   if (p.date) h += `<span title="Fecha en que se tomó el pedido" style="font-size:11px;color:var(--cream2);background:rgba(120,120,120,.08);border:1px solid rgba(120,120,120,.2);border-radius:8px;padding:1px 7px;white-space:nowrap">📝 Tomado ${pmFmtDate(p.date)}</span>`;
   if (p.fechaEntrega) h += `<span title="Fecha de entrega" style="font-size:11px;color:var(--blue);background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.2);border-radius:8px;padding:1px 7px;white-space:nowrap">📅 Entrega ${pmFmtDate(p.fechaEntrega)}</span>`;
   return h;
+}
+
+// ── Anulados ────────────────────────────────────────────────────────────────
+// Un pedido NUNCA se borra: se anula (queda con su número, el motivo y la fecha) y deja de contar en todo.
+// Pagado: primero se reversa la venta (Reversos → nota de crédito), así la contabilidad queda con su rastro.
+function pvCardAnulado(p, cfg) {
+  const num = p.numPed ? '#' + pmEsc(p.numPed) + ' · ' : '';
+  const f = p.anuladoAt ? String(p.anuladoAt).slice(0, 10).split('-').reverse().join('/') : '';
+  return `<div class="card" style="opacity:.75;border-left:4px solid var(--red)">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+      <div><b style="text-decoration:line-through">${num}${pmEsc(p.cli || '—')}</b> <span class="badge" style="background:#F6E5E5;color:#9B3030">ANULADO</span></div>
+      <div style="font-size:12px;color:var(--cream2)">${pmFmtDate(p.date)}${p.fechaEntrega ? ' · entrega ' + pmFmtDate(p.fechaEntrega) : ''}</div></div>
+    <div style="font-size:12px;color:var(--cream2);margin-top:4px">Motivo: <b>${pmEsc(p.anuladoMotivo || '—')}</b>${f ? ' · anulado el ' + f : ''}</div></div>`;
+}
+
+async function pvAnular(kind, id) {
+  const cfg = PV_CFG[kind];
+  const p = cfg.arr().find(x => String(x.id) === String(id));
+  if (!p || p.anulado) return;
+  if (pmEstaPagado(p.status)) {
+    pmToast('Este pedido está pagado: primero reversa la venta en Reversos (nota de crédito) y después lo anulas', 'err', 9000);
+    return;
+  }
+  const etiqueta = (p.numPed ? '#' + p.numPed + ' · ' : '') + (p.cli || 'sin cliente');
+  const motivo = prompt('Anular el pedido ' + etiqueta + '.\nEl pedido no se borra: queda con su número y este motivo, y deja de contar en reportes, producción y cartera.\n\nMotivo de la anulación:');
+  if (motivo === null) return;
+  if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
+  if (!p._sbId && p._sbCreatePromise) { try { await p._sbCreatePromise; } catch (e) { /* si no llegó a la base, es solo local */ } }
+  if (p._sbId) {
+    if (!pmDB.disponible()) { pmToast('Hace falta conexión con Supabase para anular el pedido', 'err'); return; }
+    try { await pmDB.pedidos.anular(p._sbId, motivo.trim()); }
+    catch (e) {
+      const falta = /anulado|column|42703/i.test(e.message);
+      pmToast(falta ? 'Para anular pedidos corré sql_anulaciones.sql en Supabase' : 'No se pudo anular: ' + e.message, 'err', 8000);
+      return;
+    }
+  }
+  // Sale de la lista de trabajo (queda en la vista «🚫 Anulados»)
+  cfg.setArr(cfg.arr().filter(x => x !== p));
+  pmSave(cfg.saveKey || 'pedidos');
+  pvRender(kind);
+  pmToast('✓ Pedido anulado');
 }
 
 // ── Barra de consulta + resumen ─────────────────────────────────────────────
@@ -239,6 +285,7 @@ function pvRenderBarra(kind, lista) {
   const rr = pvRango(kind);
   const inpF = 'padding:4px 8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:12px';
   const filaRango = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">${lbl('Rango')}
+      <span style="font-size:11px;color:var(--cream2)" title="Trae todo el mes; después puedes afinar con Desde/Hasta">Mes</span><input type="month" id="pv-mes-${kind}" value="${rr && rr.desde && rr.desde.slice(0, 7) === rr.hasta.slice(0, 7) && rr.desde.slice(8) === '01' ? rr.desde.slice(0, 7) : ''}" onchange="pvMesCambio('${kind}',this.value)" style="${inpF}">
       <span style="font-size:11px;color:var(--cream2)">Desde</span><input type="date" id="pv-desde-${kind}" value="${rr ? rr.desde : ''}" onchange="pvRangoCambio('${kind}')" style="${inpF}">
       <span style="font-size:11px;color:var(--cream2)">Hasta</span><input type="date" id="pv-hasta-${kind}" value="${rr ? rr.hasta : ''}" onchange="pvRangoCambio('${kind}')" style="${inpF}">
       <span style="font-size:11px;color:var(--cream2)">por ${st.modo === 'entrega' ? 'fecha de entrega' : 'fecha de creación'}, con el estado elegido</span></div>`;
@@ -252,9 +299,9 @@ function pvRenderBarra(kind, lista) {
   const resumen = `<div style="font-size:12px;color:var(--cream2);margin-top:10px;line-height:1.7">
       Mostrando <strong style="color:var(--cream)">${pvEtiquetaVista(kind)}</strong>
       ${_pvCargando[kind] ? '<span style="color:var(--gold)"> · ⏳ actualizando…</span>' : ''}<br>
-      <strong style="color:var(--cream)">${n}</strong> pedido(s) · <strong style="color:var(--gold)">${unid}</strong> unidad(es) · total <strong style="color:var(--cream)">${pmMoney(total)}</strong>
+      <strong style="color:var(--cream)">${n}</strong> pedido(s)${st.estado === 'anulados' ? ' anulado(s) · no cuentan en ningún total ni reporte' : ` · <strong style="color:var(--gold)">${unid}</strong> unidad(es) · total <strong style="color:var(--cream)">${pmMoney(total)}</strong>
       ${porCobrar.length ? ` · <span style="color:var(--red)">💰 por cobrar ${pmMoney(montoCobrar)} (${porCobrar.length})</span>` : ''}
-      ${atrasados ? ` · <span style="color:var(--red)">⚠️ ${atrasados} atrasado(s)</span>` : ''}
+      ${atrasados ? ` · <span style="color:var(--red)">⚠️ ${atrasados} atrasado(s)</span>` : ''}`}
     </div>`;
 
   // El buscador vive dentro de la barra, que se vuelve a pintar al cargar:
@@ -328,7 +375,7 @@ function pvRender(kind) {
     return;
   }
   const multi = st.rango !== 'dia' || !!st.busq;
-  if (!multi) { el.innerHTML = lista.map(p => cfg.card(p)).join(''); return; }
+  if (!multi) { el.innerHTML = lista.map(p => p.anulado ? pvCardAnulado(p, cfg) : cfg.card(p)).join(''); return; }
   // Varios días: se agrupa con un encabezado por fecha.
   const grupos = {};
   lista.forEach(p => { (grupos[pvFechaClave(p, st)] = grupos[pvFechaClave(p, st)] || []).push(p); });
@@ -341,7 +388,7 @@ function pvRender(kind) {
         <span>${st.modo === 'entrega' ? '🚚' : '📝'} ${f ? pmFmtDate(f) : 'Sin fecha'}${f === hoy ? ' · hoy' : ''}${pasada ? ' · fecha pasada' : ''}</span>
         <span style="font-size:11px;font-weight:600;color:var(--cream2)">${g.length} pedido(s) · ${pvUnidades(g)} unid.</span>
       </div>`;
-    html += g.map(p => cfg.card(p)).join('');
+    html += g.map(p => p.anulado ? pvCardAnulado(p, cfg) : cfg.card(p)).join('');
   });
   el.innerHTML = html;
 }
@@ -349,6 +396,7 @@ function pvRender(kind) {
 // ── Cargar desde Supabase ───────────────────────────────────────────────────
 function pvQuery(cfg, st, r) {
   let q = `*&tipo=eq.${cfg.tipo}`;
+  if (st.estado === 'anulados') q += '&anulado=eq.true';     // vista de anulados: SOLO los anulados
   if (st.busq) {
     // Buscando: todas las fechas y todos los estados (así aparece también un
     // pedido cerrado o pagado). Se quitan los signos que rompen el filtro.
@@ -438,6 +486,8 @@ function pvConstruir(sb, lineasSb, local, cfg) {
     date: sb.fecha, cli: sb.cliente_nom, status: sb.status,
     lineas, _sbId: sb.id, cliId, cliCod, cliNom
   });
+  if (sb.anulado) { obj.anulado = true; obj.anuladoMotivo = sb.anulado_motivo || ''; obj.anuladoAt = sb.anulado_at || ''; }
+  else { delete obj.anulado; delete obj.anuladoMotivo; delete obj.anuladoAt; }
   if (fechaEntrega) obj.fechaEntrega = fechaEntrega; else delete obj.fechaEntrega;
   // Envío: Supabase manda si la columna existe; si no (falta el SQL), lo local.
   if ('envio_monto' in sb) {
@@ -477,6 +527,11 @@ async function pvCargar(kind) {
       } else throw e;
     }
     if (req !== _pvReq[kind]) return;   // el usuario ya cambió de vista
+    if (st.estado === 'anulados') {
+      // Los anulados se muestran aparte y NO se mezclan con los pedidos de trabajo (otros módulos leen esos arreglos).
+      _pvAnulados[kind] = (rows || []).map(sb => pvConstruir(sb, [], null, cfg));
+      return;   // el finally repinta
+    }
     const sbRows = rows || [];
     const traidos = new Set(sbRows.map(s => s.id));
 
@@ -580,6 +635,18 @@ function pvRangoCambio(kind) {
   let desde = d || h, hasta = h || d;
   if (desde > hasta) { const x = desde; desde = hasta; hasta = x; }
   st.desde = desde; st.hasta = hasta; st.rango = 'rango'; st.busq = '';
+  pvPrefillEntrega(kind);
+  pvCargar(kind);
+}
+
+// Eligió un MES: trae todo el mes. Después se afina cambiando Desde / Hasta.
+function pvMesCambio(kind, mes) {
+  if (!/^\d{4}-\d{2}$/.test(mes || '')) return;
+  const st = _pvEstado[kind];
+  const [y, m] = mes.split('-').map(Number);
+  st.desde = mes + '-01';
+  st.hasta = mes + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+  st.rango = 'rango'; st.busq = '';
   pvPrefillEntrega(kind);
   pvCargar(kind);
 }
