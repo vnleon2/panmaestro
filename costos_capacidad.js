@@ -19,7 +19,7 @@
 //   estándar y la aprobación del período llegan en la entrega 7.
 
 let _cstCapRows = [];   // cost_capacidad del período
-let _cstRepRows = [];   // cost_reparto del período
+let _cstRepRows = [];   // cost_reparto_maestro: bases por departamento, fijas del presupuesto (valen para todos los períodos)
 
 const CST_DRV_SIN_REPARTO = ['DIRECTO', 'PCT_VENTA'];   // bases que no sirven para repartir
 
@@ -69,7 +69,7 @@ async function cstCapCargar() {
   try {
     const [cap, rep, gas] = await Promise.all([
       pmDB.get('cost_capacidad', { periodo_id: _cstPerSel }),
-      pmDB.get('cost_reparto', { periodo_id: _cstPerSel }),
+      pmDB.get('cost_reparto_maestro'),   // maestra del presupuesto: vale para todos los períodos
       pmDB.get('cost_presupuesto', { periodo_id: _cstPerSel }),
     ]);
     _cstCapRows = (cap || []).map(r => Object.assign({}, r, {
@@ -141,26 +141,21 @@ async function cstCapCopiar() {
   if (!_cstPerEditable()) { pmToast('El período no está en borrador', 'err'); return; }
   if (!origen || origen === per.id) { pmToast('Elegí el período del que querés copiar', 'err'); return; }
   try {
-    const [cap, rep] = await Promise.all([pmDB.get('cost_capacidad', { periodo_id: origen }), pmDB.get('cost_reparto', { periodo_id: origen })]);
+    const cap = await pmDB.get('cost_capacidad', { periodo_id: origen });   // el reparto es maestro: no se copia
     const yaCap = new Set(_cstCapRows.map(r => r.depto_id));
-    const yaRep = new Set(_cstRepRows.map(r => r.driver_id + '|' + r.depto_id));
     const nCap = (cap || []).filter(r => !yaCap.has(r.depto_id)).map(r => ({
       periodo_id: per.id, depto_id: r.depto_id, driver_id: r.driver_id,
       capacidad_normal: r.capacidad_normal === null ? null : Number(r.capacidad_normal),
       nivel_normal: r.nivel_normal === null ? null : Number(r.nivel_normal),
     }));
-    const nRep = (rep || []).filter(r => !yaRep.has(r.driver_id + '|' + r.depto_id)).map(r => ({
-      periodo_id: per.id, driver_id: r.driver_id, depto_id: r.depto_id, cantidad: Number(r.cantidad),
-    }));
-    if (!nCap.length && !nRep.length) { pmToast((cap && cap.length) || (rep && rep.length) ? 'Todo lo de ese período ya está aquí' : 'Ese período no tiene capacidad ni bases cargadas'); return; }
+    if (!nCap.length) { pmToast(cap && cap.length ? 'Todo lo de ese período ya está aquí' : 'Ese período no tiene capacidad cargada'); return; }
     const op = _cstPeriodos.find(p => p.id === origen);
     const m1 = Number(op ? op.meses : 1), m2 = Number(per.meses);
     if (m1 !== m2 && !confirm(`El período de origen abarca ${m1} mes${m1 === 1 ? '' : 'es'} y este ${m2}. La capacidad se copia tal cual (no se ajusta por meses). ¿Continuar?`)) return;
     if (nCap.length) await pmDB.insert('cost_capacidad', nCap, false);
-    if (nRep.length) await pmDB.insert('cost_reparto', nRep, false);
     await cstCapCargar();
     cstCapRender();
-    pmToast(`Copiado ✓ (${nCap.length} departamento${nCap.length === 1 ? '' : 's'}, ${nRep.length} cantidad${nRep.length === 1 ? '' : 'es'}) — revisá los valores`);
+    pmToast(`Capacidad copiada ✓ (${nCap.length} departamento${nCap.length === 1 ? '' : 's'}) — revisá los valores`);
   } catch (e) {
     console.warn('[cstCapCopiar]', e.message);
     pmToast('⚠️ No se pudo copiar: ' + _cstErr(e, 'sql_costos_gastos.sql'), 'err');
@@ -257,16 +252,16 @@ async function cstCapUsarHH(id) {
 async function _cstRepGuardar(driverId, deptoId, valor) {
   const ex = _cstRepRows.find(x => x.driver_id === driverId && x.depto_id === deptoId);
   if (valor === '' || valor === null) {
-    if (ex) { await pmDB.hardDelete('cost_reparto', ex.id); _cstRepRows = _cstRepRows.filter(x => x.id !== ex.id); }
+    if (ex) { await pmDB.hardDelete('cost_reparto_maestro', ex.id); _cstRepRows = _cstRepRows.filter(x => x.id !== ex.id); }
     return;
   }
   const n = cstRound(parseFloat(valor), 4, 'normal');
   if (ex) {
-    await pmDB.update('cost_reparto', ex.id, { cantidad: n });
+    await pmDB.update('cost_reparto_maestro', ex.id, { cantidad: n });
     ex.cantidad = n;
   } else {
-    const rows = await pmDB.insert('cost_reparto', { periodo_id: _cstPerSel, driver_id: driverId, depto_id: deptoId, cantidad: n });
-    const nueva = (rows && rows[0]) || { id: 'tmp-' + Math.random(), periodo_id: _cstPerSel, driver_id: driverId, depto_id: deptoId };
+    const rows = await pmDB.insert('cost_reparto_maestro', { driver_id: driverId, depto_id: deptoId, cantidad: n });
+    const nueva = (rows && rows[0]) || { id: 'tmp-' + Math.random(), driver_id: driverId, depto_id: deptoId };
     nueva.cantidad = n;
     _cstRepRows.push(nueva);
   }
@@ -489,7 +484,8 @@ function cstCapRender() {
   const bases = cstCapBasesNecesarias();
   const todos = _cstCapDeps(['productivo', 'apoyo', 'venta', 'mercadeo', 'administracion']);
   const prodDeps = _cstCapDeps(['productivo']);
-  basesEl.innerHTML = bases.length ? bases.map(b => {
+  const notaMaestra = bases.length ? `<div style="font-size:11px;color:var(--cream2);margin-bottom:6px">ℹ Estas bases son fijas del presupuesto (tabla maestra): valen para todos los períodos y no hay que recargarlas cada mes. Las tarifas ya aprobadas no cambian.</div>` : '';
+  basesEl.innerHTML = notaMaestra + (bases.length ? bases.map(b => {
     const dest = b.alcance === 'todos' ? todos : prodDeps;
     return `<div class="card" style="padding:8px 10px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -506,7 +502,7 @@ function cstCapRender() {
       </div>
       ${editable && b.driver.codigo === 'HH' ? `<div style="margin-top:6px"><button class="btn btn-out btn-sm" onclick="cstCapLlenarHH('${b.driver.id}')">↻ Llenar con las HH de la nómina</button></div>` : ''}
     </div>`;
-  }).join('') : _cstPh('📐', 'No hay bases por cargar todavía: aparecen cuando hay gastos compartidos o departamentos de apoyo con base');
+  }).join('') : _cstPh('📐', 'No hay bases por cargar todavía: aparecen cuando hay gastos compartidos o departamentos de apoyo con base'));
   cstCapRenderResumen();
 }
 
