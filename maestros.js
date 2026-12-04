@@ -126,6 +126,12 @@ function panAdd() {
 }
 
 // ── Carga tipos de pan desde Supabase (fuente primaria) ──
+// Códigos de productos desactivados en la nube (para no mantenerlos como «locales sin conexión»)
+async function _prodInactivosCodigos() {
+  try { const r = await pmDB.get('productos_terminados', { activo: false }); return new Set((r || []).map(x => x.codigo)); }
+  catch (e) { return new Set(); }
+}
+
 async function panCargarSb() {
   panRender();   // pinta ya lo guardado en el aparato; la nube lo refresca después
   await _panRecEnsure();
@@ -149,7 +155,9 @@ async function panCargarSb() {
           };
         });
         // Mantener panes locales que no estén en SB (offline)
-        const offline = G.tiposPan.filter(p => !sbPanes.find(s => s.id === p.id));
+        // Un pan desactivado en la nube no debe quedarse vivo en este aparato (aunque no esté en la lista de activos)
+        const _inactP = await _prodInactivosCodigos();
+        const offline = G.tiposPan.filter(p => !sbPanes.find(s => s.id === p.id) && !_inactP.has(p.id));
         offline.forEach(p => pmAplicarNombre(p, p.nombreBase ?? p.nombre));
         G.tiposPan = [...sbPanes, ...offline];
         pmSave('sistema');
@@ -376,7 +384,8 @@ async function gallCargarSb() {
             recetaCod: r.receta_cod || local?.recetaCod || ''
           };
         });
-        const offline = G.tiposGalleta.filter(p => !sbGalletas.find(s => s.id === p.id));
+        const _inactG = await _prodInactivosCodigos();
+        const offline = G.tiposGalleta.filter(p => !sbGalletas.find(s => s.id === p.id) && !_inactG.has(p.id));
         offline.forEach(p => pmAplicarNombre(p, p.nombreBase ?? p.nombre));
         G.tiposGalleta = [...sbGalletas, ...offline];
         pmSave('sistema');
