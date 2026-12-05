@@ -531,3 +531,7 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 - Tabla `op_pedidos` (sql_op_pedidos.sql): cada fila = una OP cubre N unidades de un pan de un pedido (`pedido_tipo` P = tabla pedidos, R = promocional). Muchos a muchos.
 - «Pedidos por producir» pasa los pedidos de origen a la hoja (`ped` dentro de cada fila de `hjp_hojas_dia.filas`); al emitir las OP, `hjpAsignarPedidos` reparte las unidades de cada OP entre esos pedidos (por fecha de entrega) y `_hjpGrabarEnlaces` las graba.
 - El listado descuenta lo cubierto por OP **terminadas** (las emitidas/en proceso salen con «en OP-xxxx»; las anuladas no cuentan). Lo que una OP rinde de más que los pedidos ligados es «a inventario» (unidades producidas − ligadas), visible en Órdenes de producción, columna «Para pedidos».
+
+### Ventas · Portafolio de clientes (portafolio_clientes.js, prefijo pfc)
+- Pantalla `pg-portafolio-cli` en Mercadeo → Ventas. Es una vista de `precios_cliente` (la misma tabla del maestro de clientes y de los pedidos comerciales): buscar cliente (solo comerciales por defecto), ver lo asignado, agregar / editar (precio especial, descuento %, vence) / quitar (activo = false) e imprimir en carta.
+- Precio cliente = (precio especial o precio lista del maestro) × (1 − desc %), la misma cuenta de `pcOpenLinea`. Al guardar se refresca `_sbPreciosClienteCargar` para que los pedidos vean el cambio.
