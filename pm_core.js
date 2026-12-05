@@ -538,37 +538,64 @@ function pmNombreGall(id) { return pmGetGall(id)?.nombre || id; }
 // como PDF" y lo comparta por WhatsApp. tipo: 'pan' | 'galleta'.
 function pmImprimirPedidoUnico(p, tipo) {
   if (!p) { pmToast('Pedido no encontrado', 'err'); return; }
-  const esGalleta = tipo === 'galleta';
-  const nombreFn  = esGalleta ? pmNombreGall : pmNombrePan;
-  const tipoLabel = esGalleta ? 'Galletas' : 'Pan';
-  const lineas    = p.lineas || [];
-  const totCli    = lineas.reduce((s,l) => s + (l.cant||0), 0);
+  // tipo: 'pan' | 'galleta' | 'com' (comercial). Imprime: productos, cantidades, precio y valor,
+  // fecha del pedido (creación), fecha de entrega y estatus.
+  const esCom = tipo === 'com', esGalleta = tipo === 'galleta';
+  const tipoLabel = esCom ? 'Pedido comercial' : esGalleta ? 'Pedido de galletas' : 'Pedido de pan';
+  const todos = [...((typeof G !== 'undefined' && G.tiposPan) || []), ...((typeof G !== 'undefined' && G.tiposGalleta) || [])];
+  const nombre = pid => esGalleta ? pmNombreGall(pid) : (esCom ? ((todos.find(x => x.id === pid) || {}).nombre || pid || '(producto)') : pmNombrePan(pid));
+  const precioDe = l => {
+    if (esCom) return l.precio != null ? Number(l.precio) : pmPrecioPan(l.pid) * (1 - (l.desc || 0) / 100);
+    return esGalleta ? pmPrecioGall(l.pid) : pmPrecioPan(l.pid);
+  };
+  const lineas = p.lineas || [];
+  const totCli = lineas.reduce((s, l) => s + (l.cant || 0), 0);
+  const sub = lineas.reduce((s, l) => s + precioDe(l) * (l.cant || 1), 0);
+  const envio = pmEnvioCom(p);
+  const iva = pmIvaDesde(sub, envio);
+  const total = pmTotalDesde(sub, envio);
+  const mon = n => '₡' + Math.round(n).toLocaleString('es-CR');
+  const cli = esCom ? (p.cliNom || '') : (p.cli || '');
+  const num = esCom && p.numPed ? p.numPed : '#' + p.id;
+  const pagado = typeof pmEstaPagado === 'function' && pmEstaPagado(p.status);
+  const anulado = !!(p.anulado || p.anuladoAt);
 
   const filas = lineas.length ? lineas.map(l => `
     <tr>
-      <td>${pmEsc(nombreFn(l.pid))}</td>
-      <td class="r">${l.cant||1}</td>
-      <td>${l.inst ? pmEsc(l.inst) : '—'}</td>
-    </tr>`).join('') : `<tr><td colspan="3" style="color:#999">Sin productos agregados</td></tr>`;
+      <td>${pmEsc(nombre(l.pid))}${l.inst ? `<div class="ins">📌 ${pmEsc(l.inst)}</div>` : ''}${l.desc ? `<div class="ins">−${l.desc}% desc.</div>` : ''}</td>
+      <td class="r">${l.cant || 1}</td>
+      <td class="r">${mon(precioDe(l))}</td>
+      <td class="r">${mon(precioDe(l) * (l.cant || 1))}</td>
+    </tr>`).join('') : `<tr><td colspan="4" style="color:#999">Sin productos agregados</td></tr>`;
+
+  const filaRes = (t, v) => `<tr class="res"><td colspan="3" class="r">${t}</td><td class="r">${mon(v)}</td></tr>`;
+  const resumen = (envio || iva)
+    ? filaRes('Subtotal productos', sub)
+      + (envio ? filaRes('Envío' + (p.envioNota ? ' (' + pmEsc(p.envioNota) + ')' : ''), envio) : '')
+      + (iva ? filaRes('IVA ' + pmIvaPct() + '%', iva) : '')
+    : '';
 
   const CSS = `
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;color:#1a1a1a;background:#fff}
-    .page{width:100%;max-width:720px;margin:0 auto;padding:32px 36px}
-    .header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:16px;border-bottom:2px solid #1a1a1a;margin-bottom:24px}
+    .page{width:100%;max-width:720px;margin:0 auto;padding:32px 36px;position:relative}
+    .header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:16px;border-bottom:2px solid #1a1a1a;margin-bottom:22px}
     .brand{font-size:22px;font-weight:900;letter-spacing:-.5px}
     .brand-sub{font-size:10px;color:#777;margin-top:4px;text-transform:uppercase;letter-spacing:1.2px}
     .doc-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:2px;color:#777;text-align:right}
     .doc-num{font-size:18px;font-weight:900;text-align:right;margin-top:4px}
-    .meta{display:flex;gap:32px;margin-bottom:24px;flex-wrap:wrap}
+    .meta{display:flex;gap:28px;margin-bottom:22px;flex-wrap:wrap}
     .meta-item label{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:#888;display:block;margin-bottom:3px}
     .meta-item .val{font-size:14px;font-weight:600}
     table{width:100%;border-collapse:collapse;margin-bottom:16px}
     thead tr{border-bottom:2px solid #1a1a1a}
     th{padding:8px 10px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:#444;font-weight:700}
     th.r,td.r{text-align:right}
-    td{padding:9px 10px;border-bottom:1px solid #e8e8e8;vertical-align:middle}
-    .total-row td{padding-top:12px;font-weight:700;font-size:14px;border-bottom:none;border-top:2px solid #1a1a1a}
+    td{padding:9px 10px;border-bottom:1px solid #e8e8e8;vertical-align:top}
+    .ins{font-size:11px;color:#2a5db0;margin-top:2px}
+    tr.res td{border-bottom:none;padding:4px 10px;color:#555}
+    .total-row td{padding-top:12px;font-weight:700;font-size:15px;border-bottom:none;border-top:2px solid #1a1a1a}
+    .anu{color:#b00020;font-weight:900;text-align:center;font-size:22px;margin:0 0 16px;border:2px solid #b00020;padding:6px}
     .footer{margin-top:28px;padding-top:14px;border-top:1px solid #ddd;font-size:10px;color:#aaa;text-align:center}
     @media print{.page{padding:28px 32px}}
   `;
@@ -576,36 +603,39 @@ function pmImprimirPedidoUnico(p, tipo) {
   const html = `<div class="page">
     <div class="header">
       <div>
-        <div class="brand">Victor's Bakery &amp; Sweets</div>
+        <div class="brand">PanMaestro</div>
         <div class="brand-sub">Panadería artesanal</div>
       </div>
       <div>
-        <div class="doc-label">Pedido de ${tipoLabel}</div>
-        <div class="doc-num">#${p.id}</div>
+        <div class="doc-label">${tipoLabel}</div>
+        <div class="doc-num">${pmEsc(num)}</div>
       </div>
     </div>
+    ${anulado ? `<div class="anu">ANULADO${p.anuladoMotivo ? ' — ' + pmEsc(p.anuladoMotivo) : ''}</div>` : ''}
     <div class="meta">
-      <div class="meta-item"><label>Cliente</label><div class="val">${pmEsc(p.cli||'')}</div></div>
-      <div class="meta-item"><label>Fecha</label><div class="val">${pmFmtDate(p.date)}</div></div>
-      <div class="meta-item"><label>Estado</label><div class="val">${pmEsc(p.status||'')}</div></div>
+      <div class="meta-item"><label>Cliente</label><div class="val">${pmEsc(cli)}</div></div>
+      <div class="meta-item"><label>Fecha del pedido</label><div class="val">${pmFmtDate(p.date)}</div></div>
+      <div class="meta-item"><label>Fecha de entrega</label><div class="val">${p.fechaEntrega ? pmFmtDate(p.fechaEntrega) : 'Sin fecha'}</div></div>
+      <div class="meta-item"><label>Estatus</label><div class="val">${pmEsc(p.status || '')}${pagado ? ' · Pagado' : ' · Por cobrar'}</div></div>
     </div>
     <table>
       <thead><tr>
         <th>Producto</th>
         <th class="r">Cantidad</th>
-        <th>Instrucción</th>
+        <th class="r">Precio</th>
+        <th class="r">Valor</th>
       </tr></thead>
       <tbody>${filas}</tbody>
-      <tfoot><tr class="total-row"><td>Total</td><td class="r">${totCli}</td><td></td></tr></tfoot>
+      <tfoot>${resumen}<tr class="total-row"><td>Total del pedido</td><td class="r">${totCli}</td><td></td><td class="r">${mon(total)}</td></tr></tfoot>
     </table>
-    <div class="footer">Victor's Bakery &amp; Sweets · Pedido de ${tipoLabel} #${p.id}</div>
+    <div class="footer">PanMaestro · ${tipoLabel} ${pmEsc(num)} · impreso el ${pmFmtDate(new Date().toISOString().slice(0, 10))}</div>
   </div>`;
 
   const win = window.open('', '_blank');
   if (!win) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
   win.document.write(`<!DOCTYPE html><html><head>
     <meta charset="UTF-8">
-    <title>Pedido de ${tipoLabel} — ${pmEsc(p.cli||'')}</title>
+    <title>${tipoLabel} ${pmEsc(num)} — ${pmEsc(cli)}</title>
     <style>${CSS}</style>
   </head><body>${html}</body></html>`);
   win.document.close();
