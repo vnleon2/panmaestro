@@ -81,7 +81,7 @@ function showTab(id, desdeAtras) {
   const modEl = document.querySelector('.brand-mod');
   if (modEl) modEl.textContent = labels[id] || 'PANMAESTRO';
   const inits = {
-    'pg-dash':    () => { document.getElementById('dash-date').value = pmHoy(); dashRender(); },
+    'pg-dash':    () => { document.getElementById('dash-date').value = pmHoy(); dashRender(); if (typeof dkgInit === 'function') dkgInit(); },
     'pg-etiquetas': () => { etRefrescarProductos(true); etCargarCatalogo(); ethInit(); etlInit(); },
     'pg-mercadeo': () => { mktInit(); },
     'pg-tienda': () => { tndInit(); },
