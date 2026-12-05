@@ -489,11 +489,12 @@ el mismo nombre base (ej. Pan Masa Madre Tartine: P013, P063, P071, P001).
 - Bloquea peso repetido y peso ya existente en la familia. Si Supabase falla en
   alguna fila, avisa cuáles quedaron solo locales.
 
-## Ingeniería Industrial (ing_estandar.js, ing_horno.js)
+## Ingeniería Industrial (ing_estandar.js, ing_subpasos.js, ing_horno.js)
 
-Módulo independiente (SQL: `sql_ingenieria.sql`; tablas `ing_programa_horno`, `ing_estandar`, `ing_estandar_etapa`; prefijos `ies` e `ihr`).
+Módulo independiente (SQL: `sql_ingenieria.sql` y `sql_ingenieria_subpasos.sql`; tablas `ing_programa_horno`, `ing_estandar`, `ing_estandar_etapa`; prefijos `ies`, `isp` e `ihr`).
 - **Creación de estándar**: por producto, versiones borrador/vigente/archivado (un solo vigente). El estándar es la fuente de los tiempos; "Aplicar a ruta de Costos" reescribe `cost_rutas`/`cost_ruta_etapas` desde el estándar vigente. Las rutas existentes se importan una vez como v1.
-- **Libro de estándar**: es la hoja de estándares de `costos_hoja.js`; `cstHojaDatos(p, lote, over)` acepta una ruta alternativa (`over`) y un programa de horneado.
+- **Subpasos** (`ing_subpasos.js`, columna `subpasos` jsonb de `ing_estandar_etapa`): cada etapa se desglosa en acciones (a, b, c…) `{t, m (min-HH por tanda de la etapa), o: 'm' medido | 'e' estimado}`. REGLA: la suma de los subpasos = (min por tanda + min extra × tanda) × personas de la etapa; el editor y la lista avisan si no cuadra. `ispSugerir` arma el desglose por plantillas de etapa (suma exacta). La lista también marca si el estándar vigente coincide con la ruta de Costos (`iesCoincideRuta`).
+- **Libro de estándar**: es la hoja de estándares de `costos_hoja.js`; `cstHojaDatos(p, lote, over)` acepta una ruta alternativa (`over`) y un programa de horneado. Lleva un **Anexo** con el detalle de cada operación en subpasos (de `ing_estandar_etapa.subpasos`; si la hoja parte de la ruta de Costos, toma los del estándar vigente por posición y etapa) y avisa si algún desglose no suma el tiempo de su etapa.
 - **Programas de horneado** (UNOX): nombre + fases en JSON (fase 0 precalentamiento; pasos con h/m/s, temperatura, vapor, ventilador 0/1/2). Cómo se pasa al horno queda por definir.
 
 ## Reorganización del menú por dueño del dato (nov 2026)
