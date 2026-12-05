@@ -386,41 +386,36 @@ const _CST_ST_IN = 'padding:4px 8px;background:var(--sf);border:1px solid #CBD5E
 const _CST_ST_SEL = 'padding:4px 6px;background:var(--sf);border:1px solid #CBD5E1;border-radius:6px;font-size:12px;width:100%';
 const _CST_ST_LBL = 'font-size:9px;letter-spacing:.6px;text-transform:uppercase;color:var(--cream2);display:block;margin-bottom:2px';
 
+// Las rutas son de SOLO LECTURA en Costos: las escribe el estándar aprobado (Ingeniería Industrial → Creación de estándar).
+function _cstRutBloqueada() {
+  pmToast('Las rutas no se editan en Costos: las escribe el estándar aprobado en Ingeniería Industrial', 'err', 5000);
+  return true;
+}
+
 function cstRutCuerpoHtml(p) {
   const ruta = _cstRutaDe(p.id);
+  const ir = `<button class="btn btn-gold btn-sm" onclick="showTab('pg-ing-estandar');iesInit()">🏭 Ir a Ingeniería Industrial</button>`;
+  const aviso = `<div style="font-size:12px;color:var(--cream2);margin-bottom:8px">🔒 La ruta la escribe el <b>estándar aprobado</b> de Ingeniería Industrial; aquí solo se consulta.</div>`;
   if (!ruta) {
-    return `<div style="font-size:12px;color:var(--cream2);margin-bottom:8px">Este producto todavía no tiene ruta de elaboración.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
-        <button class="btn btn-gold btn-sm" onclick="cstRutCrear('${p.id}')">+ Crear ruta</button>
-        ${cstRutCopiarHtml(p, false)}
-      </div>`;
+    return `${aviso}<div style="font-size:12px;color:var(--cream2);margin-bottom:8px">Este producto todavía no tiene estándar aprobado, por eso no tiene ruta.</div>${ir}`;
   }
   const ls = _cstRutaLineas(ruta.id);
-  const usadas = new Set(ls.map(l => l.etapa_id));
-  const opciones = _cstEtapas.filter(e => e.activo !== false && !usadas.has(e.id))
-    .map(e => `<option value="${e.id}">${pmEsc(e.codigo + ' · ' + e.nombre)}</option>`).join('');
-  const peso = Number(p.peso_g) > 0 ? Number(p.peso_g) : 0;
   const mi = cstMasaPiezaInfo(p, ruta);
-  const ayudaMasa = !peso && !mi.g ? '<span style="color:var(--red)">El producto no tiene peso: escribí aquí la masa cruda por pieza</span>'
-    : mi.origen === 'ruta' ? `Escrita a mano (peso del producto ${_cstMinTxt(peso)} g). Borrala para que se calcule sola con la merma de la receta`
-    : mi.origen === 'receta' ? `Vacío = se calcula con la receta: ${cstMasaPiezaFormula(mi)} = <b>${_cstMinTxt(mi.g)} g</b> de masa cruda`
-    : `Vacío = peso del producto (${_cstMinTxt(peso)} g): la receta no tiene merma, así que la masa cruda se toma igual al pan`;
-  return `
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
-      <div style="flex:0 1 190px"><span style="${_CST_ST_LBL}">Masa cruda por pieza (g)</span>
-        <input type="number" min="0" step="any" id="cstr-masa-${p.id}" value="${ruta.masa_pieza_g === null ? '' : ruta.masa_pieza_g}" placeholder="${mi.g ? _cstMinTxt(mi.g) : ''}" onchange="cstRutSetMasa('${p.id}', this.value)" style="${_CST_ST_IN}"></div>
-      <div style="font-size:11px;color:var(--cream2);flex:1 1 200px">${ayudaMasa}.</div>
-    </div>
-    <div id="cstr-lineas-${p.id}">${ls.map((l, i) => cstRutLineaHtml(p, ruta, l, i, ls.length)).join('') || '<div style="font-size:12px;color:var(--cream2);margin-bottom:6px">Ruta sin etapas: agregá la primera.</div>'}</div>
-    <div class="row" style="margin-top:6px">
-      <div class="col" style="flex:3"><select id="cstr-add-${p.id}"><option value="">— Agregar etapa —</option>${opciones}</select></div>
-      <div class="col xs"><button class="btn btn-gold btn-xs" onclick="cstRutLinAdd('${p.id}')">+ Agregar</button></div>
-    </div>
+  const filas = ls.map((l, i) => {
+    const et = _cstEtapas.find(x => x.id === l.etapa_id);
+    const u = CST_UNIDADES_ETAPA.find(x => x.id === l.unidad) || CST_UNIDADES_ETAPA[1];
+    return `<tr><td style="font-family:'DM Mono',monospace">${i + 1}</td><td>${pmEsc(et ? et.codigo + ' · ' + et.nombre : '—')}</td>
+      <td>${pmEsc(u.nombre)}</td><td style="text-align:right">${_cstMinTxt(l.q_tanda)}</td><td style="text-align:right">${_cstMinTxt(l.t_tanda_min)}</td>
+      <td style="text-align:right">${_cstMinTxt(l.t_unidad_min)}</td><td style="text-align:right">${_cstMinTxt(l.personas)}</td>
+      <td style="font-family:'DM Mono',monospace;color:var(--gold2)">${cstRutLineaResTxt(p, ruta, l)}</td></tr>`;
+  }).join('');
+  return `${aviso}
+    <div style="font-size:12px;margin-bottom:8px">Masa cruda por pieza: <b>${mi.g ? _cstMinTxt(mi.g) + ' g' : '—'}</b></div>
+    <div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:12px">
+      <thead><tr><th>#</th><th>Etapa</th><th>Se mide</th><th style="text-align:right">Tanda</th><th style="text-align:right">Min/tanda</th><th style="text-align:right">Min/unidad</th><th style="text-align:right">Personas</th><th>Resultado</th></tr></thead>
+      <tbody>${filas || '<tr><td colspan="8" style="text-align:center;color:var(--cream2)">Ruta sin etapas</td></tr>'}</tbody></table></div>
     <div id="cstr-sum-${p.id}">${cstRutResumenHtml(p)}</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:10px;padding-top:10px;border-top:1px solid #E2E8F0">
-      ${cstRutCopiarHtml(p, true)}
-      <button class="btn btn-red btn-sm" onclick="cstRutEliminar('${p.id}')">🗑 Eliminar ruta</button>
-    </div>`;
+    <div style="margin-top:10px">${ir}</div>`;
 }
 
 function cstRutCopiarHtml(p, tiene) {
@@ -527,6 +522,7 @@ function cstRutStatsActualizar() {
 
 // ── Altas y ediciones ───────────────────────────────────────
 async function cstRutCrear(prodId) {
+  if (_cstRutBloqueada()) return;
   if (_cstRutaDe(prodId)) { cstRutRefrescarCard(prodId); return; }
   try {
     const rows = await pmDB.insert('cost_rutas', { producto_id: prodId });
@@ -542,6 +538,7 @@ async function cstRutCrear(prodId) {
 }
 
 async function cstRutSetMasa(prodId, valor) {
+  if (_cstRutBloqueada()) return;
   const ruta = _cstRutaDe(prodId);
   if (!ruta) return;
   let g = null;
@@ -562,6 +559,7 @@ async function cstRutSetMasa(prodId, valor) {
 }
 
 async function cstRutLinAdd(prodId) {
+  if (_cstRutBloqueada()) return;
   const ruta = _cstRutaDe(prodId);
   const etapaId = _cstVal('cstr-add-' + prodId);
   const et = _cstEtapas.find(e => e.id === etapaId);
@@ -584,6 +582,7 @@ async function cstRutLinAdd(prodId) {
 }
 
 async function cstRutLinSet(linId, prodId, campo, valor) {
+  if (_cstRutBloqueada()) return;
   const ruta = _cstRutaDe(prodId);
   const l = ruta ? _cstRutaLineas(ruta.id).find(x => x.id === linId) : null;
   if (!l) return;
@@ -617,6 +616,7 @@ async function cstRutLinSet(linId, prodId, campo, valor) {
 }
 
 async function cstRutLinMover(linId, prodId, dir) {
+  if (_cstRutBloqueada()) return;
   const ruta = _cstRutaDe(prodId);
   if (!ruta) return;
   const ls = _cstRutaLineas(ruta.id);
@@ -639,6 +639,7 @@ async function cstRutLinMover(linId, prodId, dir) {
 }
 
 async function cstRutLinDel(linId, prodId) {
+  if (_cstRutBloqueada()) return;
   const ruta = _cstRutaDe(prodId);
   const l = ruta ? _cstRutaLineas(ruta.id).find(x => x.id === linId) : null;
   if (!l) return;
@@ -657,6 +658,7 @@ async function cstRutLinDel(linId, prodId) {
 
 // Copia masa por pieza y etapas de otro producto a este
 async function cstRutCopiar(prodId) {
+  if (_cstRutBloqueada()) return;
   const origenId = _cstVal('cstr-cop-' + prodId);
   const origen = _cstRutaDe(origenId);
   if (!origen) { pmToast('Elegí el producto del que querés copiar la ruta', 'err'); return; }
@@ -693,6 +695,7 @@ async function cstRutCopiar(prodId) {
 }
 
 async function cstRutEliminar(prodId) {
+  if (_cstRutBloqueada()) return;
   const ruta = _cstRutaDe(prodId);
   const p = _cstRutProd.find(x => x.id === prodId);
   if (!ruta) return;

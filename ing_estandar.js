@@ -6,7 +6,8 @@
 //   · "Libro de estándar" imprime la hoja de estándares de producción (costos_hoja.js) con los datos del estándar.
 // Cada producto tiene versiones (borrador, vigente, archivado); solo una vigente. Se puede clonar una versión
 // (misma pieza, nueva versión) o llevarla a otro producto.
-// Las rutas que ya existen en Costos se importan una sola vez como estándar v1 (iesImportarRutas).
+// ÚNICA VÍA a la ruta de Costos: el estándar se APRUEBA (iesAprobar) con el código del aprobador (app_aprobadores);
+// al aprobar queda vigente y escribe la ruta. Costos crea el pan (código y nombre); Ingeniería Industrial le hace el estándar.
 //
 // Lee de Costos: etapas, rutas, productos, receta y cálculo de la hoja (cstRutDatos, cstRutaCalc, cstHojaDatos,
 // cstHojaHtml). Solo escribe fuera de sus tablas al "Aplicar a ruta de Costos".
@@ -22,6 +23,7 @@ let _iesClonar = false;      // panel de clonar abierto
 let _iesLibro = false;       // libro (vista previa) abierto
 let _iesFiltro = { q: '', estado: '' };
 let _iesSpAbierto = {};      // índice de etapa -> panel de subpasos abierto
+let _iesAprobador = null;    // {user_id, codigo, nombre} si el usuario conectado puede aprobar estándares; null si no
 
 const IES_ESTADOS = { borrador: 'Borrador', vigente: 'Vigente', archivado: 'Archivado' };
 
@@ -61,6 +63,7 @@ function _iesBorradorDe(e) {
     id: e.id, producto_id: _iesId(e.producto_id), version: Number(e.version), estado: e.estado,
     lote_piezas: _iesV(e.lote_piezas), masa_pieza_g: _iesV(e.masa_pieza_g), lote_tope_masa_kg: _iesV(e.lote_tope_masa_kg),
     programa_horno_id: e.programa_horno_id || '', observaciones: e.observaciones || '', origen: e.origen || 'manual',
+    aprobado_por: e.aprobado_por || null, aprobado_cod: e.aprobado_cod || null, aprobado_en: e.aprobado_en || null,
     lineas: (_iesLin[e.id] || []).map(l => ({
       etapa_id: _iesId(l.etapa_id), unidad: l.unidad === 'pz' ? 'pz' : 'kg', q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min),
       t_unidad_min: Number(l.t_unidad_min), personas: Number(l.personas), nota: l.nota || '', subpasos: _iesSubLimpios(l.subpasos),
@@ -135,6 +138,21 @@ async function _iesCargarCostos() {
   } catch (e) { console.warn('[iesCargarCostos] tarifas no cargadas:', e.message); }
 }
 
+// ¿El usuario conectado es aprobador? (tabla app_aprobadores: su código queda grabado en cada aprobación)
+async function iesCargarAprobador() {
+  _iesAprobador = null;
+  try {
+    const c = window._sbAuthClient;
+    if (!c) return;
+    const { data } = await c.auth.getUser();
+    const uid = data && data.user && data.user.id;
+    if (!uid) return;
+    const rows = await pmDB.get('app_aprobadores');
+    const a = (rows || []).find(r => String(r.user_id) === String(uid) && r.activo !== false);
+    if (a) _iesAprobador = { user_id: a.user_id, codigo: a.codigo, nombre: a.nombre || '' };
+  } catch (e) { console.warn('[iesCargarAprobador]', e.message); }
+}
+
 async function iesInit() {
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   const el = document.getElementById('ies-main');
@@ -143,6 +161,7 @@ async function iesInit() {
     await _iesCargarCostos();
     await ihrCargar();
     await iesCargar();
+    await iesCargarAprobador();
   } catch (e) {
     console.warn('[iesInit]', e.message);
     if (el) el.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>No se pudo cargar — revisá la conexión y que sql_ingenieria.sql esté corrido en Supabase</div>';
@@ -217,7 +236,6 @@ function _iesListaHtml() {
       && (!q || ((x.p ? _iesProdTxt(x.p) : x.e.producto_cod || '').toLowerCase().includes(q))))
     .sort((a, b) => String(a.p ? a.p.nombre : '').localeCompare(String(b.p ? b.p.nombre : ''), 'es') || b.e.version - a.e.version);
   const conEst = new Set(_iesEst.map(e => _iesId(e.producto_id)));
-  const candidatos = _cstRutProd.filter(p => !conEst.has(_iesId(p.id)) && _cstRutaDe(p.id) && _cstRutaLineas(_cstRutaDe(p.id).id).length);
   const sinEst = _cstRutProd.filter(p => !conEst.has(_iesId(p.id))).length;
   const vig = _iesEst.filter(e => e.estado === 'vigente').length;
   const filas = items.map(({ e, p }) => {
@@ -227,6 +245,7 @@ function _iesListaHtml() {
       <td>${pmEsc(p ? p.nombre : '(producto no encontrado)')}</td>
       <td style="text-align:right">v${e.version}</td>
       <td><span class="badge">${pmEsc(IES_ESTADOS[e.estado] || e.estado)}</span></td>
+      <td style="font-size:11px">${pmEsc(e.aprobado_cod || '—')}</td>
       <td style="text-align:right">${(_iesLin[e.id] || []).length}</td>
       <td style="text-align:right">${_iesN(_iesHhPz(e), 2)}</td>
       <td>${_iesBadgeRuta(e)}</td>
@@ -239,9 +258,6 @@ function _iesListaHtml() {
       <div class="col" style="flex:2"><label>Crear estándar para…</label>${pmPickHTML({ id: 'ies-nuevo-prod', ph: 'Buscar producto…', items: _cstRutProd.map(p => ({ v: p.id, label: _iesProdTxt(p) + (conEst.has(_iesId(p.id)) ? '' : ' (sin estándar)'), orden: p.nombre })) })}</div>
       <div class="col sm" style="align-self:flex-end"><button class="btn btn-gold btn-sm" onclick="iesNuevo()">＋ Nuevo estándar</button></div>
     </div>
-    ${candidatos.length ? `<div style="margin-top:10px;padding:10px;border:1px dashed var(--gold);border-radius:8px;font-size:12px">
-      ${candidatos.length} producto${candidatos.length === 1 ? ' tiene' : 's tienen'} ruta en Costos y todavía no ${candidatos.length === 1 ? 'tiene' : 'tienen'} estándar.
-      <button class="btn btn-out btn-sm" style="margin-left:8px" id="ies-btn-importar" onclick="iesImportarRutas()">📥 Importar ${candidatos.length} ruta${candidatos.length === 1 ? '' : 's'} como estándar v1</button></div>` : ''}
   </div>
   <div class="card">
     <div class="row">
@@ -249,8 +265,8 @@ function _iesListaHtml() {
       <div class="col sm"><label>Estado</label><select onchange="iesFiltro('estado',this.value)"><option value="">Todos</option>${Object.keys(IES_ESTADOS).map(k => `<option value="${k}" ${_iesFiltro.estado === k ? 'selected' : ''}>${IES_ESTADOS[k]}</option>`).join('')}</select></div>
     </div>
     <div style="overflow-x:auto;margin-top:8px"><table class="tbl" style="width:100%;font-size:12px">
-      <thead><tr><th>Código</th><th>Producto</th><th style="text-align:right">Versión</th><th>Estado</th><th style="text-align:right">Etapas</th><th style="text-align:right">min-HH/pz</th><th title="¿La ruta de Costos dice lo mismo que el estándar vigente?">Ruta de Costos</th><th title="Etapas con subpasos que suman el tiempo de la etapa">Desglose</th><th>Programa de horneado</th></tr></thead>
-      <tbody id="ies-filas">${filas || '<tr><td colspan="9" style="text-align:center;color:var(--cream2)">Todavía no hay estándares</td></tr>'}</tbody></table></div>
+      <thead><tr><th>Código</th><th>Producto</th><th style="text-align:right">Versión</th><th>Estado</th><th title="Código de quien aprobó">Aprobó</th><th style="text-align:right">Etapas</th><th style="text-align:right">min-HH/pz</th><th title="¿La ruta de Costos dice lo mismo que el estándar vigente?">Ruta de Costos</th><th title="Etapas con subpasos que suman el tiempo de la etapa">Desglose</th><th>Programa de horneado</th></tr></thead>
+      <tbody id="ies-filas">${filas || '<tr><td colspan="10" style="text-align:center;color:var(--cream2)">Todavía no hay estándares</td></tr>'}</tbody></table></div>
   </div>`;
 }
 
@@ -308,8 +324,11 @@ function _iesEditorHtml() {
     <div class="sec"><h2>1 · Producto y estado</h2></div>
     <div class="row">
       <div class="col" style="flex:2"><label>Producto</label>${pmPickHTML({ id: 'ies-prod', disabled: !!guardado, value: d.producto_id, ph: 'Buscar producto…', cb: iesCambiarProducto, items: _cstRutProd.map(x => ({ v: x.id, label: _iesProdTxt(x), orden: x.nombre })) })}</div>
-      <div class="col sm"><label>Estado</label><select onchange="iesCab('estado',this.value)">${Object.keys(IES_ESTADOS).map(k => `<option value="${k}" ${d.estado === k ? 'selected' : ''}>${IES_ESTADOS[k]}</option>`).join('')}</select></div>
+      <div class="col sm"><label>Estado</label>${d.estado === 'vigente'
+        ? '<div style="padding:7px 0;font-size:13px">✅ Vigente (aprobado)</div>'
+        : `<select onchange="iesCab('estado',this.value)">${['borrador', 'archivado'].map(k => `<option value="${k}" ${d.estado === k ? 'selected' : ''}>${IES_ESTADOS[k]}</option>`).join('')}</select>`}</div>
     </div>
+    ${d.estado === 'vigente' ? `<div style="font-size:12px;color:var(--cream2);margin-top:6px">Aprobado por <b>${pmEsc(d.aprobado_cod || '—')}</b>${d.aprobado_en ? ' el ' + pmEsc(new Date(d.aprobado_en).toLocaleString('es-CR', { dateStyle: 'medium', timeStyle: 'short' })) : ''}. Esta hoja es la fuente de la ruta de Costos. Para cambiarla: <b>⧉ Clonar</b> como nueva versión y aprobarla.</div>` : ''}
 
     <div class="sec" style="margin-top:14px"><h2>2 · Datos base</h2></div>
     <div class="row">
@@ -342,10 +361,10 @@ function _iesEditorHtml() {
       <button class="btn btn-out btn-xs" style="margin-left:6px" onclick="iesSugerirTodas()">✨ Sugerir desglose de todas las etapas</button></div>
 
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-      <button class="btn btn-gold btn-sm" onclick="iesGuardar()">💾 Guardar</button>
+      <button class="btn btn-gold btn-sm" onclick="iesGuardar()" ${d.estado === 'vigente' ? 'disabled title="Un estándar aprobado no se edita: clonalo como nueva versión"' : ''}>💾 Guardar</button>
       <button class="btn btn-out btn-sm" onclick="iesToggleClonar()" ${guardado ? '' : 'disabled'}>⧉ Clonar</button>
       <button class="btn btn-out btn-sm" onclick="iesToggleLibro()">📖 Libro de estándar</button>
-      <button class="btn btn-green btn-sm" onclick="iesAplicarRuta()">🧭 Aplicar a ruta de Costos</button>
+      ${d.estado === 'vigente' ? '' : `<button class="btn btn-green btn-sm" onclick="iesAprobar()" ${_iesAprobador ? '' : 'disabled'} title="${_iesAprobador ? 'Aprueba la hoja con tu código (' + pmEsc(_iesAprobador.codigo) + ') y la aplica a la ruta de Costos' : 'Tu usuario no está autorizado para aprobar estándares'}">✅ Aprobar y aplicar a la ruta</button>`}
       <span style="flex:1"></span>
       <button class="btn btn-red btn-sm" onclick="iesEliminar()" ${guardado && d.estado !== 'vigente' ? '' : 'disabled'} title="${guardado && d.estado === 'vigente' ? 'Un estándar vigente no se elimina: archivalo primero' : ''}">🗑 Eliminar</button>
     </div>
@@ -531,6 +550,7 @@ function iesCambiarProducto(id) { if (_iesDraft && !_iesDraft.id) { _iesDraft.pr
 
 function iesCab(k, v) {
   if (!_iesDraft) return;
+  if (k === 'estado' && v === 'vigente') return; // vigente solo se llega aprobando
   _iesDraft[k] = v;
   iesRefrescarCalc();
 }
@@ -589,6 +609,7 @@ function _iesCabecera(d) {
     producto_id: _iesId(d.producto_id), producto_cod: p ? p.codigo || null : null, version: d.version, estado: d.estado,
     lote_piezas: lote > 0 ? lote : null, masa_pieza_g: masa > 0 ? masa : null, lote_tope_masa_kg: tope > 0 ? tope : null,
     programa_horno_id: d.programa_horno_id || null, observaciones: String(d.observaciones || '').trim() || null, origen: d.origen || 'manual',
+    aprobado_por: d.aprobado_por || null, aprobado_cod: d.aprobado_cod || null, aprobado_en: d.aprobado_en || null,
   };
 }
 
@@ -612,6 +633,7 @@ async function iesGuardar(silencioso) {
     if (!(Number(l.t_tanda_min) > 0) && !(Number(l.t_unidad_min) > 0)) { pmToast(`Etapa ${(i + 1) * 10}: falta el tiempo`, 'err'); return false; }
   }
   if (d.estado === 'vigente' && !d.lineas.length) { pmToast('Un estándar vigente necesita al menos una etapa', 'err'); return false; }
+  if (d.estado === 'vigente' && !d._aprobando) { pmToast('Un estándar aprobado no se edita: usá ⧉ Clonar para crear la nueva versión', 'err', 5000); return false; }
   try {
     // un solo vigente por producto: primero se archiva el anterior
     if (d.estado === 'vigente') {
@@ -680,18 +702,31 @@ async function iesEliminar() {
 }
 
 // ── Aplicar a la ruta de Costos ─────────────────────────────
-async function iesAplicarRuta() {
+// Aprobación: única vía para que un estándar quede vigente y alimente la ruta de Costos.
+// Graba el código del aprobador y la fecha; luego escribe la ruta desde la hoja.
+async function iesAprobar() {
   const d = _iesDraft;
   if (!d) return;
+  if (!_iesAprobador) { pmToast('Tu usuario no está autorizado para aprobar estándares', 'err'); return; }
   const p = _iesProd(d.producto_id);
   if (!p) { pmToast('Elegí el producto', 'err'); return; }
   if (!d.lineas.length) { pmToast('El estándar no tiene etapas', 'err'); return; }
+  const dat = iesDatos(d);
+  const pend = dat ? _iesPendientes(dat, d) : [];
+  const dif = pend.filter(x => /subpasos suman/.test(x));
+  if (dif.length) { pmToast('No se puede aprobar: ' + dif[0] + (dif.length > 1 ? ` (y ${dif.length - 1} más)` : ''), 'err', 7000); return; }
   const ruta0 = _cstRutaDe(p.id);
   const nAct = ruta0 ? _cstRutaLineas(ruta0.id).length : 0;
-  if (!confirm(`Esto guarda el estándar como VIGENTE y reemplaza la ruta de "${p.nombre}" en Costos (${nAct} etapa${nAct === 1 ? '' : 's'} actuales por ${d.lineas.length} del estándar). ¿Continuar?`)) return;
-  const estadoAntes = d.estado;
-  d.estado = 'vigente';
-  if (!(await iesGuardar(true))) { if (_iesDraft) _iesDraft.estado = estadoAntes; iesRender(); return; }
+  const aviso = pend.length ? `\n\nPendientes (no bloquean):\n- ${pend.join('\n- ')}` : '';
+  if (!confirm(`Aprobar con tu código «${_iesAprobador.codigo}» el estándar de "${p.nombre}".\nQueda vigente y reemplaza la ruta de Costos (${nAct} etapa${nAct === 1 ? '' : 's'} actuales por ${d.lineas.length} del estándar).${aviso}\n\n¿Aprobar?`)) return;
+  const antes = { estado: d.estado, por: d.aprobado_por, cod: d.aprobado_cod, en: d.aprobado_en };
+  d.estado = 'vigente'; d._aprobando = true;
+  d.aprobado_por = _iesAprobador.user_id; d.aprobado_cod = _iesAprobador.codigo; d.aprobado_en = new Date().toISOString();
+  const ok = await iesGuardar(true);
+  if (!ok) {
+    if (_iesDraft) { _iesDraft.estado = antes.estado; _iesDraft.aprobado_por = antes.por; _iesDraft.aprobado_cod = antes.cod; _iesDraft.aprobado_en = antes.en; delete _iesDraft._aprobando; }
+    iesRender(); return;
+  }
   try {
     const dd = _iesDraft;
     const masa = _iesNum(dd.masa_pieza_g) > 0 ? _iesNum(dd.masa_pieza_g) : null;
@@ -710,46 +745,12 @@ async function iesAplicarRuta() {
       q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0,
     })), false);
     await cstRutDatos();
-    pmToast('Ruta de Costos actualizada desde el estándar ✓', 'ok', 4000);
+    pmToast(`Estándar aprobado por ${_iesAprobador.codigo} ✓ — la ruta de Costos quedó igual a la hoja`, 'ok', 5000);
   } catch (e) {
-    console.warn('[iesAplicarRuta]', e.message);
-    pmToast('⚠️ El estándar quedó guardado pero la ruta no se pudo escribir: ' + _cstErr(e, 'sql_costos_rutas.sql') + ' — volvé a pulsar «Aplicar»', 'err', 8000);
+    console.warn('[iesAprobar]', e.message);
+    pmToast('⚠️ El estándar quedó aprobado pero la ruta no se pudo escribir: ' + _cstErr(e, 'sql_costos_rutas.sql') + ' — la lista mostrará «⚠ Difiere»; avisame para reintentar', 'err', 9000);
     try { await cstRutDatos(); } catch (x) { /* ok */ }
   }
   iesRender();
 }
 
-// ── Importar las rutas que ya existen ───────────────────────
-async function iesImportarRutas() {
-  const conEst = new Set(_iesEst.map(e => _iesId(e.producto_id)));
-  const lista = _cstRutProd.filter(p => !conEst.has(_iesId(p.id)) && _cstRutaDe(p.id) && _cstRutaLineas(_cstRutaDe(p.id).id).length);
-  if (!lista.length) { pmToast('No hay rutas por importar'); return; }
-  if (!confirm(`Se crearán ${lista.length} estándar${lista.length === 1 ? '' : 'es'} v1 (vigentes) copiando las rutas actuales de Costos. Las rutas no se tocan. ¿Continuar?`)) return;
-  const btn = document.getElementById('ies-btn-importar');
-  if (btn) btn.disabled = true;
-  let ok = 0;
-  const fallos = [];
-  for (let k = 0; k < lista.length; k++) {
-    const p = lista[k], ruta = _cstRutaDe(p.id);
-    if (btn) btn.textContent = `Importando ${k + 1}/${lista.length}…`;
-    try {
-      const rows = await pmDB.insert('ing_estandar', {
-        producto_id: _iesId(p.id), producto_cod: p.codigo || null, version: 1, estado: 'vigente',
-        masa_pieza_g: Number(ruta.masa_pieza_g) > 0 ? Number(ruta.masa_pieza_g) : null, origen: 'ruta',
-      });
-      const est = rows && rows[0];
-      if (!est) throw new Error('no se creó el estándar');
-      const ctxP = ispCtx(p);
-      await pmDB.insert('ing_estandar_etapa', _cstRutaLineas(ruta.id).map((l, i) => {
-        const et = _iesEtapa(l.etapa_id);
-        const base = { unidad: l.unidad === 'pz' ? 'pz' : 'kg', q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0 };
-        return Object.assign({ estandar_id: est.id, orden: i + 1, etapa_id: _iesId(l.etapa_id) }, base, { subpasos: ispSugerir(base, et ? et.codigo : '', ctxP, et ? et.nombre : '') });
-      }), false);
-      ok++;
-    } catch (e) { fallos.push(`${p.codigo || p.nombre}: ${e.message}`); }
-  }
-  try { await iesCargar(); } catch (e) { /* ok */ }
-  pmToast(`Estándares importados: ${ok} de ${lista.length}` + (fallos.length ? ' — hubo problemas, mirá la consola' : ' ✓'), fallos.length ? 'err' : 'ok', 5000);
-  if (fallos.length) console.warn('[iesImportarRutas]', fallos);
-  iesRender();
-}
