@@ -10,6 +10,8 @@
 //   4. hoja de ruta: operaciones con tanda, tiempo, personas, minutos por pieza y por lote,
 //      y una columna en blanco para anotar el tiempo cronometrado real
 //   5. resumen de tiempos por pieza, por lote y por kg de masa cruda
+//   Anexo: detalle de cada operación en subpasos (a, b, c…) con sus tiempos; la suma de los subpasos debe ser igual
+//   al tiempo de la etapa en la ruta. Salen del estándar vigente (ing_estandar_etapa.subpasos, ing_subpasos.js).
 // No muestra ningún costo. Se abre desde Reportes de costo → tocar un producto → "Hoja de estándares".
 //
 // LOTE ESTÁNDAR: el máximo de piezas enteras cuya harina total (incluida la harina de los cultivos,
@@ -90,10 +92,14 @@ function cstHojaDatos(p, loteSel, over) {
       const dep = f.etapa ? _cstDeps.find(d => d.id === f.etapa.depto_id) : null;
       const drv = f.etapa ? driverDe(f.etapa.depto_id) : '';
       const esHorno = CST_TAS_HORAS.includes(drv);
+      // Subpasos de la etapa: del estándar que se está imprimiendo, o del estándar vigente del producto si la hoja parte de la ruta
+      const sub = over ? (Array.isArray(f.lin.subpasos) ? f.lin.subpasos : [])
+        : (typeof iesSubpasosDeRuta === 'function' ? iesSubpasosDeRuta(p.id, i, f.lin) : null);
       filas.push({
         op: (i + 1) * 10, etapa: f.etapa ? f.etapa.nombre : '(etapa eliminada)',
         depto: dep ? dep.codigo : '', unidad: f.lin.unidad, q: f.lin.q_tanda, tTanda: f.lin.t_tanda_min, tUnidad: f.lin.t_unidad_min, pers: f.lin.personas,
         minPz: f.minPz, hhPz: f.hhPz, hhKg: f.hhKg, relojLote: f.minPz === null ? null : f.minPz * lote, hhLote: f.hhPz === null ? null : f.hhPz * lote, esHorno,
+        sub: sub && sub.length ? sub : [], subCargado: sub !== null,
       });
       if (f.minPz !== null) { tot.minPz += f.minPz; if (esHorno) tot.hornoMinPz += f.minPz; }
       if (f.hhPz !== null) tot.hhPz += f.hhPz;
@@ -106,9 +112,44 @@ function cstHojaDatos(p, loteSel, over) {
     relojPz: tot.minPz, relojLote: tot.minPz * lote,
     hornoHPz: tot.hornoMinPz / 60, hornoHLote: tot.hornoMinPz * lote / 60, hornoHKg: kgPz > 0 ? tot.hornoMinPz / 60 / kgPz : null,
   };
+  if (typeof ispEstado === 'function') {
+    filas.forEach(f => {
+      const st = ispEstado({ q_tanda: f.q, t_tanda_min: f.tTanda, t_unidad_min: f.tUnidad, personas: f.pers }, f.sub);
+      if (st.estado === 'dif') avisos.push(`Operación ${f.op} (${f.etapa}): los subpasos suman ${_cstNum(st.suma, 2)} min-HH y la etapa ${_cstNum(st.esp, 2)}`);
+    });
+  }
   if (rec.pctLimite !== null && rec.pctLimite > 100) avisos.push(`El lote de ${lote} piezas lleva ${_cstNum(rec.harinaLoteG, 0)} g de harina y supera el límite de la batidora (${_cstNum(limite, 0)} g)`);
   return { p, per, ruta, mi, receta, lote, auto, porHarina, limite, harinaPz, masaLoteG, rec, filas, resumen, avisos, kgPz,
     programa: over && over.programa ? over.programa : null, etiqueta: over && over.etiqueta ? over.etiqueta : '' };
+}
+
+// ── Anexo: detalle de los pasos (subpasos) ──────────────────
+function _cstHojaAnexoHtml(d) {
+  if (typeof ispEstado !== 'function' || !d.filas.length) return '';
+  const E = pmEsc, N = _cstHojaN;
+  const letra = j => String.fromCharCode(97 + (j % 26));
+  let sinDesglose = 0;
+  const cuerpo = d.filas.map(f => {
+    const lin = { q_tanda: f.q, t_tanda_min: f.tTanda, t_unidad_min: f.tUnidad, personas: f.pers, unidad: f.unidad };
+    const st = ispEstado(lin, f.sub);
+    const tanda = `${N(f.q, 2)} ${f.unidad === 'pz' ? 'pz' : 'kg de masa'}`;
+    const cab = `<tr class="tot"><td colspan="6">Op. ${f.op} · ${E(f.etapa)} · tanda de ${tanda} · ${N(st.esp, 2)} min-HH por tanda</td></tr>`;
+    if (st.estado === 'vacio') {
+      sinDesglose++;
+      return cab + `<tr><td colspan="6" class="nota">${f.subCargado === false ? 'No se encontró el estándar vigente con el desglose de esta etapa.' : 'Sin desglose en subpasos.'} La etapa consume ${N(st.esp, 2)} min-HH por tanda.</td></tr>`;
+    }
+    const filas = f.sub.map((s, j) => {
+      const seg = ispSegPorPieza(lin, s.m);
+      return `<tr><td>${letra(j)})</td><td>${E(s.t)}</td><td class="n">${N(s.m, 2)}</td><td class="n">${seg === null ? '' : N(seg, 0) + ' s por pz'}</td><td>${s.o === 'm' ? 'Medido' : 'Estimado'}</td><td class="c"></td></tr>`;
+    }).join('');
+    const ok = st.estado === 'ok';
+    const pie = `<tr><td></td><td style="text-align:right"><b>Suma de los subpasos</b></td><td class="n"><b>${N(st.suma, 2)}</b></td><td colspan="3" style="${ok ? 'color:#1b6b3a' : 'color:#b00020'}">${ok ? '✓ igual al tiempo de la etapa' : `⚠ la etapa tiene ${N(st.esp, 2)} (${st.dif > 0 ? 'sobran' : 'faltan'} ${N(Math.abs(st.dif), 2)})`}</td></tr>`;
+    return cab + filas + pie;
+  }).join('');
+  return `<div style="page-break-before:always"></div>
+<h2>Anexo · Detalle de los pasos de la ruta</h2>
+<table class="t"><thead><tr><th style="width:24px"></th><th>Subpaso (acción de manos)</th><th class="n">Min-HH por tanda</th><th class="n">Por pieza</th><th>Tiempo</th><th class="c">Tiempo cronometrado</th></tr></thead><tbody>${cuerpo}</tbody></table>
+<div class="nota">Cada operación de la hoja de ruta se desglosa en subpasos. Los min-HH de los subpasos de una operación suman los min-HH por tanda de esa operación (min por tanda + min extra por unidad × tanda, por el n.º de personas). «Medido» = tiempo dado por el responsable del proceso; «Estimado» = pendiente de cronometrar en 3 a 5 tandas y tomar la mediana.${sinDesglose ? ` · ${sinDesglose} operación${sinDesglose === 1 ? '' : 'es'} sin desglose.` : ''}</div>`;
 }
 
 // ── Documento imprimible ────────────────────────────────────
@@ -186,6 +227,7 @@ ${rutaTabla}
 <div class="obs"></div>
 <div class="firmas"><div>Elaboró</div><div>Revisó</div><div>Fecha</div></div>
 ${d.avisos.length ? `<div class="av"><b>Pendientes de revisar:</b><br>${d.avisos.map(a => '⚠ ' + E(a)).join('<br>')}</div>` : ''}
+${_cstHojaAnexoHtml(d)}
 </body></html>`;
 }
 
@@ -196,6 +238,10 @@ function cstHojaAbrir(prodId) {
   cstHojaRender();
   const el = document.getElementById('cstrp-hoja');
   if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // El anexo de subpasos sale del estándar vigente: se carga una vez y se vuelve a dibujar la hoja
+  if (typeof iesCargar === 'function' && typeof _iesEst !== 'undefined' && !_iesEst.length) {
+    iesCargar().then(() => { if (_cstHojaProd === prodId) cstHojaRender(); }).catch(e => console.warn('[cstHojaAbrir] estándares no cargados:', e.message));
+  }
 }
 
 function cstHojaCerrar() {

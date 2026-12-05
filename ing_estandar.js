@@ -10,7 +10,10 @@
 //
 // Lee de Costos: etapas, rutas, productos, receta y cálculo de la hoja (cstRutDatos, cstRutaCalc, cstHojaDatos,
 // cstHojaHtml). Solo escribe fuera de sus tablas al "Aplicar a ruta de Costos".
-// Depende de pm_core.js, costos_*.js y ing_horno.js.
+// Cada etapa se puede desglosar en SUBPASOS (ing_subpasos.js, columna subpasos de ing_estandar_etapa): la suma de los
+// subpasos de una etapa debe ser igual al tiempo de esa etapa en la ruta. El libro y la hoja de Costos los imprimen
+// como anexo. La lista avisa si un estándar vigente no coincide con la ruta de Costos.
+// Depende de pm_core.js, costos_*.js, ing_horno.js e ing_subpasos.js.
 
 let _iesEst = [];            // estándares (cabecera)
 let _iesLin = {};            // estandar_id -> líneas ordenadas
@@ -18,6 +21,7 @@ let _iesDraft = null;        // estándar en edición
 let _iesClonar = false;      // panel de clonar abierto
 let _iesLibro = false;       // libro (vista previa) abierto
 let _iesFiltro = { q: '', estado: '' };
+let _iesSpAbierto = {};      // índice de etapa -> panel de subpasos abierto
 
 const IES_ESTADOS = { borrador: 'Borrador', vigente: 'Vigente', archivado: 'Archivado' };
 
@@ -40,11 +44,16 @@ function _iesProdTxt(p) { return (p.codigo ? p.codigo + ' · ' : '') + p.nombre;
 function iesUsosPrograma(id) { return _iesEst.filter(e => e.programa_horno_id && _iesId(e.programa_horno_id) === _iesId(id)).length; }
 
 function _iesLineaNueva(etapa) {
-  return { etapa_id: etapa ? etapa.id : '', unidad: etapa && etapa.unidad_defecto === 'pz' ? 'pz' : 'kg', q_tanda: 1, t_tanda_min: 0, t_unidad_min: 0, personas: 1, nota: '' };
+  return { etapa_id: etapa ? etapa.id : '', unidad: etapa && etapa.unidad_defecto === 'pz' ? 'pz' : 'kg', q_tanda: 1, t_tanda_min: 0, t_unidad_min: 0, personas: 1, nota: '', subpasos: [] };
 }
 
 function _iesBorradorNuevo(prodId) {
   return { id: null, producto_id: _iesId(prodId), version: 0, estado: 'borrador', lote_piezas: '', masa_pieza_g: '', lote_tope_masa_kg: '', programa_horno_id: '', observaciones: '', origen: 'manual', lineas: [] };
+}
+
+// Subpasos tal como se guardan: solo con texto, tiempo numérico y origen m/e
+function _iesSubLimpios(arr) {
+  return (Array.isArray(arr) ? arr : []).map(s => ({ t: String(s.t || '').trim(), m: Number(s.m) || 0, o: s.o === 'm' ? 'm' : 'e' })).filter(s => s.t || s.m > 0);
 }
 
 function _iesBorradorDe(e) {
@@ -54,7 +63,7 @@ function _iesBorradorDe(e) {
     programa_horno_id: e.programa_horno_id || '', observaciones: e.observaciones || '', origen: e.origen || 'manual',
     lineas: (_iesLin[e.id] || []).map(l => ({
       etapa_id: _iesId(l.etapa_id), unidad: l.unidad === 'pz' ? 'pz' : 'kg', q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min),
-      t_unidad_min: Number(l.t_unidad_min), personas: Number(l.personas), nota: l.nota || '',
+      t_unidad_min: Number(l.t_unidad_min), personas: Number(l.personas), nota: l.nota || '', subpasos: _iesSubLimpios(l.subpasos),
     })),
   };
 }
@@ -64,6 +73,7 @@ function _iesLineasCalc(draft) {
   return draft.lineas.map((l, i) => ({
     etapa_id: l.etapa_id, orden: i + 1, unidad: l.unidad === 'pz' ? 'pz' : 'kg',
     q_tanda: Number(l.q_tanda) || 0, t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0,
+    subpasos: l.subpasos || [],
   }));
 }
 
@@ -94,6 +104,10 @@ function _iesPendientes(d, draft) {
   const out = d.avisos.slice();
   if (draft.lineas.length && !d.filas.some(f => f.esHorno || /horne/i.test(f.etapa))) out.push('Ninguna etapa es de horneado: agregá la etapa de horno');
   if (!draft.programa_horno_id) out.push('Falta elegir el programa de horneado');
+  draft.lineas.forEach((l, i) => {
+    const st = ispEstado(l, l.subpasos);
+    if (st.estado === 'dif') out.push(`Etapa ${(i + 1) * 10}: los subpasos suman ${_iesN(st.suma, 2)} min-HH y la etapa ${_iesN(st.esp, 2)} (diferencia ${_iesN(st.dif, 2)})`);
+  });
   return out;
 }
 
@@ -156,6 +170,46 @@ function _iesHhPz(e) {
   } catch (err) { return null; }
 }
 
+// ¿La ruta de Costos del producto dice lo mismo que este estándar? (misma etapa, base, tanda, tiempos y personas, en el mismo orden)
+function iesCoincideRuta(e) {
+  const ruta = _cstRutaDe(e.producto_id);
+  if (!ruta) return 'sinruta';
+  const rl = _cstRutaLineas(ruta.id), el = _iesLin[e.id] || [];
+  if (rl.length !== el.length) return 'difiere';
+  const eq = (a, b) => Math.abs(Number(a) - Number(b)) < 0.0005;
+  for (let i = 0; i < rl.length; i++) {
+    const a = rl[i], b = el[i];
+    if (_iesId(a.etapa_id) !== _iesId(b.etapa_id) || a.unidad !== b.unidad || !eq(a.q_tanda, b.q_tanda) || !eq(a.t_tanda_min, b.t_tanda_min) || !eq(a.t_unidad_min, b.t_unidad_min) || !eq(a.personas, b.personas)) return 'difiere';
+  }
+  return 'igual';
+}
+
+function _iesBadgeRuta(e) {
+  if (e.estado !== 'vigente') return '<span style="color:var(--cream2)">—</span>';
+  const r = iesCoincideRuta(e);
+  if (r === 'igual') return '<span style="color:var(--green,#2E6B45)">✓ Coincide</span>';
+  if (r === 'sinruta') return '<span style="color:var(--cream2)">Sin ruta</span>';
+  return '<span style="color:#b45309" title="La ruta de Costos tiene tiempos distintos a este estándar: abrilo y pulsá «Aplicar a ruta de Costos», o corregí el estándar">⚠ Difiere</span>';
+}
+
+// Desglose: etapas con subpasos que cuadran / etapas
+function _iesBadgeDesglose(e) {
+  const ls = _iesLin[e.id] || [];
+  if (!ls.length) return '<span style="color:var(--cream2)">—</span>';
+  let ok = 0, dif = 0;
+  ls.forEach(l => { const st = ispEstado(l, l.subpasos); if (st.estado === 'ok') ok++; else if (st.estado === 'dif') dif++; });
+  const col = dif ? '#b45309' : ok === ls.length ? 'var(--green,#2E6B45)' : 'var(--cream2)';
+  return `<span style="color:${col}">${dif ? '⚠ ' : ok === ls.length ? '✓ ' : ''}${ok} de ${ls.length}</span>`;
+}
+
+// Subpasos del estándar vigente para la hoja de Costos (que parte de la ruta): se toman por posición y etapa
+function iesSubpasosDeRuta(prodId, idx, lin) {
+  const e = _iesEst.find(x => _iesId(x.producto_id) === _iesId(prodId) && x.estado === 'vigente');
+  const l = e && (_iesLin[e.id] || [])[idx];
+  if (!l || _iesId(l.etapa_id) !== _iesId(lin.etapa_id)) return null;
+  return _iesSubLimpios(l.subpasos);
+}
+
 function _iesListaHtml() {
   const q = (_iesFiltro.q || '').trim().toLowerCase();
   const items = _iesEst.map(e => ({ e, p: _iesProd(e.producto_id) }))
@@ -175,6 +229,8 @@ function _iesListaHtml() {
       <td><span class="badge">${pmEsc(IES_ESTADOS[e.estado] || e.estado)}</span></td>
       <td style="text-align:right">${(_iesLin[e.id] || []).length}</td>
       <td style="text-align:right">${_iesN(_iesHhPz(e), 2)}</td>
+      <td>${_iesBadgeRuta(e)}</td>
+      <td>${_iesBadgeDesglose(e)}</td>
       <td>${pmEsc(prog ? (prog.numero == null ? '' : 'P' + prog.numero + ' · ') + prog.nombre : '—')}</td></tr>`;
   }).join('');
   return `<div class="card">
@@ -193,8 +249,8 @@ function _iesListaHtml() {
       <div class="col sm"><label>Estado</label><select onchange="iesFiltro('estado',this.value)"><option value="">Todos</option>${Object.keys(IES_ESTADOS).map(k => `<option value="${k}" ${_iesFiltro.estado === k ? 'selected' : ''}>${IES_ESTADOS[k]}</option>`).join('')}</select></div>
     </div>
     <div style="overflow-x:auto;margin-top:8px"><table class="tbl" style="width:100%;font-size:12px">
-      <thead><tr><th>Código</th><th>Producto</th><th style="text-align:right">Versión</th><th>Estado</th><th style="text-align:right">Etapas</th><th style="text-align:right">min-HH/pz</th><th>Programa de horneado</th></tr></thead>
-      <tbody id="ies-filas">${filas || '<tr><td colspan="7" style="text-align:center;color:var(--cream2)">Todavía no hay estándares</td></tr>'}</tbody></table></div>
+      <thead><tr><th>Código</th><th>Producto</th><th style="text-align:right">Versión</th><th>Estado</th><th style="text-align:right">Etapas</th><th style="text-align:right">min-HH/pz</th><th title="¿La ruta de Costos dice lo mismo que el estándar vigente?">Ruta de Costos</th><th title="Etapas con subpasos que suman el tiempo de la etapa">Desglose</th><th>Programa de horneado</th></tr></thead>
+      <tbody id="ies-filas">${filas || '<tr><td colspan="9" style="text-align:center;color:var(--cream2)">Todavía no hay estándares</td></tr>'}</tbody></table></div>
   </div>`;
 }
 
@@ -237,6 +293,10 @@ function _iesEditorHtml() {
         <button class="btn btn-out btn-xs" ${i === 0 ? 'disabled' : ''} onclick="iesMoverLinea(${i},-1)" title="Subir">↑</button>
         <button class="btn btn-out btn-xs" ${i === nLin - 1 ? 'disabled' : ''} onclick="iesMoverLinea(${i},1)" title="Bajar">↓</button>
         <button class="btn btn-red btn-xs" onclick="iesQuitarLinea(${i})" title="Quitar">✕</button>
+      </td></tr>
+      <tr><td></td><td colspan="8" style="padding:0 6px 8px 6px">
+        <button class="btn btn-out btn-xs" onclick="iesSpToggle(${i})">${_iesSpAbierto[i] ? '▾' : '▸'} Subpasos <span id="ies-sp-badge-${i}"></span></button>
+        ${_iesSpAbierto[i] ? _iesSpPanelHtml(i) : ''}
       </td></tr>`).join('');
   return `<div class="card">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -278,6 +338,8 @@ function _iesEditorHtml() {
       <button class="btn btn-out btn-sm" onclick="iesAgregarLinea()">＋ Agregar etapa</button>
     </div>
     <div style="font-size:11px;color:var(--cream2);margin-top:4px">Solo cuenta el tiempo de manos (no esperas de fermentación ni reposos). Min por unidad = min por tanda ÷ tanda + min extra. El horneado: tanda = piezas por carga, minutos de la hornada y personas.</div>
+    <div style="font-size:11px;color:var(--cream2);margin-top:4px"><b>Subpasos:</b> cada etapa se puede desglosar en acciones (a, b, c…). Los tiempos de los subpasos se miden en min-HH por tanda de la etapa y <b>deben sumar</b> el tiempo de la etapa; el libro los imprime como anexo.
+      <button class="btn btn-out btn-xs" style="margin-left:6px" onclick="iesSugerirTodas()">✨ Sugerir desglose de todas las etapas</button></div>
 
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
       <button class="btn btn-gold btn-sm" onclick="iesGuardar()">💾 Guardar</button>
@@ -321,6 +383,7 @@ function iesRefrescarCalc() {
   if (m) m.placeholder = r.mi.g > 0 ? _iesN(r.mi.g, 1) + ' (automática)' : 'sin dato';
   if (l) l.placeholder = r.auto ? r.auto + ' (automático)' : '';
   r.filas.forEach((f, i) => { const c = document.getElementById('ies-hh-' + i); if (c) c.textContent = _iesN(f.hhPz, 2); });
+  d.lineas.forEach((l, i) => { _iesSpRefrescar(i); });
   const pend = _iesPendientes(r, d);
   const res = r.resumen;
   el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;font-size:12px">
@@ -338,6 +401,112 @@ function iesRefrescarCalc() {
   if (fr) fr.srcdoc = cstHojaHtml(r);
 }
 
+// ── Subpasos ────────────────────────────────────────────────
+function _iesCtxProd(prodId) { return ispCtx(_iesProd(prodId) || {}); }
+
+function _iesSpEstadoTxt(i) {
+  const l = _iesDraft && _iesDraft.lineas[i];
+  if (!l) return '';
+  const st = ispEstado(l, l.subpasos);
+  if (st.estado === 'vacio') return `<span style="color:var(--cream2)">Sin desglose · la etapa tiene ${_iesN(st.esp, 2)} min-HH por tanda</span>`;
+  if (st.estado === 'ok') return `<span style="color:var(--green,#2E6B45)">✓ Suman ${_iesN(st.suma, 2)} min-HH = la etapa</span>`;
+  return `<span style="color:#b45309">⚠ Suman ${_iesN(st.suma, 2)} y la etapa tiene ${_iesN(st.esp, 2)} min-HH (${st.dif > 0 ? 'sobran' : 'faltan'} ${_iesN(Math.abs(st.dif), 2)})</span>`;
+}
+
+function _iesSpPanelHtml(i) {
+  const l = _iesDraft.lineas[i];
+  const letra = j => String.fromCharCode(97 + (j % 26));
+  const n = l.subpasos.length;
+  const filas = l.subpasos.map((s, j) => {
+    const seg = ispSegPorPieza(l, s.m);
+    return `<tr>
+      <td style="width:24px;font-weight:600">${letra(j)})</td>
+      <td><input type="text" value="${pmEsc(s.t)}" style="width:100%;min-width:220px" onchange="iesSpCampo(${i},${j},'t',this.value)"></td>
+      <td><input type="number" min="0" step="any" value="${_iesV(s.m)}" style="width:80px" onchange="iesSpCampo(${i},${j},'m',this.value)"></td>
+      <td id="ies-sp-seg-${i}-${j}" style="font-size:11px;color:var(--cream2);white-space:nowrap">${seg === null ? '' : _iesN(seg, 0) + ' s por pieza'}</td>
+      <td><select style="width:96px" onchange="iesSpCampo(${i},${j},'o',this.value)"><option value="e" ${s.o !== 'm' ? 'selected' : ''}>Estimado</option><option value="m" ${s.o === 'm' ? 'selected' : ''}>Medido</option></select></td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-out btn-xs" ${j === 0 ? 'disabled' : ''} onclick="iesSpMover(${i},${j},-1)">↑</button>
+        <button class="btn btn-out btn-xs" ${j === n - 1 ? 'disabled' : ''} onclick="iesSpMover(${i},${j},1)">↓</button>
+        <button class="btn btn-red btn-xs" onclick="iesSpQuitar(${i},${j})">✕</button></td></tr>`;
+  }).join('');
+  return `<div style="margin-top:6px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px">
+    <table style="width:100%;font-size:12px"><thead><tr><th></th><th style="text-align:left">Subpaso (acción de manos)</th><th style="text-align:left">min-HH por tanda</th><th></th><th style="text-align:left">Tiempo</th><th></th></tr></thead>
+    <tbody>${filas || '<tr><td colspan="6" style="color:var(--cream2)">Sin subpasos</td></tr>'}</tbody></table>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+      <button class="btn btn-out btn-xs" onclick="iesSpAgregar(${i})">＋ Subpaso</button>
+      <button class="btn btn-out btn-xs" onclick="iesSugerir(${i})">✨ Sugerir desglose</button>
+      <span id="ies-sp-st-${i}" style="font-size:12px">${_iesSpEstadoTxt(i)}</span></div></div>`;
+}
+
+// Actualiza solo los textos de estado (sin redibujar los campos: no se pierde el foco)
+function _iesSpRefrescar(i) {
+  const l = _iesDraft && _iesDraft.lineas[i];
+  if (!l) return;
+  const b = document.getElementById('ies-sp-badge-' + i);
+  if (b) {
+    const st = ispEstado(l, l.subpasos);
+    b.innerHTML = st.estado === 'vacio' ? '<span style="color:var(--cream2)">(sin desglose)</span>'
+      : st.estado === 'ok' ? `<span style="color:var(--green,#2E6B45)">(${st.n} · ✓ suman ${_iesN(st.suma, 2)})</span>` : `<span style="color:#b45309">(${st.n} · ⚠ suman ${_iesN(st.suma, 2)} de ${_iesN(st.esp, 2)})</span>`;
+  }
+  const s = document.getElementById('ies-sp-st-' + i);
+  if (s) s.innerHTML = _iesSpEstadoTxt(i);
+  l.subpasos.forEach((sp, j) => { const c = document.getElementById(`ies-sp-seg-${i}-${j}`); if (c) { const seg = ispSegPorPieza(l, sp.m); c.textContent = seg === null ? '' : _iesN(seg, 0) + ' s por pieza'; } });
+}
+
+function iesSpToggle(i) { _iesSpAbierto[i] = !_iesSpAbierto[i]; iesRender(); }
+
+function iesSpAgregar(i) {
+  const l = _iesDraft && _iesDraft.lineas[i];
+  if (!l) return;
+  l.subpasos.push({ t: '', m: 0, o: 'e' });
+  _iesSpAbierto[i] = true;
+  iesRender();
+}
+
+function iesSpQuitar(i, j) { const l = _iesDraft && _iesDraft.lineas[i]; if (l) { l.subpasos.splice(j, 1); iesRender(); } }
+
+function iesSpMover(i, j, dir) {
+  const l = _iesDraft && _iesDraft.lineas[i];
+  if (!l) return;
+  const k = j + dir;
+  if (k < 0 || k >= l.subpasos.length) return;
+  const t = l.subpasos[j]; l.subpasos[j] = l.subpasos[k]; l.subpasos[k] = t;
+  iesRender();
+}
+
+function iesSpCampo(i, j, k, v) {
+  const l = _iesDraft && _iesDraft.lineas[i];
+  const s = l && l.subpasos[j];
+  if (!s) return;
+  if (k === 'm') s.m = _iesNum(v) === null ? 0 : _iesNum(v);
+  else if (k === 'o') s.o = v === 'm' ? 'm' : 'e';
+  else s.t = String(v);
+  iesRefrescarCalc();
+}
+
+// Desglose sugerido por reglas (plantillas por etapa); suma exacta el tiempo de la etapa. Los tiempos que Victor midió van como «Medido».
+function iesSugerir(i) {
+  const l = _iesDraft && _iesDraft.lineas[i];
+  if (!l) return;
+  if (l.subpasos.length && !confirm('Esta etapa ya tiene subpasos. ¿Reemplazarlos por la sugerencia?')) return;
+  const et = _iesEtapa(l.etapa_id);
+  l.subpasos = ispSugerir(l, et ? et.codigo : '', _iesCtxProd(_iesDraft.producto_id), et ? et.nombre : '');
+  _iesSpAbierto[i] = true;
+  iesRender();
+}
+
+function iesSugerirTodas() {
+  const d = _iesDraft;
+  if (!d || !d.lineas.length) return;
+  const con = d.lineas.filter(l => l.subpasos.length).length;
+  if (con && !confirm(`${con} etapa${con === 1 ? ' ya tiene' : 's ya tienen'} subpasos y se reemplazarán por la sugerencia. ¿Continuar?`)) return;
+  const ctx = _iesCtxProd(d.producto_id);
+  d.lineas.forEach(l => { const et = _iesEtapa(l.etapa_id); l.subpasos = ispSugerir(l, et ? et.codigo : '', ctx, et ? et.nombre : ''); });
+  pmToast('Desglose sugerido ✓ — revisá los tiempos y marcá como «Medido» los que cronometres');
+  iesRender();
+}
+
 // ── Edición ─────────────────────────────────────────────────
 function iesNuevo() {
   const id = (document.getElementById('ies-nuevo-prod') || {}).value;
@@ -351,12 +520,12 @@ function iesAbrir(id) {
   const e = _iesDeEstandar(id);
   if (!e) return;
   _iesDraft = _iesBorradorDe(e);
-  _iesClonar = false; _iesLibro = false;
+  _iesClonar = false; _iesLibro = false; _iesSpAbierto = {};
   iesRender();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function iesCerrar() { _iesDraft = null; _iesClonar = false; _iesLibro = false; iesRender(); }
+function iesCerrar() { _iesDraft = null; _iesClonar = false; _iesLibro = false; _iesSpAbierto = {}; iesRender(); }
 
 function iesCambiarProducto(id) { if (_iesDraft && !_iesDraft.id) { _iesDraft.producto_id = _iesId(id); iesRender(); } }
 
@@ -384,13 +553,14 @@ function iesAgregarLinea() {
   iesRender();
 }
 
-function iesQuitarLinea(i) { if (_iesDraft) { _iesDraft.lineas.splice(i, 1); iesRender(); } }
+function iesQuitarLinea(i) { if (_iesDraft) { _iesDraft.lineas.splice(i, 1); _iesSpAbierto = {}; iesRender(); } }
 
 function iesMoverLinea(i, dir) {
   if (!_iesDraft) return;
   const j = i + dir, ls = _iesDraft.lineas;
   if (j < 0 || j >= ls.length) return;
   const t = ls[i]; ls[i] = ls[j]; ls[j] = t;
+  _iesSpAbierto = {};
   iesRender();
 }
 
@@ -427,6 +597,7 @@ function _iesFilasEtapas(estandarId, lineas) {
     estandar_id: estandarId, orden: i + 1, etapa_id: _iesId(l.etapa_id), unidad: l.unidad === 'pz' ? 'pz' : 'kg',
     q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0,
     nota: String(l.nota || '').trim() || null,
+    subpasos: _iesSubLimpios(l.subpasos),
   }));
 }
 
@@ -481,7 +652,7 @@ async function iesClonarCrear() {
     id: null, producto_id: _iesId(destino), version: 0, estado: 'borrador',
     lote_piezas: mismo ? d.lote_piezas : '', masa_pieza_g: mismo ? d.masa_pieza_g : '', lote_tope_masa_kg: mismo ? d.lote_tope_masa_kg : '',
     programa_horno_id: d.programa_horno_id, observaciones: d.observaciones, origen: 'clon',
-    lineas: d.lineas.map(l => Object.assign({}, l)),
+    lineas: d.lineas.map(l => Object.assign({}, l, { subpasos: (l.subpasos || []).map(x => Object.assign({}, x)) })),
   };
   _iesDraft = copia;
   _iesClonar = false;
@@ -568,10 +739,12 @@ async function iesImportarRutas() {
       });
       const est = rows && rows[0];
       if (!est) throw new Error('no se creó el estándar');
-      await pmDB.insert('ing_estandar_etapa', _cstRutaLineas(ruta.id).map((l, i) => ({
-        estandar_id: est.id, orden: i + 1, etapa_id: _iesId(l.etapa_id), unidad: l.unidad === 'pz' ? 'pz' : 'kg',
-        q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0,
-      })), false);
+      const ctxP = ispCtx(p);
+      await pmDB.insert('ing_estandar_etapa', _cstRutaLineas(ruta.id).map((l, i) => {
+        const et = _iesEtapa(l.etapa_id);
+        const base = { unidad: l.unidad === 'pz' ? 'pz' : 'kg', q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0 };
+        return Object.assign({ estandar_id: est.id, orden: i + 1, etapa_id: _iesId(l.etapa_id) }, base, { subpasos: ispSugerir(base, et ? et.codigo : '', ctxP, et ? et.nombre : '') });
+      }), false);
       ok++;
     } catch (e) { fallos.push(`${p.codigo || p.nombre}: ${e.message}`); }
   }
