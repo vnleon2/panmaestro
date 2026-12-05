@@ -20,24 +20,25 @@ let _cstIcDatos = null;      // último cálculo (se recalcula al cambiar perío
 
 const _CST_IC_LEVADURA = /levadur|yeast/i;
 
-// Reparte el costo de materiales (sin empaque) de la pieza en masa (harina, levadura, otros), rellenos y coberturas
+// Reparte el costo de materiales (sin empaque) de la pieza en masa (harina, levadura, prefermentos y subrecetas, otros), rellenos y coberturas
 function cstIcMateriales(f, cache) {
-  const z = { ok: false, harina: null, levadura: null, otros: null, relleno: null, cobertura: null };
+  const z = { ok: false, harina: null, levadura: null, pref: null, otros: null, relleno: null, cobertura: null };
   if (f.mat === null || f.mat === undefined || !f.m || !f.m.ok || typeof pmCostoReceta !== 'function') return z;
   const r = f.m.receta;
   const c = pmCostoReceta(r, undefined, undefined, cache);
   if (!c || !(c.totalMerma > 0)) return z;
   const fm = 1 + (Number(r.merma) || 0) / 100;   // la merma de la receta solo afecta a la masa; los rellenos y coberturas ya la traen
-  const b = { harina: 0, levadura: 0, otros: 0, relleno: 0, cobertura: 0 };
+  const b = { harina: 0, levadura: 0, pref: 0, otros: 0, relleno: 0, cobertura: 0 };
   (c.lines || []).forEach(l => {
     const costo = Number(l.cost) || 0;
     if (l.isAddon) b[l.tipo === 'cobertura' ? 'cobertura' : 'relleno'] += costo;
     else if (l.flour) b.harina += costo * fm;
-    else if (!l.isSub && _CST_IC_LEVADURA.test(l.name || '')) b.levadura += costo * fm;
-    else b.otros += costo * fm;   // incluye las subrecetas (prefermentos) y el resto de los ingredientes de la masa
+    else if (l.isSub) b.pref += costo * fm;   // subrecetas de la masa: biga, masa madre, poolish…
+    else if (_CST_IC_LEVADURA.test(l.name || '')) b.levadura += costo * fm;
+    else b.otros += costo * fm;   // el resto de los ingredientes de la masa
   });
   const k = f.mat / c.totalMerma;   // lleva el costo de la receta al costo de materiales de la pieza (peso del producto)
-  return { ok: true, harina: b.harina * k, levadura: b.levadura * k, otros: b.otros * k, relleno: b.relleno * k, cobertura: b.cobertura * k };
+  return { ok: true, harina: b.harina * k, levadura: b.levadura * k, pref: b.pref * k, otros: b.otros * k, relleno: b.relleno * k, cobertura: b.cobertura * k };
 }
 
 function cstIcCalcular() {
@@ -46,7 +47,7 @@ function cstIcCalcular() {
   const cache = new Map();
   const filas = r.filas.map(f => {
     const d = cstIcMateriales(f, cache);
-    const masa = d.ok ? d.harina + d.levadura + d.otros : null;
+    const masa = d.ok ? d.harina + d.levadura + d.pref + d.otros : null;
     const utilidad = f.precioSin !== null && f.precioSin !== undefined && f.total !== null && f.total !== undefined ? f.precioSin - f.total : null;
     return { p: f.p, f, d, masa, rel: d.ok ? d.relleno : null, cob: d.ok ? d.cobertura : null, emp: f.emp, mat: f.matEmp, mod: f.mod, fija: f.fija, vari: f.vari,
       carga: f.indirecto, fabrica: f.fabrica, gastos: f.gastos, total: f.total, precio: f.precioSin, utilidad, avisos: f.avisos };
@@ -124,10 +125,10 @@ function cstIcListadoHtml() {
   const bgH = 'background:linear-gradient(rgba(128,128,128,.10),rgba(128,128,128,.10)),var(--card,#fff);';
   const sep = 'border-left:1px solid var(--bdr)';
   const neg = x => (_cstIcOk(x) && x < 0 ? 'color:#b91c1c;' : '');
-  const N = 19;
+  const N = 20;
   let h = `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="border-bottom:1px solid var(--bdr)">` +
     `<th style="${th};text-align:left">Código</th><th style="${th};text-align:left">Producto</th>` +
-    `<th style="${th};${sep}">Harina</th><th style="${th}">Levadura</th><th style="${th}">Otros de la masa</th><th style="${th}">Rellenos</th><th style="${th}">Coberturas</th><th style="${th}">Empaque</th>` +
+    `<th style="${th};${sep}">Harina</th><th style="${th}">Levadura</th><th style="${th}" title="Subrecetas de la masa: biga, masa madre, poolish…">Prefermentos</th><th style="${th}">Otros de la masa</th><th style="${th}">Rellenos</th><th style="${th}">Coberturas</th><th style="${th}">Empaque</th>` +
     `<th style="${th};${bgH}">MATERIALES</th>` +
     `<th style="${th};${sep}">Mano de obra</th><th style="${th}">CIF fijo</th><th style="${th}">CIF variable</th><th style="${th}" title="CIF fijo + CIF variable">Carga fabril</th>` +
     `<th style="${th};${sep};${bgH}">COSTO DE FÁBRICA</th><th style="${th}" title="Venta, mercadeo y administración imputados por kg de masa">Gastos</th>` +
@@ -142,7 +143,7 @@ function cstIcListadoHtml() {
       const pu = _cstIcOk(x.utilidad) && x.precio > 0 ? _cstNum(x.utilidad / x.precio * 100, 1) + ' %' : '—';
       h += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left;color:var(--cream2)">${pmEsc(x.p.codigo || '')}</td>` +
         `<td style="${td};text-align:left;cursor:pointer" onclick="cstIcVerFicha('${x.p.id}')" title="Ver la ficha de costo">${_cstIcSel === x.p.id ? '▾' : '▸'} ${pmEsc(x.p.nombre)}${aviso}</td>` +
-        `<td style="${td};${sep}">${T(x.d.harina)}</td><td style="${td}">${T(x.d.levadura)}</td><td style="${td}">${T(x.d.otros)}</td><td style="${td}">${T(x.rel)}</td><td style="${td}">${T(x.cob)}</td><td style="${td}">${T(x.emp)}</td>` +
+        `<td style="${td};${sep}">${T(x.d.harina)}</td><td style="${td}">${T(x.d.levadura)}</td><td style="${td}">${T(x.d.pref > 0 ? x.d.pref : null)}</td><td style="${td}">${T(x.d.otros)}</td><td style="${td}">${T(x.rel)}</td><td style="${td}">${T(x.cob)}</td><td style="${td}">${T(x.emp)}</td>` +
         `<td style="${td};font-weight:700;${bgH}">${T(x.mat)}</td>` +
         `<td style="${td};${sep}">${T(x.mod)}</td><td style="${td}">${T(x.fija)}</td><td style="${td}">${T(x.vari)}</td><td style="${td};font-weight:700">${T(x.carga)}</td>` +
         `<td style="${td};font-weight:700;${sep};${bgH}">${T(x.fabrica)}</td><td style="${td}">${T(x.gastos)}</td>` +
@@ -152,7 +153,7 @@ function cstIcListadoHtml() {
   });
   h += `</tbody></table></div>` +
     `<div style="font-size:11px;color:var(--cream2);margin:6px 2px 0">Toca un producto para abrir su ficha. Materiales = masa + rellenos + coberturas + empaque. Costo de fábrica = materiales + mano de obra + carga fabril. Costo estándar = costo de fábrica + gastos del período. ` +
-    `Los precios son sin IVA. «Otros de la masa» incluye las subrecetas (prefermentos).</div>`;
+    `Los precios son sin IVA. Prefermentos = subrecetas de la masa (biga, masa madre…); solo tienen valor en los panes que las usan.</div>`;
   return h;
 }
 
@@ -184,7 +185,7 @@ function cstIcFichaHtml(x) {
     `<div style="overflow-x:auto;margin-top:6px"><table style="border-collapse:collapse;width:100%;min-width:420px;font-size:12px"><thead><tr style="border-bottom:1px solid var(--bdr)">` +
     `<th style="${th};text-align:left">Concepto</th><th style="${th}">Costo por pieza</th><th style="${th}">% s/ precio</th><th style="${th}">% s/ costo</th></tr></thead><tbody>` +
     fila('h', 'Materiales') +
-    (desglose ? fila('d', 'Harina', d.harina) + fila('d', 'Levadura', d.levadura) + fila('d', 'Otros ingredientes de la masa', d.otros) : '') +
+    (desglose ? fila('d', 'Harina', d.harina) + fila('d', 'Levadura', d.levadura) + (d.pref > 0 ? fila('d', 'Prefermentos y subrecetas', d.pref) : '') + fila('d', 'Otros ingredientes de la masa', d.otros) : '') +
     fila('l', 'Masa', x.masa) + fila('l', 'Rellenos', x.rel) + fila('l', 'Coberturas', x.cob) + fila('l', 'Empaque', x.emp) + fila('T', 'Total materiales', x.mat) +
     fila('h', 'Conversión') +
     fila('l', 'Mano de obra directa', x.mod) + fila('d', 'CIF fijo', x.fija) + fila('d', 'CIF variable', x.vari) + fila('l', 'Carga fabril', x.carga) +
@@ -202,11 +203,11 @@ function _cstIcNum(n, dec) { return _cstIcOk(n) ? String(Number(Number(n).toFixe
 function cstIcCsv() {
   const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
   const esc = s => '"' + String(s === null || s === undefined ? '' : s).replace(/"/g, '""') + '"';
-  const cab = ['categoria', 'codigo', 'producto', 'harina', 'levadura', 'otros_masa', 'masa', 'rellenos', 'coberturas', 'empaque', 'materiales', 'mano_obra', 'cif_fijo', 'cif_variable',
+  const cab = ['categoria', 'codigo', 'producto', 'harina', 'levadura', 'prefermentos', 'otros_masa', 'masa', 'rellenos', 'coberturas', 'empaque', 'materiales', 'mano_obra', 'cif_fijo', 'cif_variable',
     'carga_fabril', 'costo_fabrica', 'gastos', 'costo_estandar', 'precio_sin_iva', 'utilidad_neta', 'pct_utilidad_s_precio', 'periodo', 'estado_periodo', 'observaciones'];
   const lineas = [cab.join(',')];
   cstIcGrupos(_cstIcDatos ? _cstIcDatos.filas : []).forEach(g => g.filas.forEach(x => {
-    lineas.push([esc(g.nombre), esc(x.p.codigo), esc(x.p.nombre), _cstIcNum(x.d.harina), _cstIcNum(x.d.levadura), _cstIcNum(x.d.otros), _cstIcNum(x.masa), _cstIcNum(x.rel), _cstIcNum(x.cob),
+    lineas.push([esc(g.nombre), esc(x.p.codigo), esc(x.p.nombre), _cstIcNum(x.d.harina), _cstIcNum(x.d.levadura), _cstIcNum(x.d.pref), _cstIcNum(x.d.otros), _cstIcNum(x.masa), _cstIcNum(x.rel), _cstIcNum(x.cob),
       _cstIcNum(x.emp), _cstIcNum(x.mat), _cstIcNum(x.mod), _cstIcNum(x.fija), _cstIcNum(x.vari), _cstIcNum(x.carga), _cstIcNum(x.fabrica), _cstIcNum(x.gastos), _cstIcNum(x.total),
       _cstIcNum(x.precio, 2), _cstIcNum(x.utilidad), _cstIcOk(x.utilidad) && x.precio > 0 ? _cstIcNum(x.utilidad / x.precio * 100, 2) : '',
       esc(per ? per.codigo : ''), esc(per ? per.estado : ''), esc(x.avisos.join(' | '))].join(','));
