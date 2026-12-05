@@ -43,21 +43,31 @@ function dashRender() {
   const pan  = G.pedidosPan.filter(p=>p.date===fecha);
   const gall = G.pedidosGalletas.filter(p=>p.date===fecha);
   const com  = G.pedidosCom.filter(p=>p.date===fecha);
-  const gastos = G.gastos.filter(g=>g.fecha===fecha);
+
+  // Los cuadros de arriba son del MES de la fecha elegida; la lista de abajo sigue siendo del día
+  const mes = fecha.slice(0,7);
+  const delMes = p => String(p.date||'').slice(0,7) === mes;
+  const panM  = G.pedidosPan.filter(delMes);
+  const gallM = G.pedidosGalletas.filter(delMes);
+  const comM  = G.pedidosCom.filter(delMes);
+  const gastosM = G.gastos.filter(g=>String(g.fecha||'').slice(0,7) === mes);
 
   let rev = 0;
-  pan.forEach(p=>rev+=pmTotalPan(p));
-  gall.forEach(p=>rev+=pmTotalGall(p));
-  com.forEach(p=>rev+=pmTotalCom(p));
-  const gast = gastos.reduce((s,g)=>s+g.monto,0);
-  const pend = pan.filter(p=>!['Pagado','En recepción pagado'].includes(p.status)).length;
+  panM.forEach(p=>rev+=pmTotalPan(p));
+  gallM.forEach(p=>rev+=pmTotalGall(p));
+  comM.forEach(p=>rev+=pmTotalCom(p));
+  const gast = gastosM.reduce((s,g)=>s+g.monto,0);
+  const pend = panM.filter(p=>!['Pagado','En recepción pagado'].includes(p.status)).length;
+  const etqMes = MESES_L[x.getMonth()] + ' ' + x.getFullYear();
 
   document.getElementById('dash-stats').innerHTML = `
-    <div class="stat"><div class="stat-lbl">Pedidos</div><div class="stat-val">${pan.length+gall.length+com.length}</div><div class="stat-sub">${pend} pendientes</div></div>
-    <div class="stat"><div class="stat-lbl">Ventas est.</div><div class="stat-val" style="font-size:16px">${pmMoney(rev)}</div></div>
-    <div class="stat"><div class="stat-lbl">Gastos</div><div class="stat-val" style="font-size:16px;color:var(--red)">${pmMoney(gast)}</div></div>
-    <div class="stat"><div class="stat-lbl">Margen</div><div class="stat-val" style="font-size:16px;color:var(--green)">${pmMoney(rev-gast)}</div></div>
+    <div class="stat"><div class="stat-lbl">Pedidos del mes</div><div class="stat-val">${panM.length+gallM.length+comM.length}</div><div class="stat-sub">${pend} pendientes · ${etqMes}</div></div>
+    <div class="stat"><div class="stat-lbl">Ventas est. del mes</div><div class="stat-val" style="font-size:16px">${pmMoney(rev)}</div></div>
+    <div class="stat"><div class="stat-lbl">Gastos del mes</div><div class="stat-val" style="font-size:16px;color:var(--red)">${pmMoney(gast)}</div></div>
+    <div class="stat"><div class="stat-lbl">Margen del mes</div><div class="stat-val" style="font-size:16px;color:var(--green)">${pmMoney(rev-gast)}</div></div>
+    <div class="stat" id="dash-logro" onclick="showTab('pg-reporte-ventas')" style="cursor:pointer" title="Abrir el Reporte de ventas"><div class="stat-lbl">Logro vs rolling forecast</div><div class="stat-val" style="font-size:16px">…</div><div class="stat-sub">calculando</div></div>
   `;
+  if (typeof dkgLogroPintar === 'function') dkgLogroPintar(fecha);
 
   const all = [
     ...pan.map(p=>({...p,tipo:'pan'})),

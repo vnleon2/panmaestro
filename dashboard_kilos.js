@@ -11,6 +11,7 @@
 
 let _dkgDatos = null;     // { meses:[{key,y,m,etq}], kg:[6], tend:{pend,b,fit:[6]} }
 let _dkgReq = 0;
+let _dkgLogro = {};     // año → { real:{pid:[12]}, est:{pid:[12]}, pids:Set } (se vacía cada vez que se abre el Dashboard)
 const DKG_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 // ── Funciones puras ─────────────────────────────────────────
@@ -111,6 +112,7 @@ async function dkgInit() {
   const el = document.getElementById('dash-kilos');
   if (!el) return;
   const req = ++_dkgReq;
+  _dkgLogro = {};
   el.innerHTML = dkgTarjetaHtml('cargando');
   try {
     const meses = dkgMeses(new Date());
@@ -159,3 +161,55 @@ function dkgCerrar() {
   if (ov) ov.remove();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') dkgCerrar(); });
+
+// ── Logro del mes contra el rolling forecast ────────────────
+// Misma cuenta que el Reporte de ventas (reporte_ventas.js): unidades pagadas del mes ÷ estimado del mes
+// (rolling forecast efectivo: corrección de mps_forecast si existe, si no el budget), sobre los productos con peso > 5 g.
+
+function dkgLogroTotales(real, est, prods, mesIdx) {
+  let r = 0, e = 0;
+  (prods || []).forEach(p => {
+    if (!(Number(p.peso_g) > 5)) return;
+    r += ((real || {})[p.id] || [])[mesIdx] || 0;
+    e += ((est || {})[p.id] || [])[mesIdx] || 0;
+  });
+  return { real: r, est: e, pct: e > 0 ? r / e * 100 : null };
+}
+
+async function dkgLogroDatos(anio) {
+  if (_dkgLogro[anio]) return _dkgLogro[anio];
+  const [filas, bud, fc, prods] = await Promise.all([
+    pmDB.rpc('ventas_reales_matriz', { p_anio: anio }),
+    _rvtLeerAnio('cost_budget_venta', anio),
+    _rvtLeerAnio('mps_forecast', anio).catch(e => {
+      if (/PGRST205|Could not find the table|42P01|404/.test(e.message)) return [];
+      throw e;
+    }),
+    pmDB.get('productos_terminados', {})
+  ]);
+  const d = { real: rvtMapaReal(Array.isArray(filas) ? filas : []), est: rvtMapaEst(bud, fc), prods: prods || [] };
+  _dkgLogro[anio] = d;
+  return d;
+}
+
+let _dkgLogroReq = 0;
+async function dkgLogroPintar(fecha) {
+  const req = ++_dkgLogroReq;
+  const pone = (val, sub, color) => {
+    const el = document.getElementById('dash-logro');
+    if (!el) return;
+    el.innerHTML = `<div class="stat-lbl">Logro vs rolling forecast</div><div class="stat-val" style="font-size:16px${color ? ';color:' + color : ''}">${val}</div><div class="stat-sub">${sub}</div>`;
+  };
+  try {
+    const anio = parseInt(fecha.slice(0, 4), 10), mesIdx = parseInt(fecha.slice(5, 7), 10) - 1;
+    const d = await dkgLogroDatos(anio);
+    if (req !== _dkgLogroReq) return;
+    const t = dkgLogroTotales(d.real, d.est, d.prods, mesIdx);
+    if (t.pct === null) { pone('—', 'sin estimado cargado para ' + DKG_MES[mesIdx].toLowerCase()); return; }
+    const color = t.pct >= 100 ? 'var(--green)' : t.pct >= 70 ? 'var(--gold2)' : 'var(--red)';
+    pone(Math.round(t.pct).toLocaleString('es-CR') + '%', `${dkgFmt(t.real)} de ${dkgFmt(t.est)} unidades · ${DKG_MES[mesIdx].toLowerCase()}`, color);
+  } catch (e) {
+    if (req !== _dkgLogroReq) return;
+    pone('—', 'no se pudo calcular');
+  }
+}
