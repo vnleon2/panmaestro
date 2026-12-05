@@ -96,6 +96,13 @@ const _pvReq = { pan: 0, galleta: 0, com: 0 };        // descarta respuestas que
 const _pvCargando = { pan: false, galleta: false, com: false };
 
 // ── Rango de fechas de la vista (null = todas las fechas) ───────────────────
+// Número de pedido para pan y galletas (como los comerciales, que ya lo traían): PAN-0000001 / GAL-0000001.
+// Sale de la tabla correlativos (tipos pedido_pan y pedido_galleta). Devuelve null si no hay conexión.
+async function pvNumeroNuevo(tipo) {
+  const cfg = tipo === 'galleta' ? { c: 'pedido_galleta', pre: 'GAL-' } : { c: 'pedido_pan', pre: 'PAN-' };
+  try { return _corrFmt(await _corrSiguiente(cfg.c), cfg.pre); } catch (e) { return null; }
+}
+
 function pvRango(kind) {
   const st = _pvEstado[kind], cfg = PV_CFG[kind];
   const hoy = pmHoy();
