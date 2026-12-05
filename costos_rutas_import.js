@@ -128,6 +128,7 @@ function criRenderBoton() {
 function criCancelar() { _criPlan = null; criRenderVista(); }
 
 async function criAplicar() {
+  if (typeof _cstRutBloqueada === 'function' && _cstRutBloqueada()) return;
   if (!_criPlan) return;
   const rep = !!document.getElementById('cri-reemplazar')?.checked;
   const lista = _criPlan.items.filter(i => i.estado === 'ok' && (rep || !i.tieneRuta));
