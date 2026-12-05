@@ -19,6 +19,7 @@ let _lppDesde = '';
 let _lppHasta = '';
 let _lppEstado = 'Pedido';
 let _lppReq = 0;
+let _lppSel = new Set();   // ids de pedidos marcados (P123 / R45) para generar la hoja del panadero
 
 const LPP_TIPO = { pan: 'Pan', galleta: 'Galleta', comercial: 'Comercial', promo: 'Promocional' };
 
@@ -40,7 +41,7 @@ function lppEnRango(entrega, desde, hasta) {
 // prods: productos_terminados (id, codigo, nombre, peso_g);
 // info(cod) → { nombre, peso (g objetivo del maestro), recCode, recNombre } | null  (la pone la pantalla)
 // clientes: { id: nombre } para los promocionales.
-function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta) {
+function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta, soloIds) {
   const porId = {}; (prods || []).forEach(p => { porId[p.id] = p; });
   const panes = new Map();
   const sumar = (pid, uds, ped) => {
@@ -63,12 +64,14 @@ function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta) {
   (pedidos || []).forEach(o => {
     if (!lppEnRango(o.fecha_entrega, desde, hasta)) return;
     const tipo = o.tipo === 'galleta' ? 'galleta' : o.tipo === 'comercial' ? 'comercial' : 'pan';
+    if (soloIds && !soloIds.has('P' + o.id)) return;
     const ped = { id: 'P' + o.id, num: o.numero_pedido || 'sin número', cliente: o.cliente_nom || '', tipo, entrega: o.fecha_entrega || '' };
     (o.pedido_lineas || []).forEach(l => sumar(l.producto_id, l.cantidad, ped));
   });
   (promos || []).forEach(o => {
     if (o.estado === 'anulado' || o.estado === 'borrador') return;
     if (!lppEnRango(o.fecha_entrega, desde, hasta)) return;
+    if (soloIds && !soloIds.has('R' + o.id)) return;
     const ped = { id: 'R' + o.id, num: 'PRM · ' + (o.titulo || 'promocional'), cliente: (clientes && clientes[o.cliente_id]) || '', tipo: 'promo', entrega: o.fecha_entrega || '' };
     (o.pedido_promo_det || []).forEach(l => sumar(l.producto_id, l.cantidad, ped));   // TODO lo pedido, regalía incluida
   });
@@ -164,9 +167,20 @@ function lppInfo(cod) {
   return { nombre: item.nombre, peso: _exPesoDefecto(item), recCode: r ? r.code : '', recNombre: r ? r.name : '' };
 }
 
-function lppArmar() {
+function lppArmar(soloIds) {
   if (!_lppDatos) return null;
-  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta);
+  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null);
+}
+
+// Pedidos únicos (un pedido puede pedir varios panes) con sus unidades totales, por fecha de entrega y número
+function lppPedidosUnicos(R) {
+  const m = new Map();
+  R.panes.forEach(g => g.pedidos.forEach(p => {
+    const x = m.get(p.id) || Object.assign({}, p, { uds: 0 });
+    if (!m.has(p.id)) m.set(p.id, x);
+    x.uds += p.uds;
+  }));
+  return [...m.values()].sort((a, b) => String(a.entrega || '9999').localeCompare(String(b.entrega || '9999')) || String(a.num).localeCompare(String(b.num), 'es', { numeric: true }));
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -229,7 +243,61 @@ function lppRender() {
     out.innerHTML = `<div class="card" style="color:var(--cream2);font-size:13px">No hay pedidos con estatus "${pmEsc(_lppEstado)}" ni promocionales confirmados${_lppDesde || _lppHasta ? ' en ese rango de entrega' : ''}.</div>`;
     return;
   }
-  out.innerHTML = `<div class="lpp-hoja">${_lppHojaHTML(R)}</div>`;
+  // lo marcado que ya no está en la lista (otra fecha, ya producido) se descarta
+  const visibles = new Set(lppPedidosUnicos(R).map(p => p.id));
+  [..._lppSel].forEach(id => { if (!visibles.has(id)) _lppSel.delete(id); });
+  out.innerHTML = _lppSelHTML(R) + `<div class="lpp-hoja">${_lppHojaHTML(R)}</div>`;
+}
+
+// ── Marcar pedidos y generar la Hoja del panadero ──
+function _lppSelHTML(R) {
+  const ps = lppPedidosUnicos(R);
+  const todos = ps.length > 0 && ps.every(p => _lppSel.has(p.id));
+  const filas = ps.map(p => `<tr style="cursor:pointer" onclick="lppMarcar('${p.id}')">
+    <td style="width:34px"><input type="checkbox" ${_lppSel.has(p.id) ? 'checked' : ''} onclick="event.stopPropagation();lppMarcar('${p.id}')"></td>
+    <td>${pmEsc(p.num)}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td style="text-align:right">${lppUd(p.uds)}</td></tr>`).join('');
+  return `<div class="card" id="lpp-sel" style="margin-bottom:10px">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+      <div><div style="font-weight:700">Marca los pedidos para la hoja del panadero</div>
+        <div style="font-size:11px;color:var(--cream2)">Se suman los panes y unidades de lo marcado y se emite una hoja nueva ya llena, lista para terminarla.</div></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-out btn-sm" onclick="lppMarcarTodos(${todos ? 'false' : 'true'})">${todos ? 'Desmarcar todos' : 'Marcar todos'}</button>
+        <button class="btn btn-gold" id="lpp-btn-hoja" onclick="lppGenerarHoja()" ${_lppSel.size ? '' : 'disabled'}>📋 Generar hoja del panadero${_lppSel.size ? ' (' + _lppSel.size + ')' : ''}</button>
+      </div>
+    </div>
+    <div style="overflow-x:auto;margin-top:8px"><table class="tbl" style="width:100%;font-size:12px">
+      <thead><tr><th></th><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Entrega</th><th style="text-align:right">Unidades</th></tr></thead>
+      <tbody>${filas}</tbody></table></div></div>`;
+}
+function lppMarcar(id) { if (_lppSel.has(id)) _lppSel.delete(id); else _lppSel.add(id); lppRender(); }
+function lppMarcarTodos(on) {
+  const R = lppArmar();
+  _lppSel = new Set(on && R ? lppPedidosUnicos(R).map(p => p.id) : []);
+  lppRender();
+}
+async function lppGenerarHoja() {
+  if (!_lppSel.size) { pmToast('Marca al menos un pedido', 'err'); return; }
+  const R = lppArmar(new Set(_lppSel));
+  if (!R || !R.panes.length) { pmToast('Los pedidos marcados no tienen panes', 'err'); return; }
+  const items = _exItems();
+  const filas = [], sinItem = [], sinRec = [];
+  R.panes.forEach(g => {
+    const it = items.find(i => String(i.cod).toUpperCase() === String(g.cod).toUpperCase());
+    if (!it) { sinItem.push(g.cod); return; }
+    if (!g.recCode) sinRec.push(g.cod);
+    filas.push({ key: it.key, uds: Math.round(g.uds * 100) / 100 });
+  });
+  if (!filas.length) { pmToast('Ningún pan marcado se encuentra en el catálogo de la hoja', 'err'); return; }
+  const btn = document.getElementById('lpp-btn-hoja');
+  if (btn) { btn.disabled = true; btn.textContent = 'Emitiendo la hoja…'; }
+  const num = await hjpEmitirDesdeListado(filas);
+  if (!num && btn) { btn.disabled = false; btn.textContent = '📋 Generar hoja del panadero (' + _lppSel.size + ')'; }
+  if (num) {
+    _lppSel = new Set();
+    pmToast(`✓ Hoja ${num} emitida con ${filas.length} pan${filas.length === 1 ? '' : 'es'}` +
+      (sinRec.length ? ` — sin receta ligada: ${sinRec.join(', ')}` : '') + (sinItem.length ? ` — no se pasaron (no están en el catálogo): ${sinItem.join(', ')}` : ''),
+      sinRec.length || sinItem.length ? 'err' : 'ok', sinRec.length || sinItem.length ? 9000 : 4000);
+  }
 }
 
 function lppImprimir() {

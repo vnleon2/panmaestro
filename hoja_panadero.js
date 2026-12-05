@@ -1105,6 +1105,12 @@ async function hjpInit() {
   if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }   // no perder lo último que se tecleó
   _hjpVista = 'lista';
   _hjpNube.id = null; _hjpNube.rev = null; _hjpNube.numero = null;
+  if (_hjpAbrirPendiente) {   // viene de «Pedidos por producir»: se abre directo la hoja recién emitida
+    const h = _hjpAbrirPendiente; _hjpAbrirPendiente = null;
+    _hjpAplicarFila(h);
+    await _hjpEntrarHoja();
+    return;
+  }
   await hjpPintarIndice();
 }
 
@@ -1215,10 +1221,9 @@ async function _hjpEntrarHoja() {
   hjpPintarRes();
   window.scrollTo(0, 0);
 }
-// Emite una hoja en blanco con número nuevo y la abre.
-async function hjpNuevaHoja() {
-  if (_hjpOcupado) return;
-  if (!pmDB.disponible() || !_hjpNube.ok) { pmToast('Hace falta conexión con Supabase para emitir la hoja', 'err'); return; }
+// Crea una hoja con número nuevo en la base (en blanco, o ya con filas {key, uds, peso}). Devuelve la fila o null (con aviso).
+async function _hjpCrearHoja(filas, fecha) {
+  if (!pmDB.disponible() || !_hjpNube.ok) { pmToast('Hace falta conexión con Supabase para emitir la hoja', 'err'); return null; }
   let hoja = null;
   try {
     for (let intento = 0; intento < 5 && !hoja; intento++) {
@@ -1226,15 +1231,34 @@ async function hjpNuevaHoja() {
       if (!n) throw new Error('no se pudo sacar el número nuevo');
       const numero = 'HP-' + String(n).padStart(4, '0');
       try {
-        const ins = await pmDB.insert(HJP_TABLA, { numero, fecha: pmHoy(), filas: [], lotes: {}, rev: 1 });
+        const ins = await pmDB.insert(HJP_TABLA, { numero, fecha: fecha || pmHoy(), filas: filas || [], lotes: {}, rev: 1 });
         hoja = Array.isArray(ins) ? ins[0] : ins;
       } catch (e) { if (!/duplicate|23505|409|already exists/i.test(e.message)) throw e; /* número repetido desde otro aparato: se saca el siguiente */ }
     }
     if (!hoja || !hoja.id) throw new Error('Supabase no devolvió la hoja creada');
-  } catch (e) { _hjpErrTabla(e); pmToast('No se pudo emitir la hoja: ' + e.message, 'err', 8000); return; }
+  } catch (e) { _hjpErrTabla(e); pmToast('No se pudo emitir la hoja: ' + e.message, 'err', 8000); return null; }
+  return hoja;
+}
+// Emite una hoja en blanco con número nuevo y la abre.
+async function hjpNuevaHoja() {
+  if (_hjpOcupado) return;
+  const hoja = await _hjpCrearHoja([]);
+  if (!hoja) return;
   _hjpAplicarFila(hoja);
   pmToast('✓ Hoja ' + hoja.numero + ' emitida (en blanco)');
   await _hjpEntrarHoja();
+}
+// Desde «Pedidos por producir»: emite la hoja ya con los panes y unidades de los pedidos marcados y la deja abierta.
+// filas: [{ key, uds }]  (el peso queda vacío = el del maestro). Devuelve el número de la hoja o null.
+let _hjpAbrirPendiente = null;
+async function hjpEmitirDesdeListado(filas) {
+  if (_hjpOcupado) return null;
+  if (!filas || !filas.length) { pmToast('No hay panes que pasar a la hoja', 'err'); return null; }
+  const hoja = await _hjpCrearHoja(filas.map(f => ({ key: String(f.key), uds: f.uds, peso: '' })));
+  if (!hoja) return null;
+  _hjpAbrirPendiente = hoja;
+  showTab('pg-hoja');   // hjpInit abre la hoja pendiente en vez de la lista
+  return hoja.numero || null;
 }
 async function hjpVolverLista() {
   if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }
