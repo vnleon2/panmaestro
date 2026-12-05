@@ -281,6 +281,12 @@ async function pcCargarPorEntrega(fecha) {
 // que ppRender()) ──
 function pcRender() { pvRender('com'); }
 
+// Imprime / exporta a PDF un pedido comercial (ver pmImprimirPedidoUnico en pm_core.js)
+function pcImprimirPedido(id) {
+  const p = (G.pedidosCom || []).find(x => String(x.id) === String(id));
+  pmImprimirPedidoUnico(p, 'com');
+}
+
 // Tarjeta de un pedido comercial (la lista y sus encabezados por fecha los
 // arma pvRender en pedidos_vista.js).
 function pcCard(p) {
@@ -340,6 +346,7 @@ function pcCard(p) {
         <select onchange="pcChgSt('${p.id}',this.value)" style="flex:1;font-size:12px">${estOpts}</select>
         <button class="btn btn-out btn-sm" onclick="pcOpenLinea('${p.id}')">+ Producto</button>
         ${typeof rcbBoton === 'function' ? rcbBoton('com', p) : ''}
+        <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pcImprimirPedido('${p.id}')">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('com','${p.id}')">🚫 Anular</button>
       </div>
     </div>
