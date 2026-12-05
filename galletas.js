@@ -158,8 +158,9 @@ function pgAdd() {
     // crearse en Supabase.
     const datosNuevo = { fecha, cliente_nom:cli, tipo:'galleta', status:newPed.status, total:0 };
     if (fechaEntrega) datosNuevo.fecha_entrega = fechaEntrega;
-    newPed._sbCreatePromise = pmDB.pedidos.crear(datosNuevo)
-      .then(rows => { if (rows?.[0]) newPed._sbId = rows[0].id; return rows; })
+    newPed._sbCreatePromise = pvNumeroNuevo('galleta')
+      .then(num => { if (num) { datosNuevo.numero_pedido = num; newPed.numPed = num; } return pmDB.pedidos.crear(datosNuevo); })
+      .then(rows => { if (rows?.[0]) { newPed._sbId = rows[0].id; pgRender(); } return rows; })
       .catch(e => { console.warn('[pmDB] pgAdd error:', e.message); throw e; });
   }
 }
@@ -243,6 +244,7 @@ function pgCard(p) {
     <div style="display:flex;justify-content:space-between;align-items:center;background:var(--sf);padding:11px 16px;gap:10px;flex-wrap:wrap;cursor:pointer" onclick="pgToggle(${p.id})">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <span style="font-family:'Playfair Display',serif;font-size:15px;color:var(--cream);font-weight:700">👤 ${pmEsc(p.cli)}</span>
+        ${p.numPed ? `<span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">${pmEsc(p.numPed)}</span>` : ''}
         ${p.cliId ? (() => {
           const nomCli = p.cliNom || (_sbCliCache||[]).find(c=>c.id===p.cliId)?.nombre || '';
           return `<span style="font-size:10px;color:var(--green);background:rgba(22,163,74,.1);border:1px solid rgba(22,163,74,.2);border-radius:8px;padding:1px 7px">✓ ${pmEsc(p.cliCod||'')} ${pmEsc(nomCli)}</span>`;

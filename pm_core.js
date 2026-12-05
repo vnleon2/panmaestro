@@ -556,7 +556,7 @@ function pmImprimirPedidoUnico(p, tipo) {
   const total = pmTotalDesde(sub, envio);
   const mon = n => '₡' + Math.round(n).toLocaleString('es-CR');
   const cli = esCom ? (p.cliNom || '') : (p.cli || '');
-  const num = esCom && p.numPed ? p.numPed : '#' + p.id;
+  const num = p.numPed ? p.numPed : '#' + p.id;
   const pagado = typeof pmEstaPagado === 'function' && pmEstaPagado(p.status);
   const anulado = !!(p.anulado || p.anuladoAt);
 
