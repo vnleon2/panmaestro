@@ -478,7 +478,7 @@ function pgAddLinea(pedId) {
   const inst = instEl ? instEl.value : '';
   if (!pid) { pmToast('Seleccioná una galleta','err'); return; }
   const lid = pmId();
-  ped.lineas.push({ lid, pid, cant, inst });
+  ped.lineas.push({ lid, pid, cant, inst, precio: pmPrecioGall(pid) });   // precio congelado al tomar el pedido
   pmSave('pedidos');
 
   const totCli = ped.lineas.reduce((s,l)=>s+l.cant,0);
@@ -583,7 +583,9 @@ function pgSaveLinea(pedId, lid) {
   if (!ped) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
-  l.pid  = document.getElementById('eg-pan-'  + lid).value;
+  const pidNuevo = document.getElementById('eg-pan-'  + lid).value;
+  if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioGall(pidNuevo);   // solo se reprecia si cambia la galleta
+  l.pid  = pidNuevo;
   l.cant = parseInt(document.getElementById('eg-cant-' + lid).value)||1;
   l.inst = document.getElementById('eg-inst-' + lid).value;
   pmSave('pedidos'); pgRender();
@@ -600,7 +602,7 @@ function pgSaveLinea(pedId, lid) {
       if (!ped._sbId) throw new Error('el pedido todavía no se creó en Supabase');
       await _sbProdEnsureMap();
       let prodUuid = _sbProdMap?.[l.pid];
-      const precio = G.tiposGalleta.find(x=>x.id===l.pid)?.precio || 0;
+      const precio = l.precio != null ? l.precio : (G.tiposGalleta.find(x=>x.id===l.pid)?.precio || 0);
       if (!prodUuid) {
         await _sbProdEnsureMap(true);
         prodUuid = _sbProdMap?.[l.pid];

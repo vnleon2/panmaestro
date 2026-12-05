@@ -94,7 +94,7 @@ async function pedSincronizarToSb() {
         // Sync líneas
         for (const l of ped.lineas||[]) {
           const prodUuid = _sbProdMap?.[l.pid];
-          const precio = (ped.tipo==='pan' ? G.tiposPan : G.tiposGalleta).find(x=>x.id===l.pid)?.precio || 0;
+          const precio = l.precio != null ? l.precio : ((ped.tipo==='pan' ? G.tiposPan : G.tiposGalleta).find(x=>x.id===l.pid)?.precio || 0);
           if (prodUuid) {
             await pmDB.pedidos.lineas.agregar({ pedido_id:sbId, producto_id:prodUuid, cantidad:l.cant, precio_applied:precio, instruccion:l.inst||null });
           }
@@ -523,7 +523,8 @@ async function ppCargarPorEntrega(fecha) {
         const lins = await pmDB.get('pedido_lineas', { pedido_id: sb.id }, '*');
         lineas = (lins||[]).map(l => ({
           lid: l.id, _sbId: l.id, pid: _sbProdMapInv?.[l.producto_id] || '',
-          cant: l.cantidad||1, inst: l.instruccion||''
+          cant: l.cantidad||1, inst: l.instruccion||'',
+          ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {})
         })).filter(l => l.pid);
       } catch(e) { console.warn('[ppCargarPorEntrega] lineas:', e.message); }
       G.pedidosPan.push({
@@ -676,7 +677,7 @@ function ppAddLinea(pedId) {
   const inst = instEl ? instEl.value : '';
   if (!pid) { pmToast('Seleccioná un pan','err'); return; }
   const lid = pmId();
-  ped.lineas.push({ lid, pid, cant, inst });
+  ped.lineas.push({ lid, pid, cant, inst, precio: pmPrecioPan(pid) });   // precio congelado al tomar el pedido
   pmSave('pedidos');
 
   // Update DOM directly (no full re-render)
@@ -731,7 +732,7 @@ function ppAddLinea(pedId) {
       }
       await _sbProdEnsureMap();
       let prodUuid = _sbProdMap?.[pid];
-      const precio = G.tiposPan.find(x=>x.id===pid)?.precio || 0;
+      const precio = G.tiposPan.find(x=>x.id===pid)?.precio || 0;   // = el congelado en la línea (se acaba de tomar)
       if (!prodUuid) {
         // FIX: antes se daba por vencido de una — si el mapa cacheado
         // estaba desactualizado (producto sincronizado después de la
@@ -802,7 +803,9 @@ function ppSaveLinea(pedId, lid) {
   if (!ped) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
-  l.pid  = document.getElementById('ep-pan-'  + lid).value;
+  const pidNuevo = document.getElementById('ep-pan-'  + lid).value;
+  if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioPan(pidNuevo);   // solo se reprecia si cambia el pan; si no, se conserva el precio congelado
+  l.pid  = pidNuevo;
   l.cant = parseInt(document.getElementById('ep-cant-' + lid).value)||1;
   l.inst = document.getElementById('ep-inst-' + lid).value;
   pmSave('pedidos'); ppRender();
@@ -822,7 +825,7 @@ function ppSaveLinea(pedId, lid) {
       if (!ped._sbId) throw new Error('el pedido todavía no se creó en Supabase');
       await _sbProdEnsureMap();
       let prodUuid = _sbProdMap?.[l.pid];
-      const precio = G.tiposPan.find(x=>x.id===l.pid)?.precio || 0;
+      const precio = l.precio != null ? l.precio : (G.tiposPan.find(x=>x.id===l.pid)?.precio || 0);
       if (!prodUuid) {
         await _sbProdEnsureMap(true);
         prodUuid = _sbProdMap?.[l.pid];

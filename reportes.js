@@ -595,9 +595,9 @@ function repPan(fecha) {
   peds.forEach(p => {
     p.lineas.forEach(l => {
       totalU += l.cant||1;
-      totalRev += pmPrecioPan(l.pid)*(l.cant||1);
+      totalRev += pmPrecioLineaPan(l)*(l.cant||1);
       if (!byProd[l.pid]) byProd[l.pid] = [];
-      byProd[l.pid].push({cli:p.cli, cant:l.cant||1, inst:l.inst||'', status:p.status, pr:pmPrecioPan(l.pid)});
+      byProd[l.pid].push({cli:p.cli, cant:l.cant||1, inst:l.inst||'', status:p.status, pr:pmPrecioLineaPan(l)});
     });
   });
 
@@ -703,9 +703,9 @@ function repGall(fecha) {
   peds.forEach(p => {
     p.lineas.forEach(l => {
       totalU += l.cant||1;
-      totalRev += pmPrecioGall(l.pid)*(l.cant||1);
+      totalRev += pmPrecioLineaGall(l)*(l.cant||1);
       if (!byProd[l.pid]) byProd[l.pid] = [];
-      byProd[l.pid].push({cli:p.cli, cant:l.cant||1, inst:l.inst||'', status:p.status, pr:pmPrecioGall(l.pid)});
+      byProd[l.pid].push({cli:p.cli, cant:l.cant||1, inst:l.inst||'', status:p.status, pr:pmPrecioLineaGall(l)});
     });
   });
 
