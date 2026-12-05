@@ -155,6 +155,7 @@
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
         <button class="ntab" onclick="mpsAbrirTab('for');pmCloseNav()">🔭 Rolling forecast</button>
         <button class="ntab" data-tab="pg-reporte-ventas" onclick="showTab('pg-reporte-ventas');pmCloseNav()">📊 Reporte de ventas</button>
+        <button class="ntab" data-tab="pg-portafolio-cli" onclick="showTab('pg-portafolio-cli');pmCloseNav()">👥 Portafolio de clientes</button>
         <button class="ntab" data-tab="pg-ventas-reales" onclick="showTab('pg-ventas-reales');pmCloseNav()">💰 Ventas reales</button>
         <button class="ntab" data-tab="pg-cierre" onclick="showTab('pg-cierre');pmCloseNav()">🔒 Cierre de mes</button>
       </div>
@@ -2296,6 +2297,12 @@
 </div>
 
 <!-- ═══ 💰 Ventas reales (pagadas) por producto y mes ═══ -->
+<!-- ═══ 👥 Ventas · Portafolio de clientes ═══ -->
+<div class="page" id="pg-portafolio-cli">
+  <div class="pg-title">👥 Portafolio de clientes</div>
+  <div class="pg-sub">Los productos, precios y descuentos asignados a cada cliente comercial — es la misma información del maestro de clientes, aquí para verla, cambiarla e imprimirla</div>
+</div>
+
 <div class="page" id="pg-ventas-reales">
   <div class="pg-title">💰 Ventas reales</div>
   <div class="pg-sub">Lo que realmente se vendió: pedidos <b>pagados</b>, por producto y por mes del año. Los reversos restan en el mes en que se hacen.</div>
@@ -2728,6 +2735,7 @@
 <script src="costos_budget.js?v=20261201a"></script>
 <script src="ventas_reales.js?v=20261129a"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
+<script src="portafolio_clientes.js?v=20261205a"></script>
 <script src="reporte_produccion.js?v=20261201c"></script>
 <script src="cierre_mes.js?v=20261201a"></script>
 <script src="listado_produccion.js?v=20261205a"></script>
@@ -2765,7 +2773,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261202a"></script>
 
-<script src="pm_app.js?v=20261205a"></script>
+<script src="pm_app.js?v=20261205b"></script>
 
 </body>
 </html>
