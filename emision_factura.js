@@ -37,8 +37,8 @@ function _emNombre(kind, pid) {
 
 // Precio unitario con el que se cobra la línea (mismo criterio que el total del pedido).
 function _emPrecio(kind, l) {
-  if (kind === 'pan') return pmPrecioPan(l.pid);
-  if (kind === 'galleta') return pmPrecioGall(l.pid);
+  if (kind === 'pan') return pmPrecioLineaPan(l);
+  if (kind === 'galleta') return pmPrecioLineaGall(l);
   if (l.precio != null) return l.precio;
   return pmPrecioPan(l.pid) * (1 - (l.desc || 0) / 100);
 }

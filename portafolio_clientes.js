@@ -11,6 +11,8 @@
 //   · Quitar un producto lo desactiva (activo = false), igual que en el maestro de clientes.
 //   · Al guardar o quitar se refresca la caché de precios que usan los pedidos.
 //   · Imprimir: portafolio del cliente en una hoja carta.
+//   · Vista «Rentabilidad» (rentabilidad_cliente.js): margen de cada producto sobre el costo de la receta actual, ventas reales del
+//     cliente por rango de fechas, impresión; se ordena por código o A→Z, agrupado por categoría de mercadeo.
 
 let _pfcClientes = [];     // clientes activos
 let _pfcProds = [];        // productos_terminados activos
@@ -162,7 +164,14 @@ function pfcClienteHTML(cli, hoy) {
       <td style="${td};white-space:nowrap">${f.vence ? (f.vigente ? pmEsc(pfcFecha(f.vence)) : '<span class="badge" style="background:rgba(179,38,30,.1);color:var(--red)">vencido ' + pmEsc(pfcFecha(f.vence)) + '</span>') : '<span style="color:var(--cream2)">sin vencimiento</span>'}</td>
       <td style="${td};white-space:nowrap;text-align:right"><button class="btn btn-gold btn-xs" onclick="pfcEditar('${f.id}')">✎ Editar</button> <button class="btn btn-red btn-xs" onclick="pfcQuitar('${f.id}')" aria-label="Quitar ${pmEsc(f.nombre)}">✕</button></td>
     </tr>`).join('') : `<tr><td colspan="8" style="${td};text-align:center;color:var(--cream2);padding:18px">Este cliente aún no tiene productos asignados.</td></tr>`;
+  const rent = typeof _rclVista !== 'undefined' && _rclVista === 'rent';
+  const tabla = `${_pfcEdit ? pfcFormHTML(cli, filas) : ''}
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px">
+      <thead><tr><th style="${th}">Código</th><th style="${th}">Producto</th><th style="${th};text-align:right">Precio lista</th><th style="${th};text-align:right">Precio especial</th><th style="${th};text-align:right">Desc.</th><th style="${th};text-align:right">Precio cliente</th><th style="${th}">Vence</th><th style="${th}"></th></tr></thead>
+      <tbody>${cuerpo}</tbody></table></div>
+    <div style="font-size:11px;color:var(--cream2);margin-top:8px">Precio cliente = (precio especial, o el precio lista si no hay) − descuento. Es lo que se ofrece en los pedidos comerciales. Los pedidos ya hechos conservan el precio con que se tomaron. Precios sin IVA.</div>`;
   return `<div class="card">
+    ${rclBarraVistas()}
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div>
         <div style="font-family:'Playfair Display',serif;font-size:20px;color:var(--gold2)">${pmEsc(cli.nombre)}</div>
@@ -172,15 +181,11 @@ function pfcClienteHTML(cli, hoy) {
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <button ${marca('pfc-b-cod', _pfcOrden === 'cod')} onclick="pfcSetOrden('cod')">Por código</button>
         <button ${marca('pfc-b-alfa', _pfcOrden === 'alfa')} onclick="pfcSetOrden('alfa')">A→Z</button>
-        <button class="btn btn-gold" onclick="pfcNuevo()">+ Agregar producto</button>
-        <button class="btn btn-out" onclick="pfcImprimir()" ${filas.length ? '' : 'disabled'}>🖨 Imprimir</button>
+        ${rent ? '' : '<button class="btn btn-gold" onclick="pfcNuevo()">+ Agregar producto</button>'}
+        <button class="btn btn-out" onclick="${rent ? 'rclImprimir()' : 'pfcImprimir()'}" ${filas.length ? '' : 'disabled'}>🖨 Imprimir</button>
       </div>
     </div>
-    ${_pfcEdit ? pfcFormHTML(cli, filas) : ''}
-    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px">
-      <thead><tr><th style="${th}">Código</th><th style="${th}">Producto</th><th style="${th};text-align:right">Precio lista</th><th style="${th};text-align:right">Precio especial</th><th style="${th};text-align:right">Desc.</th><th style="${th};text-align:right">Precio cliente</th><th style="${th}">Vence</th><th style="${th}"></th></tr></thead>
-      <tbody>${cuerpo}</tbody></table></div>
-    <div style="font-size:11px;color:var(--cream2);margin-top:8px">Precio cliente = (precio especial, o el precio lista si no hay) − descuento. Es lo que se ofrece en los pedidos comerciales. Precios sin IVA.</div>
+    ${rent ? rclHTML(cli, hoy) : tabla}
   </div>`;
 }
 
@@ -228,7 +233,10 @@ function pfcBuscar(v) {
   if (q) { q.focus(); q.setSelectionRange(v.length, v.length); }
 }
 function pfcToggleRegulares(on) { _pfcRegulares = !!on; pfcRender(); }
-function pfcElegir(id) { _pfcCli = id; _pfcEdit = null; pfcRender(); }
+function pfcElegir(id) {
+  _pfcCli = id; _pfcEdit = null; pfcRender();
+  if (typeof _rclVista !== 'undefined' && _rclVista === 'rent') { _rclReal = null; rclCargarReal(); }   // la rentabilidad sigue al cliente elegido
+}
 function pfcSetOrden(o) { _pfcOrden = o; pfcRender(); }
 function pfcNuevo() { _pfcEdit = 'nuevo'; pfcRender(); pfcCalc(); }
 function pfcEditar(id) { _pfcEdit = id; pfcRender(); pfcCalc(); const f = document.getElementById('pfc-esp'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); }

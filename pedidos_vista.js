@@ -475,7 +475,8 @@ function pvConstruir(sb, lineasSb, local, cfg) {
   if (cfg && cfg.construir) return cfg.construir(sb, lineasSb, local);
   const lineas = (lineasSb || []).map(l => {
     const pid = (typeof _sbProdMapInv !== 'undefined' && _sbProdMapInv) ? (_sbProdMapInv[l.producto_id] || '') : '';
-    return { lid: l.id, _sbId: l.id, pid, cant: l.cantidad || 1, inst: l.instruccion || '' };
+    return { lid: l.id, _sbId: l.id, pid, cant: l.cantidad || 1, inst: l.instruccion || '',
+      ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {}) };   // precio congelado del pedido
   }).filter(l => l.pid);
   // Vínculo con el cliente: Supabase manda si lo tiene; si no, se conserva lo local.
   const cliId = sb.cliente_id || (local && local.cliId) || null;

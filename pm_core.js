@@ -647,11 +647,16 @@ function pmPrecioGall(id) { return pmGetGall(id)?.precio || 0; }
 
 // Pan y Galletas (11 nov 2026): igual que los comerciales, el total a cobrar es
 // productos + envío (ped.envio) + IVA (hoy 0 %); ver pmTotalCom más abajo.
+// PRECIO CONGELADO (5 dic 2026): la línea guarda el precio al que se tomó el pedido (l.precio, que viene de
+// pedido_lineas.precio_applied). Cambiar el catálogo o el portafolio de un cliente NO mueve el monto de un pedido
+// ya hecho ni de su factura. El precio de catálogo solo se usa como respaldo en líneas viejas sin precio guardado.
+function pmPrecioLineaPan(l)  { return l && l.precio != null && !isNaN(l.precio) ? Number(l.precio) : pmPrecioPan(l && l.pid); }
+function pmPrecioLineaGall(l) { return l && l.precio != null && !isNaN(l.precio) ? Number(l.precio) : pmPrecioGall(l && l.pid); }
 function pmSubtotalPan(ped) {
-  return (ped.lineas||[]).reduce((s,l) => s + pmPrecioPan(l.pid) * (l.cant||1), 0);
+  return (ped.lineas||[]).reduce((s,l) => s + pmPrecioLineaPan(l) * (l.cant||1), 0);
 }
 function pmSubtotalGall(ped) {
-  return (ped.lineas||[]).reduce((s,l) => s + pmPrecioGall(l.pid) * (l.cant||1), 0);
+  return (ped.lineas||[]).reduce((s,l) => s + pmPrecioLineaGall(l) * (l.cant||1), 0);
 }
 function pmTotalPan(ped) {
   return pmTotalDesde(pmSubtotalPan(ped), pmEnvioCom(ped));
