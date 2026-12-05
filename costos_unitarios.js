@@ -14,7 +14,7 @@
 // kg de ventas normales, que también se pueden escribir a mano). No toca el costo actual de Costeo / Precio de venta.
 
 let _cstUnMargen = 40;       // % de margen sobre el precio
-let _cstUnVista = 'estandar';   // 'margen' (costo primo → costo de fábrica → precio actual → margen bruto) o 'sugerido' (costo total y precio sugerido)
+let _cstUnVista = 'estandar';   // 'margen' (costo primo → costo de fábrica → precio actual → margen bruto), 'sugerido' (costo total y precio sugerido) o 'informe' (desglose completo, costos_informe.js)
 let _cstUnSel = '';           // producto con el detalle de conversión abierto
 let _cstUnSoloBudget = false; // listar solo los productos con unidades en el Budget (por defecto, todos)
 
@@ -58,7 +58,7 @@ function cstUnCalcular() {
     const margenBruto = precioSin !== null && totalVar !== null ? precioSin - totalVar : null;
     const remanente = fija !== null && gastos !== null ? fija + gastos : null;
     const resultado = margenBruto !== null && remanente !== null ? margenBruto - remanente : null;
-    filas.push({ p: f.p, c, kgPz: c && !c.sinRuta ? c.kgPz : null, un, mat: f.mat, emp: f.mat !== null ? f.emp : null, mod, directo, fija, vari, gastos,
+    filas.push({ p: f.p, m: f.m, c, kgPz: c && !c.sinRuta ? c.kgPz : null, un, mat: f.mat, emp: f.mat !== null ? f.emp : null, mod, directo, fija, vari, gastos,
       indirecto, fabrica, total, matEmp, primo, conversion, totalVar, precioSin, margenBruto, remanente, resultado, sugerido, sugeridoIva: sugerido !== null ? sugerido * (1 + f.iva / 100) : null, precio: f.precio, iva: f.iva, avisos,
       sinEmp: !((typeof _cstProdEmp !== 'undefined' && _cstProdEmp[f.p.id]) || []).length });
   });
@@ -89,7 +89,7 @@ function cstUnSetInicio(v) {
   cstUnRender();
 }
 function cstUnVerDetalle(id) { _cstUnSel = _cstUnSel === id ? '' : id; cstUnRender(); }
-function cstUnSetVista(v) { _cstUnVista = (v === 'sugerido' || v === 'margen') ? v : 'estandar'; cstUnRender(); }
+function cstUnSetVista(v) { _cstUnVista = (v === 'sugerido' || v === 'margen' || v === 'informe') ? v : 'estandar'; cstUnRender(); }
 function cstUnSoloBud(v) { _cstUnSoloBudget = !!v; cstUnRender(); }
 function cstUnSetMargen(v) {
   const n = parseFloat(String(v).replace(',', '.'));
@@ -165,6 +165,11 @@ function cstUnRender() {
   const sinEmp = r.filas.filter(f => f.sinEmp);
   if (sinEmp.length) L.push(`📦 ${sinEmp.length} de ${r.filas.length} productos no tienen empaque asignado (su costo total no lo incluye): ${sinEmp.map(f => f.p.nombre).join(' · ')}. Se asigna en Empaques › Por producto.`);
   if (av) av.innerHTML = L.length ? `<div class="card">${L.map(x => `<div style="font-size:12px;margin:3px 0">${pmEsc(x)}</div>`).join('')}</div>` : '';
+  if (_cstUnVista === 'informe') {
+    // Informe de costo unitario (costos_informe.js): masa, rellenos, coberturas, MOD, carga fabril, gastos, precio y utilidad, con % y ficha por pan
+    cstIcRender(tabla);
+    return;
+  }
   if (_cstUnVista === 'estandar') {
     // Pantalla limpia del estándar: materiales + MOD + CIF = costo de fábrica; + gastos = costo estándar; precio sin IVA; utilidad neta
     const PC2 = x => (x === null || x === undefined ? '—' : _cstNum(x, 1) + ' %');
