@@ -637,6 +637,24 @@ function opgPintarRes() {
 // ═══════════════════════════════════════════════════════════
 // PANTALLA — ÓRDENES EMITIDAS
 // ═══════════════════════════════════════════════════════════
+let _opgPeds = {};   // orden_id → filas de op_pedidos (qué pedidos cubre cada OP)
+
+// Texto «para qué pedidos es» una OP. Con pedidos ligados y la OP terminada, lo que sobra es «a inventario»
+// (unidades producidas − unidades ligadas a pedidos).
+function opgPedidosTxt(o) {
+  const l = _opgPeds[o.id] || [];
+  if (!l.length) return '<span class="opg-mu">—</span>';
+  const por = new Map();
+  l.forEach(e => por.set(e.pedido_num || 'pedido', (por.get(e.pedido_num || 'pedido') || 0) + (Number(e.unidades) || 0)));
+  let t = [...por].map(([n, u]) => pmEsc(n) + ' ×' + opgF(u)).join(', ');
+  if (o.estado === 'terminada') {
+    const ligadas = l.reduce((a, e) => a + (Number(e.unidades) || 0), 0);
+    const inv = Math.round(((o.unidades_producidas != null ? Number(o.unidades_producidas) : Number(o.unidades)) - ligadas) * 100) / 100;
+    if (inv > 0) t += ' · <b>a inventario ' + opgF(inv) + '</b>';
+  }
+  return t;
+}
+
 async function opgCargarLista() {
   _opgEstilo();
   const fil = document.getElementById('opg-filtros');
@@ -655,11 +673,14 @@ async function opgCargarLista() {
   tab.innerHTML = '<div class="opg-mu">Cargando…</div>';
   if (!pmDB.disponible()) { tab.innerHTML = '<div class="opg-err">Sin conexión con Supabase.</div>'; return; }
   try {
-    const [ords, docs] = await Promise.all([
+    const [ords, docs, enl] = await Promise.all([
       pmDB.get('op_ordenes'),
-      pmDB.get('op_documentos', {}, 'orden_id,sufijo,tipo,cantidad_g')
+      pmDB.get('op_documentos', {}, 'orden_id,sufijo,tipo,cantidad_g'),
+      pmDB.get('op_pedidos', {}, 'orden_id,pedido_num,unidades&limit=5000').catch(() => [])   // sin la tabla: la lista sale sin enlaces
     ]);
     _opgLista = ords || [];
+    _opgPeds = {};
+    (enl || []).forEach(e => { (_opgPeds[e.orden_id] = _opgPeds[e.orden_id] || []).push(e); });
     _opgDocsRes = {};
     (docs || []).forEach(d => { (_opgDocsRes[d.orden_id] = _opgDocsRes[d.orden_id] || []).push(d); });
     opgPintarTabla();
@@ -681,7 +702,7 @@ function opgPintarTabla() {
     .sort((a, b) => String(b.numero).localeCompare(String(a.numero)));
   if (!lst.length) { tab.innerHTML = '<div class="opg-mu">No hay órdenes en ese rango de fechas.</div>'; return; }
   tab.innerHTML = `<div class="opg-sc"><table class="opg-t" style="min-width:980px"><thead><tr>
-    <th style="width:34px"></th><th>Orden</th><th>Producto</th><th>Programada</th><th>Terminada</th><th class="n">Unidades × peso</th><th class="n">Masa cruda (g)</th><th>Documentos</th><th>Estatus</th><th></th>
+    <th style="width:34px"></th><th>Orden</th><th>Producto</th><th>Programada</th><th>Terminada</th><th class="n">Unidades × peso</th><th class="n">Masa cruda (g)</th><th>Para pedidos</th><th>Documentos</th><th>Estatus</th><th></th>
   </tr></thead><tbody>${lst.map(o => {
     const docs = (_opgDocsRes[o.id] || []).slice().sort((a, b) => String(a.sufijo).localeCompare(String(b.sufijo)));
     const chips = docs.map(d => `<span class="opg-chip ${OPG_CHIP[d.tipo] || 'p'}">${pmEsc(d.tipo === 'principal' ? 'Orden' : (OPG_TITULO[d.tipo] || d.tipo))}</span>`).join('');
@@ -694,6 +715,7 @@ function opgPintarTabla() {
       <td>${o.fecha_terminacion ? pmEsc(opgFechaTxt(o.fecha_terminacion)) : '<span class="opg-mu">—</span>'}</td>
       <td class="n">${opgF(o.unidades)} × ${opgF(o.peso_unidad_g)} g</td>
       <td class="n">${opgF(o.masa_cruda_g || 0)}</td>
+      <td style="font-size:11px">${opgPedidosTxt(o)}</td>
       <td>${chips}</td>
       <td><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></td>
       <td style="white-space:nowrap">

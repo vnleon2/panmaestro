@@ -49,7 +49,7 @@ const HJP_TABLA = 'hjp_hojas_dia';
 const _hjpNube = { id: null, rev: null, numero: null, fecha: '', timer: null, subiendo: false, pendiente: false, ok: true };
 
 function _hjpAplicarFila(r) {
-  _hjpFilas = (Array.isArray(r.filas) ? r.filas : []).map(f => ({ key: String(f.key || ''), uds: f.uds === undefined ? '' : f.uds, peso: f.peso === undefined ? '' : f.peso }));
+  _hjpFilas = (Array.isArray(r.filas) ? r.filas : []).map(f => ({ key: String(f.key || ''), uds: f.uds === undefined ? '' : f.uds, peso: f.peso === undefined ? '' : f.peso, ped: Array.isArray(f.ped) ? f.ped : undefined }));
   if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
   _hjpLotes = (r.lotes && typeof r.lotes === 'object') ? r.lotes : {};
   _hjpFecha = r.fecha || pmHoy();
@@ -421,6 +421,42 @@ function _hjpBloq(rc) {
   return true;
 }
 
+// ── Enlace pedido → OP ──
+// Reparte las unidades de cada OP entre los pedidos de origen de ese pan (en el orden en que vinieron del listado: por fecha de
+// entrega). Lo que no alcanza a ningún pedido queda «a inventario» (se calcula como unidades producidas − unidades ligadas).
+// → Map: key de la OP → [{ id:'P123'|'R45', num, uds }]
+function hjpAsignarPedidos(drafts) {
+  const items = typeof _exItems === 'function' ? _exItems() : [];
+  const cola = new Map();   // COD → [{ id, num, falta }]
+  _hjpFilas.forEach(f => {
+    if (!f.key || !Array.isArray(f.ped)) return;
+    const it = items.find(i => i.key === f.key); if (!it) return;
+    const c = String(it.cod).toUpperCase();
+    const q = cola.get(c) || []; cola.set(c, q);
+    f.ped.forEach(p => q.push({ id: p.id, num: p.num, falta: Number(p.uds) || 0 }));
+  });
+  const out = new Map();
+  drafts.forEach(d => {
+    const q = cola.get(String(d.cod).toUpperCase()) || [];
+    let resto = Number(d.uds) || 0; const filas = [];
+    for (const p of q) {
+      if (resto <= 0) break;
+      if (p.falta <= 0) continue;
+      const t = Math.min(resto, p.falta); p.falta -= t; resto -= t;
+      filas.push({ id: p.id, num: p.num, uds: Math.round(t * 100) / 100 });
+    }
+    out.set(d.key, filas);
+  });
+  return out;
+}
+async function _hjpGrabarEnlaces(ordenId, cod, filas) {
+  if (!ordenId || !filas || !filas.length) return;
+  await pmDB.insert('op_pedidos', filas.map(f => ({
+    orden_id: ordenId, pedido_tipo: String(f.id).charAt(0), pedido_id: String(f.id).slice(1), pedido_num: f.num || null,
+    producto_cod: cod, unidades: f.uds
+  })));
+}
+
 async function hjpEmitirOPs(rc) {
   if (_hjpOcupado) return;
   const g = _hjpGrupo(rc); if (!g) return;
@@ -445,7 +481,8 @@ async function hjpEmitirOPs(rc) {
   _hjpOcupado = true;
   hjpPintarRes();
   const fecha = _hjpFecha || pmHoy();
-  let fallo = null;
+  const asig = hjpAsignarPedidos(drafts);
+  let fallo = null, sinEnlace = false;
   for (const d of pend) {
     try {
       const c = { b: { docs: d.docs, orden: {
@@ -455,6 +492,8 @@ async function hjpEmitirOPs(rc) {
       } } };
       const r = await opgEmitir({ fecha }, c);
       hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: r.orden.numero, id: r.orden.id });
+      try { await _hjpGrabarEnlaces(r.orden.id, d.cod, asig.get(d.key)); }
+      catch (eEnl) { sinEnlace = true; console.warn('[hjpEmitirOPs] enlace con pedidos:', eEnl.message); }
       st.ops = hechas; st.firma = firma;
       _hjpGuardar();
     } catch (err) { fallo = { d, msg: err.message }; break; }
@@ -462,7 +501,7 @@ async function hjpEmitirOPs(rc) {
   _hjpOcupado = false;
   hjpPintarRes();
   if (fallo) pmToast('⚠️ Se emitieron ' + hechas.length + ' en total; falló el lote ' + fallo.d.lote + ' · ' + fallo.d.cod + ': ' + fallo.msg + '. Puedes reintentar: no se duplican las ya emitidas', 'err', 10000);
-  else pmToast('✓ ' + pend.length + ' orden' + (pend.length > 1 ? 'es emitidas' : ' emitida'));
+  else pmToast('✓ ' + pend.length + ' orden' + (pend.length > 1 ? 'es emitidas' : ' emitida') + (sinEnlace ? ' — pero no se pudieron ligar a los pedidos (¿corriste sql_op_pedidos.sql?)' : ''), sinEnlace ? 'err' : 'ok', sinEnlace ? 9000 : 4000);
 }
 
 // Abre (o crea) la hoja de control de proceso de UN lote de mezcla, ya llena: panes del lote con su OP,
@@ -1249,12 +1288,12 @@ async function hjpNuevaHoja() {
   await _hjpEntrarHoja();
 }
 // Desde «Pedidos por producir»: emite la hoja ya con los panes y unidades de los pedidos marcados y la deja abierta.
-// filas: [{ key, uds }]  (el peso queda vacío = el del maestro). Devuelve el número de la hoja o null.
+// filas: [{ key, uds, ped:[{id,num,uds}] }]  (el peso queda vacío = el del maestro; ped = pedidos de origen, para ligar las OP a los pedidos). Devuelve el número de la hoja o null.
 let _hjpAbrirPendiente = null;
 async function hjpEmitirDesdeListado(filas) {
   if (_hjpOcupado) return null;
   if (!filas || !filas.length) { pmToast('No hay panes que pasar a la hoja', 'err'); return null; }
-  const hoja = await _hjpCrearHoja(filas.map(f => ({ key: String(f.key), uds: f.uds, peso: '' })));
+  const hoja = await _hjpCrearHoja(filas.map(f => ({ key: String(f.key), uds: f.uds, peso: '', ped: f.ped || [] })));
   if (!hoja) return null;
   _hjpAbrirPendiente = hoja;
   showTab('pg-hoja');   // hjpInit abre la hoja pendiente en vez de la lista
@@ -1272,6 +1311,7 @@ function hjpSet(i, campo, valor) {
   f[campo] = valor;
   if (campo === 'key') {
     f.peso = '';   // al cambiar de pan, el peso vuelve al del maestro
+    delete f.ped;  // y ya no es el pan de los pedidos de origen
     const p = document.getElementById('hjp-peso-' + i);
     if (p) { p.value = ''; p.placeholder = _hjpPesoDef(valor); }
   }

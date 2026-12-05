@@ -12,6 +12,8 @@
 //   · Productos de peso ≤ 5 g (cargos como el envío) no cuentan.
 // Los gramos netos de cada pan usan el peso objetivo del maestro (el mismo que usa la Hoja del panadero).
 // Un pan sin receta ligada muestra sus unidades pero sin gramos, y se avisa.
+// YA PRODUCIDO: se descuenta lo que cubren las órdenes de producción TERMINADAS (tabla op_pedidos, ver sql_op_pedidos.sql);
+//   lo que está en una OP emitida o en proceso sigue pendiente pero con el aviso «en OP-xxxx».
 // Solo LEE: no escribe nada. Parámetros opcionales: entrega desde / hasta.
 
 let _lppDatos = null;      // { pedidos, promos, prods }
@@ -41,14 +43,19 @@ function lppEnRango(entrega, desde, hasta) {
 // prods: productos_terminados (id, codigo, nombre, peso_g);
 // info(cod) → { nombre, peso (g objetivo del maestro), recCode, recNombre } | null  (la pone la pantalla)
 // clientes: { id: nombre } para los promocionales.
-function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta, soloIds) {
+// cob (opcional): { 'P123|P007': { term: unidades cubiertas por OP terminadas, act: por OP emitidas/en proceso, ops: ['OP-0061'] } }
+// Lo cubierto por OP TERMINADAS se descuenta de lo pedido; lo que está en OP activas se avisa pero sigue pendiente.
+function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta, soloIds, cob) {
+  const cobT = {}; Object.keys(cob || {}).forEach(k => { cobT[k] = { term: cob[k].term || 0, act: cob[k].act || 0, ops: cob[k].ops || [] }; });
   const porId = {}; (prods || []).forEach(p => { porId[p.id] = p; });
   const panes = new Map();
   const sumar = (pid, uds, ped) => {
     const p = porId[pid]; if (!p) return;
     if ((Number(p.peso_g) || 0) <= 5) return;            // cargos (envío)
     const cod = String(p.codigo || '').trim(); if (!cod) return;
-    const u = Number(uds) || 0; if (u <= 0) return;
+    let u = Number(uds) || 0; if (u <= 0) return;
+    const c = cobT[ped.id + '|' + cod.toUpperCase()];
+    if (c && c.term > 0) { const t = Math.min(u, c.term); c.term -= t; u -= t; if (u <= 0) return; }   // ya producido (OP terminada)
     let g = panes.get(cod);
     if (!g) {
       const i = (info && info(cod)) || null;
@@ -57,7 +64,9 @@ function lppConstruir(pedidos, promos, prods, info, clientes, desde, hasta, solo
       panes.set(cod, g);
     }
     const prev = g.pedidos.find(x => x.id === ped.id);
-    if (prev) prev.uds += u; else g.pedidos.push({ id: ped.id, num: ped.num, cliente: ped.cliente, tipo: ped.tipo, entrega: ped.entrega, uds: u });
+    const enOP = c && c.act > 0 ? c.ops : [];
+    if (prev) { prev.uds += u; enOP.forEach(n => { if (!prev.enOP.includes(n)) prev.enOP.push(n); }); }
+    else g.pedidos.push({ id: ped.id, num: ped.num, cliente: ped.cliente, tipo: ped.tipo, entrega: ped.entrega, uds: u, enOP: enOP.slice() });
     g.uds += u;
   };
 
@@ -150,13 +159,32 @@ async function lppCargar() {
       pmDB.get('clientes', {}, 'id,nombre&limit=1000')
     ]);
     if (req !== _lppReq) return;
+    // lo que ya cubren las órdenes de producción (op_pedidos); si la tabla aún no existe, todo sigue pendiente
+    let enlaces = [];
+    try { enlaces = (await pmDB.get('op_pedidos', {}, 'pedido_tipo,pedido_id,producto_cod,unidades,op_ordenes(numero,estado)&limit=5000')) || []; }
+    catch (e) { if (!/PGRST205|PGRST200|Could not find|42P01|404/.test(e.message)) console.warn('[lppCargar] op_pedidos:', e.message); }
+    if (req !== _lppReq) return;
     const nom = {}; (clientes || []).forEach(c => { nom[c.id] = c.nombre; });
-    _lppDatos = { pedidos: pedidos || [], promos: promos || [], prods: prods || [], clientes: nom };
+    _lppDatos = { pedidos: pedidos || [], promos: promos || [], prods: prods || [], clientes: nom, cob: lppCobertura(enlaces) };
     lppRender();
   } catch (e) {
     if (req !== _lppReq) return;
     if (out) out.innerHTML = `<div class="card" style="color:var(--red);font-size:13px">No se pudo cargar el listado: ${pmEsc(e.message)}</div>`;
   }
+}
+
+// filas de op_pedidos (con su orden) → { 'P123|P007': { term, act, ops } }. Las OP anuladas no cuentan.
+function lppCobertura(enlaces) {
+  const m = {};
+  (enlaces || []).forEach(e => {
+    const o = e.op_ordenes || {};
+    if (!o.estado || o.estado === 'anulada') return;
+    const k = e.pedido_tipo + e.pedido_id + '|' + String(e.producto_cod).toUpperCase();
+    const c = m[k] || (m[k] = { term: 0, act: 0, ops: [] });
+    const u = Number(e.unidades) || 0;
+    if (o.estado === 'terminada') c.term += u; else { c.act += u; if (!c.ops.includes(o.numero)) c.ops.push(o.numero); }
+  });
+  return m;
 }
 
 // peso objetivo, receta y nombre de un pan, con las mismas funciones que usa la Hoja del panadero
@@ -169,16 +197,17 @@ function lppInfo(cod) {
 
 function lppArmar(soloIds) {
   if (!_lppDatos) return null;
-  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null);
+  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null, _lppDatos.cob);
 }
 
 // Pedidos únicos (un pedido puede pedir varios panes) con sus unidades totales, por fecha de entrega y número
 function lppPedidosUnicos(R) {
   const m = new Map();
   R.panes.forEach(g => g.pedidos.forEach(p => {
-    const x = m.get(p.id) || Object.assign({}, p, { uds: 0 });
+    const x = m.get(p.id) || Object.assign({}, p, { uds: 0, enOP: [] });
     if (!m.has(p.id)) m.set(p.id, x);
     x.uds += p.uds;
+    (p.enOP || []).forEach(n => { if (!x.enOP.includes(n)) x.enOP.push(n); });
   }));
   return [...m.values()].sort((a, b) => String(a.entrega || '9999').localeCompare(String(b.entrega || '9999')) || String(a.num).localeCompare(String(b.num), 'es', { numeric: true }));
 }
@@ -210,7 +239,7 @@ function _lppHojaHTML(R) {
     <div class="lpp-pan"><table class="lpp-t">
       <tr class="pan"><td colspan="5">${pmEsc(g.cod)} · ${pmEsc(g.nombre)}${g.peso ? ' · ' + lppUd(g.peso) + ' g' : ''}${g.recCode ? '' : ' <span style="color:#B3261E">· sin receta ligada</span>'}</td></tr>
       <tr><th>Pedido</th><th>Cliente</th><th>Tipo</th><th>Entrega</th><th class="n">Unidades</th></tr>
-      ${g.pedidos.map(p => `<tr><td>${pmEsc(p.num)}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td class="n">${lppUd(p.uds)}</td></tr>`).join('')}
+      ${g.pedidos.map(p => `<tr><td>${pmEsc(p.num)}${p.enOP && p.enOP.length ? ' <i style="color:#7A5A00">· en ' + pmEsc(p.enOP.join(', ')) + '</i>' : ''}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td class="n">${lppUd(p.uds)}</td></tr>`).join('')}
       <tr class="sub"><td colspan="4">Total ${pmEsc(g.cod)} · gramos netos = unidades × peso objetivo</td><td class="n">${lppUd(g.uds)} u · ${lppGr(g.gr)}</td></tr>
     </table></div>`).join('');
   const recetas = R.recetas.length ? `
@@ -255,7 +284,7 @@ function _lppSelHTML(R) {
   const todos = ps.length > 0 && ps.every(p => _lppSel.has(p.id));
   const filas = ps.map(p => `<tr style="cursor:pointer" onclick="lppMarcar('${p.id}')">
     <td style="width:34px"><input type="checkbox" ${_lppSel.has(p.id) ? 'checked' : ''} onclick="event.stopPropagation();lppMarcar('${p.id}')"></td>
-    <td>${pmEsc(p.num)}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td style="text-align:right">${lppUd(p.uds)}</td></tr>`).join('');
+    <td>${pmEsc(p.num)}${p.enOP && p.enOP.length ? ' <span style="color:var(--gold2);font-size:11px">⏳ en ' + pmEsc(p.enOP.join(', ')) + '</span>' : ''}</td><td>${pmEsc(p.cliente)}</td><td>${LPP_TIPO[p.tipo] || ''}</td><td>${pmEsc(lppFecha(p.entrega))}</td><td style="text-align:right">${lppUd(p.uds)}</td></tr>`).join('');
   return `<div class="card" id="lpp-sel" style="margin-bottom:10px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between">
       <div><div style="font-weight:700">Marca los pedidos para la hoja del panadero</div>
@@ -285,7 +314,7 @@ async function lppGenerarHoja() {
     const it = items.find(i => String(i.cod).toUpperCase() === String(g.cod).toUpperCase());
     if (!it) { sinItem.push(g.cod); return; }
     if (!g.recCode) sinRec.push(g.cod);
-    filas.push({ key: it.key, uds: Math.round(g.uds * 100) / 100 });
+    filas.push({ key: it.key, uds: Math.round(g.uds * 100) / 100, ped: g.pedidos.map(p => ({ id: p.id, num: p.num, uds: p.uds })) });
   });
   if (!filas.length) { pmToast('Ningún pan marcado se encuentra en el catálogo de la hoja', 'err'); return; }
   const btn = document.getElementById('lpp-btn-hoja');
