@@ -37,6 +37,9 @@ function pfcVigente(fechaHasta, hoy) {
   return !fechaHasta || String(fechaHasta).slice(0, 10) >= hoy;
 }
 
+// Nombre que se muestra = nombre base + peso (regla del maestro de productos: pm_core.js · pmNombreProd)
+function pfcNombre(p) { return typeof pmNombreProd === 'function' ? pmNombreProd(p.nombre, p.peso_g) : String(p.nombre || ''); }
+
 function pfcNorm(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 
 // clientes que se ofrecen para elegir
@@ -58,7 +61,7 @@ function pfcFilas(precios, prods, clienteId, orden, hoy) {
       const p = porId[r.producto_id] || null;
       const lista = p ? Number(p.precio_full) || 0 : 0;
       return {
-        id: r.id, productoId: r.producto_id, cod: p ? p.codigo || '' : '', nombre: p ? p.nombre || '' : '(producto no encontrado)',
+        id: r.id, productoId: r.producto_id, cod: p ? p.codigo || '' : '', nombre: p ? pfcNombre(p) : '(producto no encontrado)',
         peso: p ? Number(p.peso_g) || 0 : 0, lista,
         especial: r.precio_especial === null || r.precio_especial === undefined ? null : Number(r.precio_especial),
         desc: Number(r.descuento_pct) || 0, vence: r.fecha_hasta ? String(r.fecha_hasta).slice(0, 10) : '',
@@ -189,7 +192,7 @@ function pfcFormHTML(cli, filas) {
   const opciones = _pfcProds
     .filter(p => !ya.has(p.id) && Number(p.peso_g) > 5)
     .sort((a, b) => String(a.codigo || '').localeCompare(String(b.codigo || ''), 'es', { numeric: true }))
-    .map(p => `<option value="${p.id}" data-lista="${Number(p.precio_full) || 0}">${pmEsc(p.codigo || '')} · ${pmEsc(p.nombre || '')} · ${pmMoney(p.precio_full)}</option>`).join('');
+    .map(p => `<option value="${p.id}" data-lista="${Number(p.precio_full) || 0}">${pmEsc(p.codigo || '')} · ${pmEsc(pfcNombre(p))} · ${pmMoney(p.precio_full)}</option>`).join('');
   const lista = nuevo ? 0 : f.lista;
   const caja = 'width:100%';
   return `<div style="background:var(--sf);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px">
@@ -283,7 +286,7 @@ function pfcImprimir() {
   if (!filas.length) { pmToast('Este cliente no tiene productos para imprimir', 'err'); return; }
   const venc = filas.filter(f => !f.vigente).length;
   const cuerpo = filas.map(f => `<tr class="${f.vigente ? '' : 'v'}">
-    <td class="c">${pmEsc(f.cod)}</td><td>${pmEsc(f.nombre)}</td><td class="n">${f.peso > 5 ? Math.round(f.peso).toLocaleString('es-CR') + ' g' : ''}</td>
+    <td class="c">${pmEsc(f.cod)}</td><td>${pmEsc(f.nombre)}</td>
     <td class="n">${pmMoney(f.lista)}</td><td class="n">${f.desc ? f.desc + '%' : ''}</td>
     <td class="n p">${pmMoney(f.precio)}</td><td class="c">${f.vence ? (f.vigente ? pmEsc(pfcFecha(f.vence)) : 'Vencido') : ''}</td></tr>`).join('');
   const datos = [cli.codigo, cli.condicion_pago ? 'Pago: ' + cli.condicion_pago + (cli.dias_credito ? ' (' + cli.dias_credito + ' días)' : '') : '', cli.telefono].filter(Boolean).map(pmEsc).join(' · ');
@@ -311,7 +314,7 @@ function pfcImprimir() {
     <div class="top"><div class="marca">PanMaestro<small>Pan artesanal · Costa Rica</small></div>
       <div class="tit"><b>Portafolio de precios</b>${pmEsc(pfcFecha(hoy))}</div></div>
     <div class="cli"><div class="n">${pmEsc(cli.nombre)}</div><div class="d">${datos || '&nbsp;'}</div></div>
-    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:10%">Peso</th><th class="n" style="width:13%">Precio lista</th><th class="n" style="width:9%">Desc.</th><th class="n" style="width:14%">Precio cliente</th><th style="width:12%">Vigencia</th></tr></thead>
+    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio lista</th><th class="n" style="width:9%">Desc.</th><th class="n" style="width:14%">Precio cliente</th><th style="width:12%">Vigencia</th></tr></thead>
     <tbody>${cuerpo}</tbody></table>
     <div class="pie"><span>${filas.length} producto${filas.length === 1 ? '' : 's'} · Precios en colones, sin IVA.${venc ? ' Los tachados están vencidos y no se ofrecen.' : ''}</span><span>Impreso el ${pmEsc(pfcFecha(hoy))}</span></div>
     <script>window.onload=function(){window.print()}<\/script></body></html>`;
