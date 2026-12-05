@@ -240,7 +240,9 @@ function _iesListaHtml() {
   const vig = _iesEst.filter(e => e.estado === 'vigente').length;
   const filas = items.map(({ e, p }) => {
     const prog = e.programa_horno_id ? ihrPrograma(e.programa_horno_id) : null;
+    const selOk = e.estado === 'borrador' && (_iesLin[e.id] || []).length;
     return `<tr style="cursor:pointer" onclick="iesAbrir('${_iesId(e.id)}')">
+      <td style="width:30px" onclick="event.stopPropagation()">${selOk ? `<input type="checkbox" ${_iesSelAp.has(_iesId(e.id)) ? 'checked' : ''} onclick="iesAprMarcar('${_iesId(e.id)}')">` : ''}</td>
       <td style="font-family:'DM Mono',monospace;font-size:10px">${pmEsc(p ? p.codigo || '' : e.producto_cod || '')}</td>
       <td>${pmEsc(p ? p.nombre : '(producto no encontrado)')}</td>
       <td style="text-align:right">v${e.version}</td>
@@ -264,9 +266,17 @@ function _iesListaHtml() {
       <div class="col" style="flex:2"><label>Buscar</label><input type="text" value="${pmEsc(_iesFiltro.q)}" placeholder="Nombre o código..." oninput="iesFiltro('q',this.value)"></div>
       <div class="col sm"><label>Estado</label><select onchange="iesFiltro('estado',this.value)"><option value="">Todos</option>${Object.keys(IES_ESTADOS).map(k => `<option value="${k}" ${_iesFiltro.estado === k ? 'selected' : ''}>${IES_ESTADOS[k]}</option>`).join('')}</select></div>
     </div>
+    ${(() => {
+      const borr = _iesEst.filter(e => e.estado === 'borrador' && (_iesLin[e.id] || []).length).length;
+      if (!borr) return '';
+      return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:12px">
+        <span>${borr} borrador${borr === 1 ? '' : 'es'} por aprobar</span>
+        <button class="btn btn-out btn-sm" onclick="iesAprMarcarTodos(${_iesSelAp.size === borr ? 'false' : 'true'})">${_iesSelAp.size === borr ? 'Desmarcar' : 'Marcar todos los borradores'}</button>
+        <button class="btn btn-green btn-sm" id="ies-btn-aprobar-varios" onclick="iesAprobarVarios()" ${_iesSelAp.size && _iesAprobador ? '' : 'disabled'} title="${_iesAprobador ? 'Aprueba los marcados con tu código' : 'Tu usuario no está autorizado para aprobar estándares'}">✅ Aprobar seleccionados${_iesSelAp.size ? ' (' + _iesSelAp.size + ')' : ''}</button></div>`;
+    })()}
     <div style="overflow-x:auto;margin-top:8px"><table class="tbl" style="width:100%;font-size:12px">
-      <thead><tr><th>Código</th><th>Producto</th><th style="text-align:right">Versión</th><th>Estado</th><th title="Código de quien aprobó">Aprobó</th><th style="text-align:right">Etapas</th><th style="text-align:right">min-HH/pz</th><th title="¿La ruta de Costos dice lo mismo que el estándar vigente?">Ruta de Costos</th><th title="Etapas con subpasos que suman el tiempo de la etapa">Desglose</th><th>Programa de horneado</th></tr></thead>
-      <tbody id="ies-filas">${filas || '<tr><td colspan="10" style="text-align:center;color:var(--cream2)">Todavía no hay estándares</td></tr>'}</tbody></table></div>
+      <thead><tr><th></th><th>Código</th><th>Producto</th><th style="text-align:right">Versión</th><th>Estado</th><th title="Código de quien aprobó">Aprobó</th><th style="text-align:right">Etapas</th><th style="text-align:right">min-HH/pz</th><th title="¿La ruta de Costos dice lo mismo que el estándar vigente?">Ruta de Costos</th><th title="Etapas con subpasos que suman el tiempo de la etapa">Desglose</th><th>Programa de horneado</th></tr></thead>
+      <tbody id="ies-filas">${filas || '<tr><td colspan="11" style="text-align:center;color:var(--cream2)">Todavía no hay estándares</td></tr>'}</tbody></table></div>
   </div>`;
 }
 
@@ -719,13 +729,21 @@ async function iesAprobar() {
   const nAct = ruta0 ? _cstRutaLineas(ruta0.id).length : 0;
   const aviso = pend.length ? `\n\nPendientes (no bloquean):\n- ${pend.join('\n- ')}` : '';
   if (!confirm(`Aprobar con tu código «${_iesAprobador.codigo}» el estándar de "${p.nombre}".\nQueda vigente y reemplaza la ruta de Costos (${nAct} etapa${nAct === 1 ? '' : 's'} actuales por ${d.lineas.length} del estándar).${aviso}\n\n¿Aprobar?`)) return;
+  await _iesAprobarCore(p);
+  iesRender();
+}
+
+// Núcleo de la aprobación sobre _iesDraft: lo deja vigente con el código del aprobador y escribe la ruta de Costos.
+// Devuelve 'ok' | 'ruta' (aprobado pero la ruta no se pudo escribir) | 'no' (no se aprobó).
+async function _iesAprobarCore(p, silencioso) {
+  const d = _iesDraft;
   const antes = { estado: d.estado, por: d.aprobado_por, cod: d.aprobado_cod, en: d.aprobado_en };
   d.estado = 'vigente'; d._aprobando = true;
   d.aprobado_por = _iesAprobador.user_id; d.aprobado_cod = _iesAprobador.codigo; d.aprobado_en = new Date().toISOString();
   const ok = await iesGuardar(true);
   if (!ok) {
     if (_iesDraft) { _iesDraft.estado = antes.estado; _iesDraft.aprobado_por = antes.por; _iesDraft.aprobado_cod = antes.cod; _iesDraft.aprobado_en = antes.en; delete _iesDraft._aprobando; }
-    iesRender(); return;
+    return 'no';
   }
   try {
     const dd = _iesDraft;
@@ -745,12 +763,54 @@ async function iesAprobar() {
       q_tanda: Number(l.q_tanda), t_tanda_min: Number(l.t_tanda_min) || 0, t_unidad_min: Number(l.t_unidad_min) || 0, personas: Number(l.personas) || 0,
     })), false);
     await cstRutDatos();
-    pmToast(`Estándar aprobado por ${_iesAprobador.codigo} ✓ — la ruta de Costos quedó igual a la hoja`, 'ok', 5000);
+    if (!silencioso) pmToast(`Estándar aprobado por ${_iesAprobador.codigo} ✓ — la ruta de Costos quedó igual a la hoja`, 'ok', 5000);
+    return 'ok';
   } catch (e) {
     console.warn('[iesAprobar]', e.message);
-    pmToast('⚠️ El estándar quedó aprobado pero la ruta no se pudo escribir: ' + _cstErr(e, 'sql_costos_rutas.sql') + ' — la lista mostrará «⚠ Difiere»; avisame para reintentar', 'err', 9000);
+    if (!silencioso) pmToast('⚠️ El estándar quedó aprobado pero la ruta no se pudo escribir: ' + _cstErr(e, 'sql_costos_rutas.sql') + ' — la lista mostrará «⚠ Difiere»; avisame para reintentar', 'err', 9000);
     try { await cstRutDatos(); } catch (x) { /* ok */ }
+    return 'ruta';
   }
+}
+
+// ── Aprobar varios borradores desde la lista ──
+let _iesSelAp = new Set();   // ids de estándares marcados en la lista
+function iesAprMarcar(id) { if (_iesSelAp.has(id)) _iesSelAp.delete(id); else _iesSelAp.add(id); iesRender(); }
+function iesAprMarcarTodos(on) {
+  _iesSelAp = new Set(on ? _iesEst.filter(e => e.estado === 'borrador' && (_iesLin[e.id] || []).length).map(e => _iesId(e.id)) : []);
+  iesRender();
+}
+async function iesAprobarVarios() {
+  if (!_iesAprobador) { pmToast('Tu usuario no está autorizado para aprobar estándares', 'err'); return; }
+  const ests = _iesEst.filter(e => _iesSelAp.has(_iesId(e.id)) && e.estado === 'borrador');
+  if (!ests.length) { pmToast('Marca al menos un borrador', 'err'); return; }
+  // se validan todos antes de aprobar ninguno
+  const listos = [], rechazados = [];
+  ests.forEach(e => {
+    const d = _iesBorradorDe(e), p = _iesProd(d.producto_id);
+    if (!p) { rechazados.push(`${e.producto_cod || '?'}: producto no encontrado`); return; }
+    if (!d.lineas.length) { rechazados.push(`${p.codigo || p.nombre}: sin etapas`); return; }
+    const dat = iesDatos(d);
+    const dif = (dat ? _iesPendientes(dat, d) : []).filter(x => /subpasos suman/.test(x));
+    if (dif.length) { rechazados.push(`${p.codigo || p.nombre}: ${dif[0]}`); return; }
+    listos.push({ d, p });
+  });
+  if (!listos.length) { pmToast('Ninguno se puede aprobar: ' + rechazados.join(' · '), 'err', 9000); return; }
+  const txt = listos.map(x => `• ${x.p.codigo || ''} ${x.p.nombre} (v${x.d.version})`).join('\n');
+  if (!confirm(`Aprobar con tu código «${_iesAprobador.codigo}» ${listos.length} estándar${listos.length === 1 ? '' : 'es'}:\n${txt}\n\nCada uno queda vigente, archiva su versión anterior y reemplaza la ruta de Costos.` +
+    (rechazados.length ? `\n\nNo se aprobarán (revísalos):\n- ${rechazados.join('\n- ')}` : '') + '\n\n¿Aprobar?')) return;
+  const btn = document.getElementById('ies-btn-aprobar-varios');
+  let ok = 0; const fallos = [];
+  for (let k = 0; k < listos.length; k++) {
+    if (btn) { btn.disabled = true; btn.textContent = `Aprobando ${k + 1}/${listos.length}…`; }
+    _iesDraft = listos[k].d;
+    const r = await _iesAprobarCore(listos[k].p, true);
+    if (r === 'ok') ok++; else fallos.push(`${listos[k].p.codigo || listos[k].p.nombre}${r === 'ruta' ? ' (aprobado, falta escribir la ruta)' : ''}`);
+  }
+  _iesDraft = null; _iesSelAp = new Set();
+  try { await iesCargar(); } catch (e) { /* ok */ }
+  const malos = fallos.concat(rechazados);
+  pmToast(`Aprobados por ${_iesAprobador.codigo}: ${ok} de ${ests.length}` + (malos.length ? ' — revisar: ' + malos.join(' · ') : ' ✓'), malos.length ? 'err' : 'ok', malos.length ? 10000 : 5000);
   iesRender();
 }
 
