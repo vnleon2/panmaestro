@@ -25,7 +25,8 @@ let _prgPlanOk = false;    // true si se pudo leer el plan general
 let _prgLineas = [];       // líneas de pedido por cubrir
 let _prgAsig = {};         // key de línea → fecha de producción
 let _prgExtras = [];       // {id, cod, fecha, cant, motivo} (los de antes; ahora lo escrito a mano en las celdas es ajuste)
-let _prgSoloProg = (() => { try { return localStorage.getItem('pm_prg_solo_prog') === '1'; } catch (e) { return false; } })();   // ver solo lo programado
+let _prgVista = (() => { try { const v = localStorage.getItem('pm_prg_vista'); return v === 'prog' || v === 'sinprog' ? v : 'todos'; } catch (e) { return 'todos'; } })();   // 'todos' | 'prog' (solo lo programado) | 'sinprog' (con propuesta sin programar)
+let _prgTocadas = new Set();   // filas que se están editando: no se esconden al cambiar de valor (solo mientras dura la sesión)
 let _prgFilas = [];        // códigos que el usuario agregó a la tabla a mano (aparecen aunque estén en cero)
 let _prgMes = '';          // 'AAAA-MM' del mes que se compara (el de la mayoría de los días de la semana)
 let _prgFcMes = {};        // cod → rolling forecast del mes (corrección si existe; si no, budget)
@@ -182,7 +183,7 @@ async function prgInit() {
 async function prgCargarSemana() {
   _prgFechas = [0, 1, 2, 3, 4, 5, 6].map(i => pmSumarDias(_prgLunes, i));
   prgRestaurar();
-  _prgCargando = true; prgRender();
+  _prgTocadas = new Set(); _prgCargando = true; prgRender();
   // El catálogo de panes y galletas de este aparato puede estar corto o viejo (solo se refresca al abrir Maestros): se trae de Supabase
   try { if (typeof panCargarSb === 'function') await panCargarSb(); if (typeof gallCargarSb === 'function') await gallCargarSb(); } catch (e) { console.warn('[prg] catálogo:', e.message); }
   try {
@@ -300,7 +301,7 @@ function prgSetCelda(cod, i, valor, el) {
   const v = Math.max(0, parseInt(valor, 10) || 0);
   const k = cod + '|' + f;
   if (v === base) delete _prgAjuste[k]; else _prgAjuste[k] = v - base;
-  if (_prgSoloProg && !_prgFilas.includes(cod)) _prgFilas.push(cod);   // con el filtro puesto, la fila que estás tocando no desaparece al quedar en cero (se quita con la ✕)
+  _prgTocadas.add(cod);   // con un filtro puesto, la fila que estás tocando no desaparece mientras la editas
   prgGuardar(); prgRender();
 }
 // ── Regla del lote para el forecast ─────────────────────────
@@ -390,14 +391,19 @@ function prgAgregarFila(cod) {
   _prgFoco = cod + '|0';
   prgRender();
 }
-function prgSoloProgToggle() {
-  _prgSoloProg = !_prgSoloProg;
-  try { localStorage.setItem('pm_prg_solo_prog', _prgSoloProg ? '1' : '0'); } catch (e) { /* sin almacenamiento */ }
+// Vistas de la tabla: todos · solo lo programado · con propuesta (plan) sin programar. Tocar la activa vuelve a «todos».
+function prgVista(modo) {
+  _prgVista = _prgVista === modo ? 'todos' : modo;
+  _prgTocadas = new Set();
+  try { localStorage.setItem('pm_prg_vista', _prgVista); } catch (e) { /* sin almacenamiento */ }
   prgRender();
 }
-// Con el filtro puesto: se ven los códigos con algo programado, con producción en la semana o que agregaste a mano
+// ¿Tiene propuesta (plan general) y nada programado? → debería programarse y falta escribirlo
+function prgSinProgramar(R, c) { return prgSuma(R.plan[c]) > 0 && prgSuma(R.prog[c]) === 0; }
 function prgFilasVisibles(R, cods) {
-  return _prgSoloProg ? cods.filter(c => prgSuma(R.prog[c]) > 0 || prgHechoSem(c) > 0 || _prgFilas.includes(c)) : cods;
+  if (_prgVista === 'prog') return cods.filter(c => prgSuma(R.prog[c]) > 0 || prgHechoSem(c) > 0 || _prgFilas.includes(c) || _prgTocadas.has(c));
+  if (_prgVista === 'sinprog') return cods.filter(c => prgSinProgramar(R, c) || _prgTocadas.has(c));
+  return cods;
 }
 function prgQuitarFila(cod) { _prgFilas = _prgFilas.filter(c => c !== cod); prgGuardar(); prgRender(); }
 function prgRestablecer() {
@@ -481,7 +487,7 @@ function prgRender() {
 
   // 3. Programa resultante
   h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">3 · Programa de la semana <span class="hint" style="font-weight:400">(lo pedido manda · podés ajustar cada celda)</span></div><div style="margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button class="btn btn-out btn-sm" onclick="prgAplicarLote()" title="El forecast que los pedidos no cubren se programa desde el lunes, en un día si cabe en el lote de ${PRG_LOTE_MASA_G} g de masa y en varios si no">🧮 Acomodar forecast por lotes</button><span class="hint">Lo pedido va el día antes · el resto del forecast, por lotes de ${PRG_LOTE_MASA_G} g de masa desde el lunes</span></div>
-    <div style="margin:0 0 10px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="font-size:12px;flex:2 1 300px">➕ Agregar un código a producir (escribe parte del nombre o el código)<br>${pmPickHTML({ id: 'prg-add', items: prgItemsAgregar(), value: '', ph: 'Buscar pan o galleta…', cb: v => prgAgregarFila(v) })}</div>${pmOrdenSelHTML('prg', 'codigo', 'prgOrdenar')}<button class="btn ${_prgSoloProg ? 'btn-gold' : 'btn-out'} btn-sm" onclick="prgSoloProgToggle()" title="Esconde los códigos que solo tienen propuesta (plan o forecast) y no programaste; los muestra otra vez al tocarlo">${_prgSoloProg ? '👁 Solo lo programado (' + (cods.length - prgFilasVisibles(R, cods).length) + ' ocultos) · ver todos' : '👁 Ver solo lo programado'}</button></div>`;
+    <div style="margin:0 0 10px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="font-size:12px;flex:2 1 300px">➕ Agregar un código a producir (escribe parte del nombre o el código)<br>${pmPickHTML({ id: 'prg-add', items: prgItemsAgregar(), value: '', ph: 'Buscar pan o galleta…', cb: v => prgAgregarFila(v) })}</div>${pmOrdenSelHTML('prg', 'codigo', 'prgOrdenar')}<button class="btn ${_prgVista === 'prog' ? 'btn-gold' : 'btn-out'} btn-sm" onclick="prgVista('prog')" title="Esconde los códigos que solo tienen propuesta y no programaste; tócalo otra vez para ver todos">${_prgVista === 'prog' ? '👁 Solo lo programado (' + (cods.length - prgFilasVisibles(R, cods).length) + ' ocultos) · ver todos' : '👁 Ver solo lo programado'}</button><button class="btn ${_prgVista === 'sinprog' ? 'btn-gold' : 'btn-out'} btn-sm" onclick="prgVista('sinprog')" title="Los códigos con propuesta (plan) que todavía no tienen nada programado: los que faltan por escribir; tócalo otra vez para ver todos">${_prgVista === 'sinprog' ? '📝 Con propuesta sin programar · ver todos' : '📝 Con propuesta sin programar (' + cods.filter(c => prgSinProgramar(R, c)).length + ')'}</button></div>`;
   if (!cods.length) h += '<div class="hint">Todavía no hay nada que programar.</div>';
   else {
     h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}" title="Programado de la semana menos lo hecho en la semana">Falta sem.</th><th style="${th};border-left:2px solid #d9c9a3" title="Rolling forecast del mes (la corrección si existe; si no, el budget)">Forecast ${prgMesTxt()}</th><th style="${th}" title="OP terminadas en el mes">Producido mes</th><th style="${th}" title="Forecast del mes menos lo producido en el mes">Por producir mes</th></tr></thead><tbody>`;
@@ -501,10 +507,10 @@ function prgRender() {
       const quitar = _prgFilas.includes(c) && !g ? ` <button class="btn btn-out btn-sm" style="padding:0 6px" title="Quitar de la tabla" onclick="prgQuitarFila('${esc(c)}')">✕</button>` : '';
       h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}${quitar}</td>${celdas}<td style="${td};text-align:center;color:#888">${p || '·'}</td><td style="${td};text-align:center"><b>${g}</b></td><td style="${td};text-align:center;color:${d > 0 ? '#b45309' : d < 0 ? '#2563eb' : '#888'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${hh || '·'}</b></td><td style="${td};text-align:center">${g - hh > 0 ? '<span style="color:#b45309">' + (g - hh) + '</span>' : g > 0 ? '✅' : '·'}</td>${colMes}</tr>`;
     });
-    if (!visibles.length) h += `<tr><td colspan="15" style="${td};color:#888">Nada programado todavía: escribe una cantidad en una celda, agrega un código o toca «ver todos».</td></tr>`;
+    if (!visibles.length) h += `<tr><td colspan="15" style="${td};color:#888">${_prgVista === 'sinprog' ? 'No queda ninguno con propuesta sin programar. ✅' : 'Nada programado todavía: escribe una cantidad en una celda, agrega un código o toca «ver todos».'}</td></tr>`;
     const dd = tot.prog - tot.plan;
     h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5].map(i => `<td style="${td};text-align:center"><b>${visibles.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${tot.hecho}</b></td><td style="${td};text-align:center">${Math.max(0, tot.prog - tot.hecho)}</td><td style="${td};text-align:center;border-left:2px solid #d9c9a3"><b>${tot.fc}</b></td><td style="${td};text-align:center;color:#15803d"><b>${tot.pm}</b></td><td style="${td};text-align:center"><b>${tot.pf}</b></td></tr>`;
-    h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · <span style="background:#d4f1dd;padding:1px 6px;border-radius:4px">verde</span> = viene de pedidos (el día anterior a la entrega) · <span style="background:#f1e4c8;padding:1px 6px;border-radius:4px">beige</span> = lo escribiste tú · ✔ = producido (OP terminadas, por su fecha de terminación) · Forecast / Producido / Por producir son del mes completo. Con «Solo lo programado» los totales son de las filas que ves.</div>`;
+    h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · <span style="background:#d4f1dd;padding:1px 6px;border-radius:4px">verde</span> = viene de pedidos (el día anterior a la entrega) · <span style="background:#f1e4c8;padding:1px 6px;border-radius:4px">beige</span> = lo escribiste tú · ✔ = producido (OP terminadas, por su fecha de terminación) · Forecast / Producido / Por producir son del mes completo. Con un filtro puesto los totales son de las filas que ves.</div>`;
   }
   h += '</div>';
 
