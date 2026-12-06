@@ -83,20 +83,6 @@ function _cstPlnCoincide(p, filtro) {
   const txt = _cstPlnNorm((p.codigo || '') + ' ' + (p.nombre || ''));
   return palabras.every(w => txt.includes(w));
 }
-function _cstPlnOpcionesHtml(filtro) {
-  const libres = _cstRutProd.filter(p => !_cstPlnIds.includes(p.id) && _cstPlnCoincide(p, filtro));
-  const cod = p => String(p.codigo || '');
-  const orden = (a, b) => cod(a).localeCompare(cod(b), 'es', { numeric: true }) || (a.nombre || '').localeCompare(b.nombre || '', 'es');
-  let html = '';
-  [[true, 'Con ruta'], [false, 'Sin ruta (no suma carga)']].forEach(([con, rotulo]) => {
-    CST_PLN_FAMILIAS.forEach(f => {
-      const grupo = libres.filter(p => _cstPlnTieneRuta(p) === con && _cstPlnFamilia(p) === f.id).sort(orden);
-      if (!grupo.length) return;
-      html += `<optgroup label="${pmEsc(rotulo + ' · ' + f.nombre)}">${grupo.map(p => `<option value="${p.id}">${pmEsc((p.codigo ? p.codigo + ' · ' : '') + p.nombre)}</option>`).join('')}</optgroup>`;
-    });
-  });
-  return html;
-}
 function _cstPlnCant(prodId, semana, dia) {
   const r = _cstPlnRows.find(x => x.producto_id === prodId && x.semana === semana && x.dia === dia);
   return r ? Number(r.cantidad) : 0;
@@ -282,102 +268,6 @@ function cstPlnSemana(n) {
   cstPlnRender();
 }
 
-// ── Edición ─────────────────────────────────────────────────
-// Filtra la lista de «Agregar producto» mientras se escribe (sin redibujar la pantalla: no pierde el foco).
-function cstPlnBuscar(txt) {
-  const sel = document.getElementById('cstpl-agregar');
-  if (!sel) return;
-  const n = _cstRutProd.filter(p => !_cstPlnIds.includes(p.id) && _cstPlnCoincide(p, txt)).length;
-  sel.innerHTML = `<option value="">— ${txt.trim() ? n + ' coincidencia' + (n === 1 ? '' : 's') : 'Elegí un producto (' + n + ' disponibles)'} —</option>` + _cstPlnOpcionesHtml(txt);
-  if (txt.trim() && n > 0) { const o = sel.querySelector('option[value]:not([value=""])'); if (o) sel.value = o.value; }   // Enter agrega el primero
-}
-
-function cstPlnAgregar() {
-  const sel = document.getElementById('cstpl-agregar');
-  const id = sel ? sel.value : '';
-  if (!id) { pmToast('Elegí un producto de la lista', 'err'); return; }
-  if (!_cstPlnIds.includes(id)) _cstPlnIds.push(id);
-  _cstPlnSolo = false;   // el producto recién agregado está en cero: que no se esconda
-  _cstPlnIds.sort((a, b) => _cstPlnProd(a).nombre.localeCompare(_cstPlnProd(b).nombre, 'es'));
-  cstPlnRender();
-}
-
-async function cstPlnQuitar(prodId) {
-  const filas = _cstPlnRows.filter(r => r.producto_id === prodId);
-  const p = _cstPlnProd(prodId);
-  if (filas.length && !confirm(`¿Quitar "${p ? p.nombre : 'el producto'}" del plan? Se borran sus cantidades de todas las semanas.`)) return;
-  try {
-    await pmDB.hardDeleteMany('cost_plan', filas.map(r => r.id));
-    _cstPlnRows = _cstPlnRows.filter(r => r.producto_id !== prodId);
-    _cstPlnIds = _cstPlnIds.filter(x => x !== prodId);
-  } catch (e) {
-    console.warn('[cstPlnQuitar]', e.message);
-    pmToast('⚠️ No se pudo quitar: ' + _cstErr(e, 'sql_costos_plan.sql'), 'err');
-    await _cstPlnCargarFilas();
-  }
-  cstPlnRender();
-}
-
-async function cstPlnSetCant(prodId, semana, dia, valor) {
-  const txt = String(valor).trim();
-  const n = txt === '' ? 0 : parseFloat(txt.replace(',', '.'));
-  if (isNaN(n) || n < 0) { pmToast('Ingresá una cantidad de 0 o más', 'err'); cstPlnRender(); return; }
-  const ex = _cstPlnRows.find(x => x.producto_id === prodId && x.semana === semana && x.dia === dia);
-  try {
-    if (n === 0) {
-      if (ex) { await pmDB.hardDelete('cost_plan', ex.id); _cstPlnRows = _cstPlnRows.filter(x => x.id !== ex.id); }
-    } else if (ex) {
-      await pmDB.update('cost_plan', ex.id, { cantidad: n });
-      ex.cantidad = n;
-    } else {
-      const rows = await pmDB.insert('cost_plan', { periodo_id: _cstPerSel, producto_id: prodId, semana, dia, cantidad: n });
-      const nueva = (rows && rows[0]) || { id: 'tmp-' + Math.random(), periodo_id: _cstPerSel, producto_id: prodId };
-      nueva.semana = semana; nueva.dia = dia; nueva.cantidad = n;
-      _cstPlnRows.push(nueva);
-    }
-  } catch (e) {
-    console.warn('[cstPlnSetCant]', e.message);
-    pmToast('⚠️ No se pudo guardar: ' + _cstErr(e, 'sql_costos_plan.sql'), 'err');
-    await _cstPlnCargarFilas();
-    cstPlnRender();
-    return;
-  }
-  cstPlnActualizar();
-}
-
-// Copia la semana que se está viendo a la siguiente ('sig') o a todas las que le siguen ('todas').
-// Reemplaza lo que hubiera en las semanas de destino (solo de los productos de la hoja).
-async function cstPlnCopiar(modo) {
-  const lista = _cstPlnSemList().lista;
-  const origen = lista.find(s => s.n === _cstPlnSem);
-  const destinos = lista.filter(s => (modo === 'sig' ? s.n === _cstPlnSem + 1 : s.n > _cstPlnSem));
-  if (!origen || !destinos.length) { pmToast('No hay semanas siguientes a donde copiar', 'err'); return; }
-  const txt = destinos.length === 1 ? `la semana ${destinos[0].n}` : `las semanas ${destinos[0].n} a ${destinos[destinos.length - 1].n}`;
-  if (!confirm(`Se copia la semana ${origen.n} (${_cstPlnRangoTxt(origen)}) a ${txt}. Lo que ya hubiera en ${destinos.length === 1 ? 'esa semana' : 'esas semanas'} se reemplaza. ¿Seguir?`)) return;
-  const nums = destinos.map(s => s.n);
-  const borrar = _cstPlnRows.filter(r => nums.includes(r.semana) && _cstPlnIds.includes(r.producto_id)).map(r => r.id);
-  const nuevas = [];
-  destinos.forEach(d => {
-    _cstPlnIds.forEach(pid => {
-      for (let dia = 1; dia <= 7; dia++) {
-        if (!d.activos[dia - 1] || !origen.activos[dia - 1]) continue;
-        const v = _cstPlnCant(pid, origen.n, dia);
-        if (v > 0) nuevas.push({ periodo_id: _cstPerSel, producto_id: pid, semana: d.n, dia, cantidad: v });
-      }
-    });
-  });
-  try {
-    await pmDB.hardDeleteMany('cost_plan', borrar);
-    if (nuevas.length) await pmDB.insert('cost_plan', nuevas, false);
-    pmToast(`✅ Semana ${origen.n} copiada a ${txt}`, 'ok');
-  } catch (e) {
-    console.warn('[cstPlnCopiar]', e.message);
-    pmToast('⚠️ No se pudo copiar: ' + _cstErr(e, 'sql_costos_plan.sql'), 'err');
-  }
-  await _cstPlnCargarFilas();
-  cstPlnRender();
-}
-
 // ── Cargar desde el MPS (rolling forecast) ──────────────────
 // Reparte las unidades mensuales del MPS (real si el mes ya pasó; forecast corregido; si no, el Budget) entre los días
 // activos de cada mes dentro del período. Es un punto de partida: no cambia el Budget ni el forecast, y lo que quede en el
@@ -434,14 +324,6 @@ const _CST_PLN_TH = 'padding:6px 8px;font-size:10px;letter-spacing:.5px;text-tra
 const _CST_PLN_TD = 'padding:5px 8px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12px;white-space:nowrap;border-bottom:1px solid #F1F5F9';
 // Celda con piezas (> 0): se pinta para que la semana se lea de un vistazo
 const _CST_PLN_CON = 'background:#FEF3C7;border-color:#D69E2E;font-weight:700';
-function cstPlnPintar(el) {
-  const v = parseFloat(String(el.value).replace(',', '.'));
-  el.style.background = v > 0 ? '#FEF3C7' : '';
-  el.style.borderColor = v > 0 ? '#D69E2E' : '';
-  el.style.fontWeight = v > 0 ? '700' : '';
-}
-const _CST_PLN_IN = 'width:58px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12px;padding:4px 5px';
-
 function cstPlnRender() {
   const per = _cstPerActual();
   const estEl = document.getElementById('cstpl-estado');
@@ -467,23 +349,16 @@ function cstPlnRender() {
   const pills = document.getElementById('cstpl-pills');
   if (pills) pills.innerHTML = lista.map(s => `<button class="pill ${s.n === _cstPlnSem ? 'on' : ''}" onclick="cstPlnSemana(${s.n})">Sem ${s.n} · ${pmEsc(_cstPlnRangoTxt(s))}</button>`).join('');
 
-  // selector de productos que faltan por agregar
-  const opts = _cstPlnOpcionesHtml();
-  const hayMas = lista.some(s => s.n > _cstPlnSem);
+  // Esta hoja es SOLO LECTURA: el plan se arma en Producción ▸ Programación de la semana (al aprobarla reescribe esto).
   const tieneProd = id => [1, 2, 3, 4, 5, 6, 7].some(d => semAct.activos[d - 1] && _cstPlnCant(id, semAct.n, d) > 0);
   const visibles = _cstPlnSolo ? _cstPlnIds.filter(tieneProd) : _cstPlnIds;
   const ocultos = _cstPlnIds.length - visibles.length;
-  const barra = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
-      <div style="flex:2 1 240px"><label>Agregar producto al plan</label>
-        <input type="search" id="cstpl-buscar" placeholder="Buscar por código o nombre…" oninput="cstPlnBuscar(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();cstPlnAgregar();}" style="width:100%;margin-bottom:4px">
-        <select id="cstpl-agregar"><option value="">— Elegí un producto (${_cstRutProd.filter(p => !_cstPlnIds.includes(p.id)).length} disponibles) —</option>${opts}</select></div>
-      <button class="btn btn-gold btn-sm" onclick="cstPlnAgregar()">+ Agregar</button>
-      <button class="btn btn-out btn-sm" onclick="cstPlnSolo()" title="Alterna entre ver todos los productos del plan o solo los que tienen piezas esta semana">${_cstPlnSolo ? '👁 Solo con producción esta semana (' + ocultos + ' ocultos) · ver todos' : '👁 Ver solo los de esta semana'}</button>
-      <button class="btn btn-out btn-sm" onclick="cstPlnDesdeMps()" title="Reparte las unidades mensuales del MPS (rolling forecast) entre los días del período">📥 Cargar desde el MPS</button>
-      ${hayMas && _cstPlnIds.length ? `<button class="btn btn-out btn-sm" onclick="cstPlnCopiar('sig')">Copiar a la semana siguiente</button><button class="btn btn-out btn-sm" onclick="cstPlnCopiar('todas')">Copiar a todas las siguientes</button>` : ''}</div>`;
+  const barra = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <div style="flex:1 1 280px;font-size:12px;color:var(--cream2);background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px">🔒 <b>Solo lectura.</b> El plan se arma y se aprueba en <b>Producción ▸ Programación de la semana</b>; aquí se ve cómo queda en piezas, kg y horas-hombre.</div>
+      <button class="btn btn-out btn-sm" onclick="cstPlnSolo()" title="Alterna entre ver todos los productos del plan o solo los que tienen piezas esta semana">${_cstPlnSolo ? '👁 Solo con producción esta semana (' + ocultos + ' ocultos) · ver todos' : '👁 Ver solo los de esta semana'}</button></div>`;
 
   if (!_cstPlnIds.length) {
-    tabEl.innerHTML = barra + _cstPh('🗓️', 'El plan está vacío — agregá el primer producto y asigná cuántas piezas tendrás disponibles cada día');
+    tabEl.innerHTML = barra + _cstPh('🗓️', 'El plan está vacío — se arma en Producción ▸ Programación de la semana (ahí también se trae el forecast del MPS)');
     cstPlnActualizar();
     return;
   }
@@ -492,7 +367,7 @@ function cstPlnRender() {
     const celdas = [1, 2, 3, 4, 5, 6, 7].map(d => {
       if (!semAct.activos[d - 1]) return `<td style="${_CST_PLN_TD};padding:3px 4px;background:#F8FAFC;color:#CBD5E0;text-align:center" title="${CST_PLN_NO_HABIL.includes(d - 1) ? 'Domingo: no es día hábil' : 'Fuera del período'}">·</td>`;
       const v = _cstPlnCant(id, semAct.n, d);
-      return `<td style="${_CST_PLN_TD};padding:3px 4px"><input type="number" min="0" step="any" value="${v || ''}" placeholder="0" onchange="cstPlnSetCant('${id}',${semAct.n},${d},this.value)" oninput="cstPlnPintar(this)" style="${_CST_PLN_IN}${v > 0 ? ';' + _CST_PLN_CON : ''}"></td>`;
+      return `<td style="${_CST_PLN_TD};padding:3px 4px;${v > 0 ? _CST_PLN_CON : 'color:#CBD5E0'}">${v > 0 ? _cstNum(v, 0) : '·'}</td>`;
     }).join('');
     return `<tr>
       <td style="${_CST_PLN_TD};text-align:left;font-family:inherit;min-width:190px;white-space:normal">${pmEsc(p.nombre)}${_cstPlnMpsOk && !_cstPlnEnMps(id) ? '<div style="font-size:10px;color:#B45309" title="Este pan no tiene unidades en el MPS (forecast ni budget) en los meses del período: producirlo es decisión tuya">◆ fuera del MPS</div>' : ''}<div id="cstpl-av-${id}" style="font-size:10px;color:var(--red)"></div></td>
@@ -501,7 +376,7 @@ function cstPlnRender() {
       <td style="${_CST_PLN_TD}" id="cstpl-kg-${id}"></td>
       <td style="${_CST_PLN_TD}" id="cstpl-hh-${id}"></td>
       <td style="${_CST_PLN_TD}" id="cstpl-pt-${id}"></td>
-      <td style="${_CST_PLN_TD}"><button class="btn btn-out btn-sm" title="Quitar del plan" onclick="cstPlnQuitar('${id}')">✕</button></td></tr>`;
+      <td style="${_CST_PLN_TD}"></td></tr>`;
   };
   tabEl.innerHTML = barra + `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
     <thead><tr><th style="${_CST_PLN_TH};text-align:left">Producto</th><th style="${_CST_PLN_TH}">kg/pz</th>
@@ -509,7 +384,7 @@ function cstPlnRender() {
       <th style="${_CST_PLN_TH}">Pz/sem</th><th style="${_CST_PLN_TH}">Kg/sem</th><th style="${_CST_PLN_TH}">HH/sem</th><th style="${_CST_PLN_TH}">Pz período</th><th style="${_CST_PLN_TH}"></th></tr></thead>
     <tbody>${visibles.length ? visibles.map(fila).join('') : `<tr><td colspan="13" style="${_CST_PLN_TD};text-align:left;font-family:inherit;color:var(--cream2)">Ningún producto tiene piezas esta semana.</td></tr>`}</tbody>
     <tfoot id="cstpl-pie"></tfoot></table></div>
-    <div style="font-size:11px;color:var(--cream2);margin-top:6px">Cantidad = piezas que estarán disponibles como producto terminado ese día (en dorado, los días con producción; el domingo no es hábil). Cada cambio se guarda al salir de la celda. Estás viendo la semana ${semAct.n}; las demás se llenan con las pestañas de arriba.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin-top:6px">Cantidad = piezas que estarán disponibles como producto terminado ese día (en dorado, los días con producción; el domingo no es hábil). Solo lectura: lo que se programa en Producción ▸ Programación de la semana. Estás viendo la semana ${semAct.n}; las demás están en las pestañas de arriba.</div>`;
   cstPlnActualizar();
 }
 

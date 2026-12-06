@@ -3,7 +3,8 @@
 // Producción ▸ 📅 Programación de la semana
 //
 // Flujo del planificador:
-//   1. Plan general de la semana (solo lectura): sale de Costos ▸ Programa semanal (cost_plan).
+//   1. Plan general de la semana: el forecast del MPS (botón «Traer forecast del MPS»), guardado en cost_plan.
+//      Costos ▸ Programa semanal es solo un lector de ese plan: aquí se arma, allá se ve.
 //   2. Pedidos por cubrir (pan, galletas y comerciales abiertos con entrega en la semana):
 //      cada línea arranca el DÍA ANTERIOR a la entrega y se puede mover libremente.
 //   3. Programa de la semana = lo pedido manda sobre el plan general. Lo del plan sin pedido
@@ -331,6 +332,19 @@ function prgAplicarLote() {
   if (avisos.excede.length) msg += ` · no cabe en la semana, lo que sobra quedó el sábado: ${avisos.excede.join(', ')}`;
   pmToast(msg, avisos.sinPeso.length || avisos.excede.length ? 'err' : undefined);
 }
+// Costos ▸ Programa semanal ahora es solo lector: el forecast del MPS entra al plan desde aquí (el período es el de la semana que se ve).
+async function prgTraerForecastMps() {
+  if (!pmDB.disponible()) { pmToast('Sin conexión a Supabase', 'err'); return; }
+  const cx = _prgCtx.find(Boolean);
+  if (!cx) { pmToast('Esta semana no tiene un período de Costos: créalo en Costos ▸ Costo laboral', 'err'); return; }
+  try {
+    await cstCfgCargar(); await cstPersonalDatos(); await cstPerCargar(); await cstRutDatos();
+    _cstPerSel = cx.per;
+    await cstPlnCargar();
+  } catch (e) { console.warn('[prgTraerForecastMps]', e.message); pmToast('No se pudieron cargar los datos de Costos: ' + e.message, 'err'); return; }
+  await cstPlnDesdeMps();      // pide confirmación, reemplaza las cantidades de esos productos en el plan y avisa
+  await prgCargarSemana();     // el paso 1 se actualiza con lo nuevo
+}
 function prgRestablecer() {
   if (!confirm('¿Descartar los cambios de esta semana (días movidos, ajustes y extras)?')) return;
   _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; prgGuardar(); prgRender();
@@ -404,7 +418,7 @@ function prgRender() {
   if (_prgCargando) h += '<div class="hint">Cargando pedidos y plan general…</div>';
 
   // 1. Plan general (lectura)
-  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">1 · Plan general de la semana <span class="hint" style="font-weight:400">(solo lectura · Costos ▸ Programa semanal)</span></div>`;
+  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">1 · Plan general de la semana <span class="hint" style="font-weight:400">(el forecast del MPS repartido en los días · Costos ▸ Programa semanal solo lo muestra)</span></div><div style="margin:6px 0 10px"><button class="btn btn-out btn-sm" onclick="prgTraerForecastMps()" title="Reparte las unidades mensuales del MPS (rolling forecast) entre los días del período de Costos y las deja como plan general">📥 Traer forecast del MPS</button></div>`;
   const cPlan = cods.filter(c => prgSuma(R.plan[c]) > 0);
   if (!_prgPlanOk) h += '<div class="hint">No se pudo leer el plan general (sin conexión o sin período de Costos para estas fechas). Igual podés programar con los pedidos.</div>';
   else if (!cPlan.length) h += '<div class="hint">No hay plan general cargado para esta semana.</div>';
