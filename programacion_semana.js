@@ -276,6 +276,59 @@ function prgSetCelda(cod, i, valor, el) {
   if (v === base) delete _prgAjuste[k]; else _prgAjuste[k] = v - base;
   prgGuardar(); prgRender();
 }
+// ── Regla del lote para el forecast ─────────────────────────
+// Lo pedido se produce el día anterior a la entrega (como siempre). Lo que el plan general (rolling forecast)
+// asigna a la semana y NO está cubierto por pedidos ni extras (el faltante) se programa por lotes de masa:
+//   · si cabe en un lote (PRG_LOTE_MASA_G de masa total por pan) → un solo día, el primer día hábil (lunes);
+//   · si no cabe → varios días seguidos desde el lunes, cada uno hasta el tope del lote.
+// Masa = unidades × peso (g) del producto. Escribe ajustes manuales (celdas amarillas), así que se puede revisar y
+// cambiar celda por celda antes de aprobar.
+const PRG_LOTE_MASA_G = 4000;
+function prgPesoDe(cod) {
+  const tp = (G.tiposPan || []).find(p => p.id === cod) || (G.tiposGalleta || []).find(p => p.id === cod);
+  return tp ? (Number(tp.peso) || 0) : 0;
+}
+// Puro (sin DOM): devuelve {cod → [ajuste Lun..Sáb]} y los avisos
+function prgRepartirForecast(R, loteG) {
+  const aj = {}, avisos = { sinPeso: [], excede: [], uno: 0, varios: 0 };
+  R.cods.forEach(c => {
+    const base = [0, 1, 2, 3, 4, 5].map(i => R.pedido[c][i] + R.extra[c][i]);   // lo ya fijo por pedidos y extras
+    let resto = Math.max(0, prgSuma(R.plan[c]) - prgSuma(base));
+    if (!resto) return;
+    const peso = prgPesoDe(c);
+    if (!peso) avisos.sinPeso.push(c);
+    const tope = peso ? Math.max(1, Math.floor(loteG / peso)) : Infinity;        // unidades por lote en un día
+    const v = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 6 && resto > 0; i++) {
+      const lugar = tope - base[i];
+      if (lugar <= 0) continue;
+      const poner = Math.min(resto, lugar);
+      v[i] = poner; resto -= poner;
+    }
+    if (resto > 0) { v[5] += resto; avisos.excede.push(c); }                       // no cabe en la semana: lo que sobra va el sábado
+    aj[c] = v;
+    if (v.filter(x => x > 0).length > 1) avisos.varios++; else avisos.uno++;
+  });
+  return { aj, avisos };
+}
+function prgAplicarLote() {
+  const R = prgCalcularActual();
+  const { aj, avisos } = prgRepartirForecast(R, PRG_LOTE_MASA_G);
+  const cods = Object.keys(aj);
+  if (!cods.length) { pmToast('No hay forecast pendiente: lo pedido ya cubre el plan general', 'err'); return; }
+  if (!confirm(`Se acomoda el forecast pendiente de ${cods.length} producto(s) por lotes de ${PRG_LOTE_MASA_G} g de masa, desde el lunes.\n\nEsto reemplaza los ajustes manuales de esos productos. ¿Continuar?`)) return;
+  cods.forEach(c => {
+    _prgFechas.slice(0, 6).forEach((f, i) => {
+      const k = c + '|' + f;
+      if (aj[c][i] > 0) _prgAjuste[k] = aj[c][i]; else delete _prgAjuste[k];
+    });
+  });
+  prgGuardar(); prgRender();
+  let msg = `Forecast acomodado: ${avisos.uno} en un solo día, ${avisos.varios} en varios días`;
+  if (avisos.sinPeso.length) msg += ` · sin peso en Maestros (se puso en un solo día): ${avisos.sinPeso.join(', ')}`;
+  if (avisos.excede.length) msg += ` · no cabe en la semana, lo que sobra quedó el sábado: ${avisos.excede.join(', ')}`;
+  pmToast(msg, avisos.sinPeso.length || avisos.excede.length ? 'err' : undefined);
+}
 function prgRestablecer() {
   if (!confirm('¿Descartar los cambios de esta semana (días movidos, ajustes y extras)?')) return;
   _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; prgGuardar(); prgRender();
@@ -358,7 +411,7 @@ function prgRender() {
   h += '</div>';
 
   // 3. Programa resultante
-  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">3 · Programa de la semana <span class="hint" style="font-weight:400">(lo pedido manda · podés ajustar cada celda)</span></div>`;
+  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">3 · Programa de la semana <span class="hint" style="font-weight:400">(lo pedido manda · podés ajustar cada celda)</span></div><div style="margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button class="btn btn-out btn-sm" onclick="prgAplicarLote()" title="El forecast que los pedidos no cubren se programa desde el lunes, en un día si cabe en el lote de ${PRG_LOTE_MASA_G} g de masa y en varios si no">🧮 Acomodar forecast por lotes</button><span class="hint">Lo pedido va el día antes · el resto del forecast, por lotes de ${PRG_LOTE_MASA_G} g de masa desde el lunes</span></div>`;
   if (!cods.length) h += '<div class="hint">Todavía no hay nada que programar.</div>';
   else {
     h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}">Falta</th></tr></thead><tbody>`;
