@@ -10,7 +10,7 @@ async function prodCargarDesdeSb(fecha) {
   if (!pmDB.disponible()) return;
   try {
     const rows = await pmDB.get('plan_produccion', { fecha });
-    if (!rows || !rows.length) return;
+    if (!rows) return;
     await _sbProdEnsureMap();
     if (!G.planProduccion) G.planProduccion = {};
     // Limpiar formato viejo (número directo) antes de cargar desde Supabase
@@ -138,18 +138,15 @@ function prodRender(pedsCom = []) {
     <div class="stat"><div class="stat-lbl">Tipos</div><div class="stat-val">${allPids.size}</div></div>
   `;
 
-  // Fill pan selector for adding extras
-  const selAdd = document.getElementById('prod-add-pan');
-  if (selAdd) {
-    selAdd.innerHTML = G.tiposPan.map(p =>
-      `<option value="${p.id}">${p.nombre}</option>`
-    ).join('');
-  }
+  // Consumo de horas del plan (informativo): lo que se ve en «Producir» es lo que se calcula
+  const _vals = {}; [...allPids].forEach(pid => { _vals[pid] = (plan[pid]?.prod ?? byProd[pid]?.pedido) || 0; });
+  prodConsumoRender(_vals);
 
   // Build plan table
   if (!allPids.size) {
     document.getElementById('prod-plan-table').innerHTML =
-      '<div class="ph" style="padding:16px 0"><span class="ph-icon">🔥</span>Sin pedidos para este día — podés agregar productos manualmente abajo</div>';
+      '<div class="ph" style="padding:16px 0"><span class="ph-icon">🔥</span>Nada programado para este día — el plan se arma en Producción ▸ Programación de la semana</div>';
+    prodConsumoRender({});
     return;
   }
 
@@ -182,22 +179,13 @@ function prodRender(pedsCom = []) {
         ${d.pedido || '—'}
       </td>
       <td style="padding:8px 10px;text-align:center;vertical-align:middle">
-        <input type="number" min="0" value="${prodVal}"
-          id="prod-val-${pan.id}"
-          onchange="prodActualizar('${pan.id}')"
-          style="width:72px;padding:6px 8px;background:var(--sf);border:1px solid var(--gold);border-radius:8px;color:var(--gold);font-family:'DM Mono',monospace;font-size:16px;font-weight:700;text-align:center">
+        <div id="prod-val-${pan.id}" style="font-family:'DM Mono',monospace;font-size:18px;font-weight:700;color:var(--gold)">${prodVal}</div>
       </td>
       <td style="padding:8px 10px;text-align:center;vertical-align:middle;font-family:'DM Mono',monospace" title="OP terminadas con fecha de terminación de este día">
         ${hechoDe(pan.id) ? `<div style="font-size:16px;font-weight:700;color:${hechoDe(pan.id) >= prodVal ? '#4caf7d' : 'var(--gold2)'}">✔ ${hechoDe(pan.id)}</div>${prodVal > hechoDe(pan.id) ? `<div style="font-size:10px;color:var(--cream2)">faltan ${prodVal - hechoDe(pan.id)}</div>` : hechoDe(pan.id) > prodVal ? `<div style="font-size:10px;color:var(--blue)">+${hechoDe(pan.id) - prodVal} de más</div>` : ''}` : (prodVal > 0 ? '<span style="color:var(--cream2)">⏳</span>' : '—')}
       </td>
       <td style="padding:8px 10px;vertical-align:middle">
-        <input type="text" value="${nota}" placeholder="Nota..."
-          id="prod-nota-${pan.id}"
-          onchange="prodActualizar('${pan.id}')"
-          style="width:100%;padding:6px 8px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:12px">
-      </td>
-      <td style="padding:8px 6px;vertical-align:middle" class="no-print">
-        <button class="btn btn-red btn-sm" onclick="prodQuitarExtra('${pan.id}')">✕</button>
+        <div style="font-size:12px;color:var(--cream2)">${nota ? pmEsc(nota) : '—'}</div>
       </td>
     </tr>`;
   }).join('');
@@ -211,7 +199,6 @@ function prodRender(pedsCom = []) {
           <th style="padding:7px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.6px;width:90px;color:var(--gold)">Producir</th>
           <th style="padding:7px 10px;text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.6px;width:90px">Hecho</th>
           <th style="padding:7px 10px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px">Nota</th>
-          <th style="width:36px" class="no-print"></th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -221,147 +208,62 @@ function prodRender(pedsCom = []) {
           <td style="padding:8px 10px;text-align:center;font-family:'DM Mono',monospace">${totalPedido}</td>
           <td id="prod-tfoot-total" style="padding:8px 10px;text-align:center;font-family:'DM Mono',monospace;color:var(--gold)">${totalProd}</td>
           <td style="padding:8px 10px;text-align:center;font-family:'DM Mono',monospace;color:#4caf7d">${[...allPids].reduce((s, pid) => s + hechoDe(pid), 0) || '—'}</td>
-          <td colspan="2"></td>
+          <td></td>
         </tr>
       </tfoot>
     </table>`;
 }
 
-function prodActualizar(pid) {
-  const fecha = document.getElementById('prod-date').value || pmHoy();
-  const plan  = prodGetPlan(fecha);
-  const valEl = document.getElementById('prod-val-'  + pid);
-  const notaEl= document.getElementById('prod-nota-' + pid);
-  if (!plan[pid]) plan[pid] = {};
-  if (valEl)  plan[pid].prod = parseInt(valEl.value)||0;
-  if (notaEl) plan[pid].nota = notaEl.value;
-  // Update total stat
-  const allPids = new Set([
-    ...Object.keys(G.pedidosPan.filter(p=>pmFechaProd(p)===fecha).reduce((acc,p)=>{p.lineas.forEach(l=>{acc[l.pid]=1});return acc},{})),
-    ...Object.keys(plan)
-  ]);
-  const totalProd = [...allPids].reduce((s,p2) => s + (plan[p2]?.prod||0), 0);
-  const statEl = document.getElementById('prod-stats');
-  if (statEl) {
-    const cells = statEl.querySelectorAll('.stat');
-    if (cells[2]) cells[2].querySelector('.stat-val').textContent = totalProd + ' ud';
-  }
-  // FIX: el TOTAL del pie de la tabla (tfoot) se calculaba solo en
-  // prodRender() y no se refrescaba al cambiar una cantidad — quedaba
-  // desactualizado hasta guardar (o navegar y volver). Ahora se actualiza
-  // en vivo junto con el total de la tarjeta de arriba.
-  const tfootTotal = document.getElementById('prod-tfoot-total');
-  if (tfootTotal) tfootTotal.textContent = totalProd;
-}
-
-async function prodGuardar() {
-  // Save all current input values to plan before persisting
-  const fecha = document.getElementById('prod-date').value || pmHoy();
-  const plan  = prodGetPlan(fecha);
-  document.querySelectorAll('[id^="prod-val-"]').forEach(el => {
-    const pid = el.id.replace('prod-val-','');
-    // FIX: antes solo se guardaban los productos que ya tenían entrada en
-    // el plan (los que el usuario había tocado). Los panes "sugeridos" por
-    // los pedidos — que se muestran con la cantidad pedida pero sin entrada
-    // en el plan — se ignoraban, y solo se grababa el primero editado.
-    // Ahora todo producto visible en la tabla se guarda. (Un producto
-    // borrado con ✕ ya no está en pantalla: prodQuitarExtra re-renderiza.)
-    if (!plan[pid]) plan[pid] = {};
-    plan[pid].prod = parseInt(el.value)||0;
-  });
-  document.querySelectorAll('[id^="prod-nota-"]').forEach(el => {
-    const pid = el.id.replace('prod-nota-','');
-    if (!plan[pid]) plan[pid] = {};
-    plan[pid].nota = el.value;
-  });
-  pmSave('produccion');
-  pmToast('Plan guardado ✓');
-  // Guardar en Supabase y refrescar
-  await _sbProdEnsureMap();
-  const rows = Object.entries(plan).map(([pid, v]) => {
-    const sbId = _sbProdMap?.[pid];
-    if (!sbId) return null;
-    if ((v.prod || 0) === 0 && !v.nota) return null; // no insertar filas vacías
-    return { fecha, producto_id: sbId, cantidad: v.prod || 0, tipo: 'pedido', nota: v.nota || null };
-  }).filter(Boolean);
-  const mapaProdOk = _sbProdMap && Object.keys(_sbProdMap).length > 0;
-  if (rows.length) {
-    try {
-      await pmDB.planProduccion.guardar(rows, fecha, 'pedido');
-      pmToast(`Plan guardado en Supabase ✓ (${rows.length} productos)`);
-    } catch(e) {
-      pmToast('Error al guardar en Supabase: ' + e.message, 'err');
-      console.warn('[pmDB] plan_produccion upsert:', e.message);
-    }
-  } else if (mapaProdOk) {
-    // SESIÓN 11 fix: el mapa de productos sí cargó bien, así que una lista
-    // vacía es un vaciado INTENCIONAL (todo en 0 / todo borrado) — hay que
-    // avisarle a Supabase para que limpie lo que había antes, si no, el
-    // plan viejo queda "pegado" para siempre.
-    try {
-      await pmDB.planProduccion.guardar([], fecha, 'pedido');
-      pmToast('Plan vaciado en Supabase ✓');
-    } catch(e) {
-      pmToast('Error al vaciar en Supabase: ' + e.message, 'err');
-      console.warn('[pmDB] plan_produccion clear:', e.message);
-    }
-  } else {
-    // El mapa de productos no cargó — no tocamos Supabase para no borrar
-    // por error un plan válido a causa de un fallo temporal de conexión.
-    pmToast('⚠️ Sin productos para guardar en Supabase — mapa de productos vacío', 'err');
-  }
-  await prodRenderConSb();
-  const semCard = document.getElementById('prod-semana-card');
-  if (semCard && semCard.style.display !== 'none') {
-    await new Promise(r => setTimeout(r, 500));
-    await prodSemanaVer();
-  }
-}
-
-async function prodAgregarExtra() {
-  const pid  = document.getElementById('prod-add-pan').value;
-  const cant = parseInt(document.getElementById('prod-add-cant').value)||1;
-  if (!pid) return;
-  const fecha = document.getElementById('prod-date').value || pmHoy();
-  const plan  = prodGetPlan(fecha);
-  if (!plan[pid]) plan[pid] = {};
-  plan[pid].prod = (plan[pid].prod||0) + cant;
-  document.getElementById('prod-add-cant').value = 1;
-  await prodGuardar();
-}
-
-async function prodQuitarExtra(pid) {
-  const fecha = document.getElementById('prod-date').value || pmHoy();
-  const plan  = prodGetPlan(fecha);
-  delete plan[pid];
-  pmSave('produccion');
-  await _sbProdEnsureMap();
-  // Borrar todos los registros del día y reinsertar sin el producto eliminado
-  const token = await (async () => {
-    try { const c = window._sbAuthClient; if (c) { const {data} = await c.auth.getSession(); if (data?.session?.access_token) return data.session.access_token; } } catch(e) {}
-    return 'sb_publishable_pmKVIGa_lNxtzRos-iY_0Q_LXEcj77v';
-  })();
-  const SB_URL = 'https://xmhokxmuxfkfypttvkjz.supabase.co';
-  const hdrs = { 'Content-Type':'application/json', 'apikey': token, 'Authorization': `Bearer ${token}`, 'Prefer': 'return=minimal' };
+// ── Consumo del plan: horas-hombre y horas-máquina (solo informativo) ──
+// Usa el estándar de cada pan (ruta de Costos, cada etapa en su equipo de Ingeniería Industrial): la misma cuenta del plan de capacidad del MPS.
+let _prodConsOk = null, _prodConsTs = 0, _prodConsReq = 0;
+async function prodConsumoCargar() {
+  if (_prodConsOk && Date.now() - _prodConsTs < 300000) return true;   // se refresca cada 5 minutos
   try {
-    await fetch(`${SB_URL}/rest/v1/plan_produccion?fecha=eq.${fecha}&tipo=eq.pedido`, { method:'DELETE', headers: hdrs });
-    const rows = Object.entries(plan).map(([p, v]) => {
-      const sbId = _sbProdMap?.[p];
-      if (!sbId || (v.prod||0) === 0) return null;
-      return { fecha, producto_id: sbId, cantidad: v.prod||0, tipo:'pedido', nota: v.nota||null };
-    }).filter(Boolean);
-    if (rows.length) {
-      await fetch(`${SB_URL}/rest/v1/plan_produccion`, { method:'POST', headers: {...hdrs, 'Prefer':'return=minimal'}, body: JSON.stringify(rows) });
-    }
-    pmToast('Producto eliminado del plan ✓');
-  } catch(e) {
-    pmToast('Error al eliminar: ' + e.message, 'err');
-  }
-  await prodRenderConSb();
+    if (['cstCfgCargar', 'cstRutDatos', 'iqpCargar', 'mpcTasas'].some(f => typeof window[f] !== 'function')) { _prodConsOk = false; return false; }
+    await cstCfgCargar(); await cstRutDatos(); await iqpCargar();
+    _prodConsOk = true; _prodConsTs = Date.now();
+  } catch (e) { console.warn('[prodConsumoCargar]', e.message); _prodConsOk = false; }
+  return _prodConsOk;
+}
+async function prodConsumoRender(vals) {
+  const el = document.getElementById('prod-consumo'); if (!el) return;
+  const req = ++_prodConsReq;
+  const cods = Object.keys(vals).filter(c => vals[c] > 0);
+  if (!cods.length) { el.innerHTML = ''; return; }
+  const caja = t => `<div class="card" style="margin-top:12px"><div class="ctitle">⏱ Consumo del plan <span class="hint" style="font-weight:400">(informativo)</span></div>${t}</div>`;
+  el.innerHTML = caja('<div class="hint">Calculando horas…</div>');
+  const ok = await prodConsumoCargar();
+  if (req !== _prodConsReq) return;
+  if (!ok) { el.innerHTML = caja('<div class="hint">No se pudieron calcular las horas (faltan datos de Costos o de equipos).</div>'); return; }
+  await _sbProdEnsureMap();
+  const { tasas } = mpcTasas();
+  const equipos = (typeof _iqpEq !== 'undefined' ? _iqpEq : []).filter(e => e.activo !== false);
+  let hh = 0; const eq = {}, sin = [], parcial = [];
+  cods.forEach(c => {
+    const uid = _sbProdMap && _sbProdMap[c], t = uid && tasas[uid];
+    if (!t) { sin.push(c); return; }
+    hh += t.hh * vals[c];
+    Object.keys(t.eq).forEach(id => { eq[id] = (eq[id] || 0) + t.eq[id] * vals[c]; });
+    if (t.parcial) parcial.push(c);
+  });
+  const nom = c => ((G.tiposPan || []).find(p => p.id === c) || (G.tiposGalleta || []).find(p => p.id === c) || {}).nombre || c;
+  const f1 = n => _cstNum(n, 1);
+  const filas = equipos.filter(e => eq[e.id] > 0).map(e => {
+    const cap = Number(e.cantidad) * Number(e.horas_dia);
+    const uso = cap > 0 ? eq[e.id] / cap : null;
+    return `<tr><td style="padding:5px 8px;border-bottom:1px solid var(--border)">${pmEsc(e.nombre)}</td><td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;border-bottom:1px solid var(--border)"><b>${f1(eq[e.id])} h</b></td><td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;color:var(--cream2);border-bottom:1px solid var(--border)">${cap > 0 ? f1(cap) + ' h' : '—'}</td><td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;border-bottom:1px solid var(--border);color:${uso !== null && uso > 1 ? 'var(--red)' : 'inherit'}">${uso === null ? '—' : Math.round(uso * 100) + ' %'}${uso !== null && uso > 1 ? ' ⚠️' : ''}</td></tr>`;
+  }).join('');
+  const hmaq = Object.values(eq).reduce((a, b) => a + b, 0);
+  let h = `<div class="stats" style="margin-bottom:10px"><div class="stat"><div class="stat-lbl">Horas-hombre</div><div class="stat-val">${f1(hh)} h</div></div><div class="stat"><div class="stat-lbl">Horas-máquina</div><div class="stat-val">${f1(hmaq)} h</div></div></div>`;
+  h += filas ? `<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:rgba(200,146,42,.1)"><th style="padding:6px 8px;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px">Equipo</th><th style="padding:6px 8px;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:.6px">Horas-máquina</th><th style="padding:6px 8px;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:.6px" title="Cantidad de equipos × horas útiles por día">Capacidad del día</th><th style="padding:6px 8px;text-align:right;font-size:11px;text-transform:uppercase;letter-spacing:.6px">Uso</th></tr></thead><tbody>${filas}</tbody></table>` : '<div class="hint">Ninguna etapa de los panes de este plan está asignada a un equipo (Ingeniería Industrial ▸ Equipos).</div>';
+  if (sin.length) h += `<div class="hint" style="margin-top:8px;color:#b45309">⚠️ Sin estándar (ruta de Costos), no suman horas: ${sin.map(c => pmEsc(nom(c))).join(', ')}</div>`;
+  if (parcial.length) h += `<div class="hint" style="margin-top:6px;color:#b45309">⚠️ Sin peso en Maestros (horas incompletas): ${parcial.map(c => pmEsc(nom(c))).join(', ')}</div>`;
+  h += `<div class="hint" style="margin-top:8px">Horas = piezas del plan × minutos de reloj por pieza del estándar de cada pan; horas-hombre = minutos × personas de la etapa. Es una consulta: no cambia el plan.</div>`;
+  el.innerHTML = caja(h);
 }
 
 function prodPrint() {
-  prodGuardar();
   const fecha = document.getElementById('prod-date').value || pmHoy();
   const card  = document.getElementById('prod-plan-card');
   if (!card) return;

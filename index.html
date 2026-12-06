@@ -368,24 +368,11 @@
   <div class="card" id="prod-plan-card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <div class="ctitle" style="margin-bottom:0">Plan del día</div>
-      <button class="btn btn-gold btn-sm no-print" onclick="prodGuardar()">💾 Guardar plan</button>
+      <span class="no-print" style="font-size:12px;color:var(--cream2)">🔒 Solo lectura · se arma y aprueba en Producción ▸ Programación de la semana</span>
     </div>
     <div id="prod-plan-table"></div>
-    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)" class="no-print">
-      <div style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2);margin-bottom:8px">Agregar producto al plan</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
-        <div style="flex:1;min-width:140px">
-          <label style="font-size:11px;color:var(--cream2)">Tipo de pan</label>
-          <select id="prod-add-pan" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px"></select>
-        </div>
-        <div style="width:90px">
-          <label style="font-size:11px;color:var(--cream2)">A producir</label>
-          <input type="number" id="prod-add-cant" min="1" value="1" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px">
-        </div>
-        <button class="btn btn-out btn-sm" onclick="prodAgregarExtra()" style="padding:9px 14px">+ Agregar</button>
-      </div>
-    </div>
   </div>
+  <div id="prod-consumo" class="no-print"></div>
 
   <!-- Vista semanal (toggle) -->
   <div class="card no-print" id="prod-semana-card" style="display:none">
@@ -2675,7 +2662,7 @@
 
 <script src="comercial.js?v=20261205c"></script>
 
-<script src="produccion.js?v=20261202b"></script>
+<script src="produccion.js?v=20261206a"></script>
 
 <script src="reporte_rango.js?v=20261204d"></script>
 <script src="reportes.js?v=20261205a"></script>
