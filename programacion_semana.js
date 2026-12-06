@@ -266,7 +266,9 @@ function prgSemana(n) { _prgLunes = n === 0 ? prgLunesDe(pmHoy()) : pmSumarDias(
 
 // ── Acciones ────────────────────────────────────────────────
 function prgSetDia(key, iso) { _prgAsig[key] = iso; prgGuardar(); prgRender(); }
-function prgSetCelda(cod, i, valor) {
+let _prgFoco = null;   // celda 'cod|i' donde quedó el cursor al dar Enter: se vuelve a poner tras repintar
+function prgSetCelda(cod, i, valor, el) {
+  _prgFoco = (el && document.activeElement === el) ? cod + '|' + i : null;   // con Enter el cursor sigue en la celda; con Tab/clic se respeta a dónde fue
   const R = prgCalcularActual();
   const f = _prgFechas[i], base = R.pedido[cod][i] + R.extra[cod][i];
   const v = Math.max(0, parseInt(valor, 10) || 0);
@@ -307,6 +309,9 @@ function prgHechoSem(c) { return Object.keys(_prgHecho[c] || {}).reduce((s, f) =
 function prgRender() {
   const el = document.getElementById('prg-main'); if (!el) return;
   if (!_prgFechas.length) { el.innerHTML = ''; return; }
+  // Repintar no debe mover al usuario: se guarda el scroll (vertical y de cada tabla) para ponerlo igual al terminar
+  const _sy = window.scrollY;
+  const _ix = Array.from(el.querySelectorAll('div[style*="overflow-x:auto"]')).map(d => d.scrollLeft);
   const esc = pmEsc;
   const R = prgCalcularActual();
   const cods = prgOrdenarCods(R.cods);
@@ -363,7 +368,7 @@ function prgRender() {
       const celdas = R.prog[c].map((v, i) => {
         const nota = [R.extra[c][i] ? 'extra ' + R.extra[c][i] : '', R.aj[c][i] ? 'ajuste ' + (R.aj[c][i] > 0 ? '+' : '') + R.aj[c][i] : ''].filter(Boolean).join(' · ');
         const marca = R.aj[c][i] || R.extra[c][i];
-        return `<td style="${td};text-align:center"><input type="number" min="0" value="${v}" onchange="prgSetCelda('${esc(c)}',${i},this.value)" style="width:58px;text-align:center;${marca ? 'background:#fef3c7' : ''}" title="${esc(nota || (R.pedido[c][i] ? 'pedidos ' + R.pedido[c][i] : ''))}">${R.plan[c][i] && R.plan[c][i] !== v ? `<div style="font-size:10px;color:#888">plan ${R.plan[c][i]}</div>` : ''}${prgHechoDia(c, i) ? `<div style="font-size:11px;font-weight:700;color:${prgHechoDia(c, i) >= v ? '#15803d' : '#b45309'}" title="OP terminadas ese día">✔ ${prgHechoDia(c, i)}</div>` : ''}</td>`;
+        return `<td style="${td};text-align:center"><input type="number" min="0" value="${v}" onchange="prgSetCelda('${esc(c)}',${i},this.value,this)" data-prg="${esc(c)}|${i}" style="width:58px;text-align:center;${marca ? 'background:#fef3c7' : ''}" title="${esc(nota || (R.pedido[c][i] ? 'pedidos ' + R.pedido[c][i] : ''))}">${R.plan[c][i] && R.plan[c][i] !== v ? `<div style="font-size:10px;color:#888">plan ${R.plan[c][i]}</div>` : ''}${prgHechoDia(c, i) ? `<div style="font-size:11px;font-weight:700;color:${prgHechoDia(c, i) >= v ? '#15803d' : '#b45309'}" title="OP terminadas ese día">✔ ${prgHechoDia(c, i)}</div>` : ''}</td>`;
       }).join('');
       h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}</td>${celdas}<td style="${td};text-align:center;color:#888">${p || '·'}</td><td style="${td};text-align:center"><b>${g}</b></td><td style="${td};text-align:center;color:${d > 0 ? '#b45309' : d < 0 ? '#2563eb' : '#888'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${hh || '·'}</b></td><td style="${td};text-align:center">${g - hh > 0 ? '<span style="color:#b45309">' + (g - hh) + '</span>' : g > 0 ? '✅' : '·'}</td></tr>`;
     });
@@ -392,4 +397,12 @@ function prgRender() {
   h += `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-gold btn-sm" onclick="prgAprobar()" ${_prgTablaOk && !(_prgApr && igual) ? '' : 'disabled'}>✅ Aprobar programación</button><button class="btn btn-out btn-sm" onclick="prgRestablecer()">↺ Descartar cambios</button><span style="font-size:13px">${estado}</span></div>
     <div class="hint" style="margin-top:8px">Al aprobar: queda como el programa de la semana, reescribe el plan general de Costos y fija el plan del día en Producción. Si llegan pedidos nuevos, ajustás y aprobás otra versión.</div>`;
   el.innerHTML = h;
+  // Se devuelve el scroll donde estaba y el cursor a la celda donde se dio Enter (para seguir con el mouse o el teclado)
+  window.scrollTo(window.scrollX, _sy);
+  el.querySelectorAll('div[style*="overflow-x:auto"]').forEach((d, k) => { if (_ix[k]) d.scrollLeft = _ix[k]; });
+  if (_prgFoco) {
+    const inp = Array.from(el.querySelectorAll('input[data-prg]')).find(x => x.dataset.prg === _prgFoco);
+    _prgFoco = null;
+    if (inp) { inp.focus({ preventScroll: true }); inp.select(); }
+  }
 }
