@@ -35,6 +35,7 @@ async function syncGeneral() {
 }
 
 function dashRender() {
+  if (typeof gastosSincSB === 'function') gastosSincSB().then(c => { if (c) dashRender(); });   // los gastos vienen de Supabase
   const fecha = document.getElementById('dash-date').value || pmHoy();
   const x = new Date(fecha+'T12:00:00');
   document.getElementById('dash-label').textContent =

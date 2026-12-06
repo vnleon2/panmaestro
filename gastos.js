@@ -1,4 +1,33 @@
 // ── 💰 GASTOS ──────────────────────────────────────────
+
+// La verdad de los gastos es Supabase. G.gastos es solo la copia de cada aparato (y el celular podía tenerla vacía o vieja:
+// el inicio y la pestaña Gastos salían en ₡0 aunque el reporte, que sí lee de Supabase, los mostraba). Esta función
+// trae los gastos de Supabase y los deja en G.gastos; devuelve true si algo cambió (para repintar).
+let _gasSbT = 0;
+async function gastosSincSB(forzar) {
+  if (typeof pmDB === 'undefined' || !pmDB.disponible()) return false;
+  if (!forzar && Date.now() - _gasSbT < 20000) return false;
+  _gasSbT = Date.now();
+  let rows;
+  try { rows = await pmDB.get('gastos', {}, '*'); } catch (e) { console.warn('[gastos] no se pudo leer de Supabase:', e.message); return false; }
+  if (!Array.isArray(rows)) return false;
+  const locales = G.gastos || [];
+  const porSb = new Map(locales.filter(g => g._sbId != null).map(g => [String(g._sbId), g]));
+  const deSb = rows.map(r => {
+    const l = porSb.get(String(r.id));
+    return { id: l ? l.id : -Number(r.id), fecha: String(r.fecha || '').slice(0, 10), prov: r.proveedor_nom || '', det: r.detalle || '', monto: Number(r.monto) || 0, _sbId: r.id };
+  });
+  // Los que este aparato anotó y aún no tienen _sbId se conservan, salvo que ya estén en Supabase (misma fecha, proveedor y monto)
+  const clave = g => [g.fecha, String(g.prov || '').trim().toLowerCase(), Math.round(g.monto * 100)].join('|');
+  const enSb = new Set(deSb.map(clave));
+  const pendientes = locales.filter(g => g._sbId == null && !enSb.has(clave(g)));
+  const nuevo = [...deSb, ...pendientes];
+  const firma = a => a.map(g => g.id + ':' + (g._sbId == null ? '' : g._sbId) + ':' + g.fecha + ':' + g.monto + ':' + g.prov + ':' + g.det).sort().join('|');
+  if (firma(nuevo) === firma(locales)) return false;
+  G.gastos = nuevo;
+  if (typeof pmSaveLocal === 'function') pmSaveLocal();
+  return true;
+}
 function gastoAdd() {
   const fecha = document.getElementById('g-fecha').value || pmHoy();
   const prov  = document.getElementById('g-prov').value.trim();
@@ -34,6 +63,7 @@ async function gastoCargarAnulados() {
 }
 
 function gastoRender() {
+  gastosSincSB().then(c => { if (c) gastoRender(); });
   const fil = document.getElementById('g-filtro');
   if (fil && !fil.innerHTML) fil.innerHTML = pmfHTML('gas', { onChange: 'gastoRender', estados: [['', 'Vigentes'], ['anulado', 'Anulados']], txt: 'Proveedor o detalle', conservarEstado: true });
   const s = pmfEstado('gas');
