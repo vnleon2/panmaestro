@@ -16,9 +16,12 @@
 // ═══════════════════════════════════════════════════════════════
 
 const PRG_LS = 'pm_prg_borrador_v1';
-const PRG_DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];   // el domingo no es hábil
+const PRG_DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];   // el domingo solo cuenta si se marca «Trabajo el domingo»
 
 let _prgLunes = '';        // lunes (AAAA-MM-DD) de la semana que se ve
+let _prgDom = false;       // ☑ «Trabajo el domingo»: habilita el domingo de esta semana (por defecto apagado)
+let _prgDomExplicito = false;   // true si el usuario ya marcó o desmarcó la casilla en esta semana
+let _prgYaDom = new Set();     // líneas de pedido (lunes de esta semana) que ya se programaron el domingo anterior (versión aprobada de la semana pasada)
 let _prgFechas = [];       // 7 fechas Lun..Dom
 let _prgPlan = {};         // cod → [cantidad Lun..Sáb] (plan general, solo lectura)
 let _prgPlanOk = false;    // true si se pudo leer el plan general
@@ -50,13 +53,16 @@ function prgTxtDia(iso) {
   return DIAS[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
 }
 function prgIdxDia(iso) { return _prgFechas.indexOf(iso); }   // 0..6
+function prgND() { return _prgDom ? 7 : 6; }                  // días que se muestran y cuentan: Lun–Sáb, más el domingo si está marcado
+// ¿La entrega cae en esta semana? Con el domingo marcado también cuenta el lunes siguiente (se produce el domingo)
+function prgEnSemana(iso) { return prgIdxDia(iso) >= 0 || (_prgDom && iso === pmSumarDias(_prgLunes, 7)); }
 
-// Día de arranque por defecto: el anterior a la entrega, dentro de lunes–sábado.
+// Día de arranque por defecto: el anterior a la entrega. El domingo solo si está marcado «Trabajo el domingo»; si no, sábado.
 function prgDiaDefecto(entrega) {
   let f = pmSumarDias(entrega, -1);
   const i = prgIdxDia(f);
-  if (i < 0) return _prgFechas[0];          // la entrega es el lunes: arranca ese mismo día
-  if (i === 6) return _prgFechas[5];        // domingo no hábil → sábado
+  if (i < 0) return _prgFechas[0];          // la entrega es el lunes: arranca ese mismo día (el domingo anterior es de la semana pasada)
+  if (i === 6 && !_prgDom) return _prgFechas[5];   // domingo sin marcar → sábado
   return f;
 }
 
@@ -65,14 +71,15 @@ function prgGuardar() {
   try {
     const t = JSON.parse(localStorage.getItem(PRG_LS) || '{}');
     t[_prgLunes] = { asig: _prgAsig, extras: _prgExtras, ajuste: _prgAjuste, filas: _prgFilas };
+    if (_prgDomExplicito) t[_prgLunes].dom = _prgDom;
     localStorage.setItem(PRG_LS, JSON.stringify(t));
   } catch (e) { /* sin almacenamiento: queda en memoria */ }
 }
 function prgRestaurar() {
-  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = [];
+  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; _prgDom = false; _prgDomExplicito = false;
   try {
     const b = (JSON.parse(localStorage.getItem(PRG_LS) || '{}'))[_prgLunes];
-    if (b) { _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; }
+    if (b) { _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; if (typeof b.dom === 'boolean') { _prgDom = b.dom; _prgDomExplicito = true; } }
   } catch (e) { /* borrador dañado: se ignora */ }
 }
 
@@ -94,32 +101,35 @@ function prgRecogerLineas() {
   grupos.forEach(([tipo, arr, cli, ico]) => {
     (arr || []).forEach(p => {
       const ent = pmFechaProd(p);
-      if (!ent || prgIdxDia(ent) < 0 || pmEstaCerrado(p)) return;
+      if (!ent || !prgEnSemana(ent) || pmEstaCerrado(p)) return;
       (p.lineas || []).forEach((l, i) => {
         if (!l.pid) return;
-        out.push({ key: tipo + ':' + (p._sbId || p.id) + ':' + i, tipo, ico, cli: cli(p), cod: l.pid, cant: Number(l.cant) || 1, entrega: ent });
+        const key = tipo + ':' + (p._sbId || p.id) + ':' + i;
+        if (ent === _prgLunes && _prgYaDom.has(key)) return;   // ya quedó programado el domingo anterior
+        out.push({ key, tipo, ico, cli: cli(p), cod: l.pid, cant: Number(l.cant) || 1, entrega: ent });
       });
     });
   });
   out.sort((a, b) => a.entrega.localeCompare(b.entrega) || a.cli.localeCompare(b.cli, 'es') || a.cod.localeCompare(b.cod, 'es', { numeric: true }));
   return out;
 }
-function prgDiaDe(l) { return _prgAsig[l.key] && prgIdxDia(_prgAsig[l.key]) >= 0 ? _prgAsig[l.key] : prgDiaDefecto(l.entrega); }
+function prgDiaDe(l) { const a = _prgAsig[l.key], i = a ? prgIdxDia(a) : -1; return i >= 0 && i < prgND() ? a : prgDiaDefecto(l.entrega); }
 
 // ── Cálculo del programa (puro, sin DOM) ────────────────────
-// Devuelve {cods, pedido[cod][i], extra[cod][i], aj[cod][i], prog[cod][i], plan[cod][i]} con i = 0..5.
-function prgCalcular(lineas, asigDe, extras, ajuste, plan, fechas) {
-  const z = () => [0, 0, 0, 0, 0, 0];
+// Devuelve {cods, pedido[cod][i], extra[cod][i], aj[cod][i], prog[cod][i], plan[cod][i]} con i = 0..6 (6 = domingo; solo cuenta si nd = 7).
+function prgCalcular(lineas, asigDe, extras, ajuste, plan, fechas, nd) {
+  nd = nd || 7;
+  const z = () => [0, 0, 0, 0, 0, 0, 0];
   const R = { pedido: {}, extra: {}, aj: {}, prog: {}, plan: plan || {} };
   const tocar = c => { ['pedido', 'extra', 'aj', 'prog'].forEach(k => { if (!R[k][c]) R[k][c] = z(); }); if (!R.plan[c]) R.plan[c] = z(); };
   Object.keys(R.plan).forEach(tocar);
-  lineas.forEach(l => { const i = fechas.indexOf(asigDe(l)); if (i < 0 || i > 5) return; tocar(l.cod); R.pedido[l.cod][i] += l.cant; });
-  extras.forEach(e => { const i = fechas.indexOf(e.fecha); if (i < 0 || i > 5) return; tocar(e.cod); R.extra[e.cod][i] += Number(e.cant) || 0; });
+  lineas.forEach(l => { const i = fechas.indexOf(asigDe(l)); if (i < 0 || i >= nd) return; tocar(l.cod); R.pedido[l.cod][i] += l.cant; });
+  extras.forEach(e => { const i = fechas.indexOf(e.fecha); if (i < 0 || i >= nd) return; tocar(e.cod); R.extra[e.cod][i] += Number(e.cant) || 0; });
   Object.keys(ajuste).forEach(k => {
     const [c, f] = k.split('|'); const i = fechas.indexOf(f);
-    if (i < 0 || i > 5) return; tocar(c); R.aj[c][i] += Number(ajuste[k]) || 0;
+    if (i < 0 || i >= nd) return; tocar(c); R.aj[c][i] += Number(ajuste[k]) || 0;
   });
-  Object.keys(R.prog).forEach(c => { for (let i = 0; i < 6; i++) R.prog[c][i] = Math.max(0, R.pedido[c][i] + R.extra[c][i] + R.aj[c][i]); });
+  Object.keys(R.prog).forEach(c => { for (let i = 0; i < 7; i++) R.prog[c][i] = Math.max(0, R.pedido[c][i] + R.extra[c][i] + R.aj[c][i]); });
   R.cods = Object.keys(R.prog);
   return R;
 }
@@ -153,7 +163,7 @@ async function prgCargarPlan() {
     const inv = {}; Object.keys(_sbProdMap || {}).forEach(c => { inv[_sbProdMap[c]] = c; });
     const pers = (await pmDB.get('cost_periodos', {})) || [];
     const cache = {};
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       const iso = _prgFechas[i];
       const cand = pers.filter(p => p.inicio <= iso && iso <= p.fin)
         .sort((a, b) => (a.estado === 'aprobado' ? 0 : 1) - (b.estado === 'aprobado' ? 0 : 1) || b.version - a.version)[0];
@@ -167,7 +177,7 @@ async function prgCargarPlan() {
       cache[cand.id].forEach(r => {
         if (Number(r.semana) !== sem.n || Number(r.dia) !== dia) return;
         const cod = inv[r.producto_id]; if (!cod) return;
-        if (!_prgPlan[cod]) _prgPlan[cod] = [0, 0, 0, 0, 0, 0];
+        if (!_prgPlan[cod]) _prgPlan[cod] = [0, 0, 0, 0, 0, 0, 0];
         _prgPlan[cod][i] += Number(r.cantidad) || 0;
       });
     }
@@ -187,10 +197,13 @@ async function prgCargarSemana() {
   // El catálogo de panes y galletas de este aparato puede estar corto o viejo (solo se refresca al abrir Maestros): se trae de Supabase
   try { if (typeof panCargarSb === 'function') await panCargarSb(); if (typeof gallCargarSb === 'function') await gallCargarSb(); } catch (e) { console.warn('[prg] catálogo:', e.message); }
   try {
-    await Promise.all(_prgFechas.map(f => Promise.all([ppCargarPorEntrega(f), pcCargarPorEntrega(f)])));
+    await Promise.all(_prgFechas.concat([pmSumarDias(_prgLunes, 7)]).map(f => Promise.all([ppCargarPorEntrega(f), pcCargarPorEntrega(f)])));   // + el lunes siguiente (se produce el domingo si está marcado)
   } catch (e) { console.warn('[prg] pedidos:', e.message); }
   await prgCargarPlan();
   await prgCargarAprobado();
+  await prgCargarDomAnterior();
+  // Si la semana ya tiene algo en domingo (plan general o versión aprobada) y no se tocó la casilla, el domingo se muestra solo
+  if (!_prgDomExplicito && (Object.values(_prgPlan).some(a => Number(a[6]) > 0) || Object.values((_prgApr && _prgApr.resumen) || {}).some(a => Number(a[6]) > 0))) _prgDom = true;
   _prgHecho = await prgCargarHecho(_prgFechas[0], _prgFechas[6]);
   await prgCargarMes();
   _prgLineas = prgRecogerLineas();
@@ -212,6 +225,18 @@ async function prgCargarMes() {
     Object.keys(h).forEach(c => { _prgHechoMes[c] = prgSuma(Object.values(h[c])); });
   } catch (e) { console.warn('[prgCargarMes]', e.message); }
 }
+// Pedidos del lunes de esta semana que la semana pasada ya dejó programados el domingo (versión aprobada): no se repiten aquí
+async function prgCargarDomAnterior() {
+  _prgYaDom = new Set();
+  if (!pmDB.disponible()) return;
+  try {
+    const dom = pmSumarDias(_prgLunes, -1);
+    const pr = ((await pmDB.get('prg_programas', { lunes: pmSumarDias(_prgLunes, -7), estado: 'aprobado' })) || []).sort((a, b) => b.version - a.version)[0];
+    if (!pr) return;
+    const det = (await pmDB.get('prg_detalle', { programa_id: pr.id, origen: 'pedido' })) || [];
+    det.forEach(d => { if (String(d.fecha_prod).slice(0, 10) === dom && d.ref_pedido) _prgYaDom.add(d.ref_pedido); });
+  } catch (e) { console.warn('[prgCargarDomAnterior]', e.message); }
+}
 async function prgCargarAprobado() {
   _prgApr = null; _prgTablaOk = true;
   if (!pmDB.disponible()) return;
@@ -226,8 +251,8 @@ function prgIgualAprobado(R) {
   const a = _prgApr.resumen || {};
   const cods = new Set(Object.keys(a).concat(R.cods));
   for (const c of cods) {
-    const x = a[c] || [0, 0, 0, 0, 0, 0], y = R.prog[c] || [0, 0, 0, 0, 0, 0];
-    for (let i = 0; i < 6; i++) if ((Number(x[i]) || 0) !== (Number(y[i]) || 0)) return false;
+    const x = a[c] || [0, 0, 0, 0, 0, 0, 0], y = R.prog[c] || [0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 7; i++) if ((Number(x[i]) || 0) !== (Number(y[i]) || 0)) return false;
   }
   return true;
 }
@@ -237,7 +262,8 @@ async function prgAprobar() {
   if (!pmDB.disponible()) { pmToast('Sin conexión a Supabase', 'err'); return; }
   const R = prgCalcularActual();
   if (!R.cods.some(c => prgSuma(R.prog[c]) > 0)) { pmToast('No hay nada programado para aprobar', 'err'); return; }
-  const faltaPlan = _prgCtx.filter(Boolean).length < 6;
+  const nd = (_prgApr && Object.values(_prgApr.resumen || {}).some(a => Number(a[6]) > 0)) ? 7 : prgND();   // si la versión aprobada tenía domingo, se reescribe (queda vacío si ya no)
+  const faltaPlan = _prgCtx.filter(Boolean).length < prgND();
   const msg = `¿Aprobar el programa de la semana?\n\n• Reemplaza el plan general de Costos de esta semana${faltaPlan ? ' (OJO: algunos días no tienen período de Costos y no se actualizarán)' : ''}.\n• Fija el plan del día en Producción.${_prgApr ? '\n• Sustituye la versión ' + _prgApr.version + ' ya aprobada.' : ''}`;
   if (!confirm(msg)) return;
   let pid = null, cerrada = false;
@@ -261,7 +287,7 @@ async function prgAprobar() {
     Object.keys(_prgAjuste).forEach(k => { const [c, f] = k.split('|'); if (uuid(c) && _prgAjuste[k]) det.push(fila({ fecha_prod: f, producto_id: uuid(c), cantidad: _prgAjuste[k], origen: 'ajuste', motivo: 'ajuste manual' })); });
     if (det.length) await pmDB.insert('prg_detalle', det, false);
     // 3. plan general (cost_plan): cada día se reescribe completo
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < nd; i++) {
       const cx = _prgCtx[i]; if (!cx) continue;
       const viejas = (_prgCostRows[cx.per] || []).filter(r => Number(r.semana) === cx.n && Number(r.dia) === cx.dia).map(r => r.id);
       if (viejas.length) await pmDB.hardDeleteMany('cost_plan', viejas);
@@ -270,7 +296,7 @@ async function prgAprobar() {
     }
     // 4. plan del día (Producción)
     if (!G.planProduccion) G.planProduccion = {};
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < nd; i++) {
       const f = _prgFechas[i];
       const filas = R.cods.filter(c => R.prog[c][i] > 0).map(c => ({ fecha: f, producto_id: uuid(c), cantidad: R.prog[c][i], tipo: 'pedido', nota: 'Programación semana ' + _prgLunes + ' v' + version }));
       await pmDB.planProduccion.guardar(filas, f, 'pedido');
@@ -292,6 +318,12 @@ async function prgAprobar() {
 function prgSemana(n) { _prgLunes = n === 0 ? prgLunesDe(pmHoy()) : pmSumarDias(_prgLunes, 7 * n); prgCargarSemana(); }
 
 // ── Acciones ────────────────────────────────────────────────
+// ☑ «Trabajo el domingo»: apagado la semana es de lunes a sábado; encendido el domingo es otro día de producción
+function prgSetDom(v) {
+  _prgDom = !!v; _prgDomExplicito = true;
+  _prgLineas = prgRecogerLineas();   // con el domingo marcado entran los pedidos del lunes siguiente
+  prgGuardar(); prgRender();
+}
 function prgSetDia(key, iso) { _prgAsig[key] = iso; prgGuardar(); prgRender(); }
 let _prgFoco = null;   // celda 'cod|i' donde quedó el cursor al dar Enter: se vuelve a poner tras repintar
 function prgSetCelda(cod, i, valor, el) {
@@ -320,13 +352,13 @@ function prgPesoDe(cod) {
 function prgRepartirForecast(R, loteG) {
   const aj = {}, avisos = { sinPeso: [], excede: [], uno: 0, varios: 0 };
   R.cods.forEach(c => {
-    const base = [0, 1, 2, 3, 4, 5].map(i => R.pedido[c][i] + R.extra[c][i]);   // lo ya fijo por pedidos y extras
+    const base = [0, 1, 2, 3, 4, 5, 6].map(i => R.pedido[c][i] + R.extra[c][i]);   // lo ya fijo por pedidos y extras (domingo incluido)
     let resto = Math.max(0, prgSuma(R.plan[c]) - prgSuma(base));
     if (!resto) return;
     const peso = prgPesoDe(c);
     if (!peso) avisos.sinPeso.push(c);
     const tope = peso ? Math.max(1, Math.floor(loteG / peso)) : Infinity;        // unidades por lote en un día
-    const v = [0, 0, 0, 0, 0, 0];
+    const v = [0, 0, 0, 0, 0, 0, 0];
     for (let i = 0; i < 6 && resto > 0; i++) {
       const lugar = tope - base[i];
       if (lugar <= 0) continue;
@@ -412,19 +444,20 @@ function prgRestablecer() {
 }
 function prgQuitarExtra(id) { _prgExtras = _prgExtras.filter(e => e.id !== id); prgGuardar(); prgRender(); }
 function prgCalcularActual() {
-  const R = prgCalcular(_prgLineas, prgDiaDe, _prgExtras, _prgAjuste, JSON.parse(JSON.stringify(_prgPlan)), _prgFechas);
+  const R = prgCalcular(_prgLineas, prgDiaDe, _prgExtras, _prgAjuste, JSON.parse(JSON.stringify(_prgPlan)), _prgFechas, prgND());
+  if (prgND() < 7) Object.keys(R.plan).forEach(c => { R.plan[c][6] = 0; });   // sin domingo, el plan del domingo no cuenta
   // lo que el usuario agregó a mano aparece aunque esté en cero
   _prgFilas.forEach(c => {
     if (R.prog[c]) return;
-    ['pedido', 'extra', 'aj', 'prog'].forEach(k => { R[k][c] = [0, 0, 0, 0, 0, 0]; });
-    if (!R.plan[c]) R.plan[c] = [0, 0, 0, 0, 0, 0];
+    ['pedido', 'extra', 'aj', 'prog'].forEach(k => { R[k][c] = [0, 0, 0, 0, 0, 0, 0]; });
+    if (!R.plan[c]) R.plan[c] = [0, 0, 0, 0, 0, 0, 0];
     R.cods.push(c);
   });
   // lo producido sin estar programado también se ve (aparece con programado 0)
   Object.keys(_prgHecho).forEach(c => {
     if (R.prog[c]) return;
-    ['pedido', 'extra', 'aj', 'prog'].forEach(k => { R[k][c] = [0, 0, 0, 0, 0, 0]; });
-    if (!R.plan[c]) R.plan[c] = [0, 0, 0, 0, 0, 0];
+    ['pedido', 'extra', 'aj', 'prog'].forEach(k => { R[k][c] = [0, 0, 0, 0, 0, 0, 0]; });
+    if (!R.plan[c]) R.plan[c] = [0, 0, 0, 0, 0, 0, 0];
     R.cods.push(c);
   });
   return R;
@@ -455,6 +488,7 @@ function prgRender() {
     <b style="font-size:15px">Semana del ${titulo}${esActual ? ' · en curso' : ''}</b>
     <button class="btn btn-out btn-sm" onclick="prgSemana(1)">Siguiente ›</button>
     ${esActual ? '' : '<button class="btn btn-out btn-sm" onclick="prgSemana(0)">Esta semana</button>'}
+    <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;padding:3px 10px;border:1px solid ${_prgDom ? '#15803d' : 'var(--border,#ddd)'};border-radius:6px;${_prgDom ? 'background:#d4f1dd' : ''}" title="Habilita el domingo como día de producción de esta semana. Apagado: la semana va de lunes a sábado"><input type="checkbox" ${_prgDom ? 'checked' : ''} onchange="prgSetDom(this.checked)"> Trabajo el domingo</label>
     <span style="flex:1"></span>${pmOrdenSelHTML('prg', 'codigo', 'prgOrdenar')}</div>`;
   if (_prgCargando) h += '<div class="hint">Cargando pedidos y plan general…</div>';
 
@@ -464,20 +498,20 @@ function prgRender() {
   if (!_prgPlanOk) h += '<div class="hint">No se pudo leer el plan general (sin conexión o sin período de Costos para estas fechas). Igual podés programar con los pedidos.</div>';
   else if (!cPlan.length) h += '<div class="hint">No hay plan general cargado para esta semana.</div>';
   else {
-    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Total</th></tr></thead><tbody>`;
-    cPlan.forEach(c => { h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}</td>${R.plan[c].map(v => `<td style="${td};text-align:center;color:${v ? 'inherit' : '#bbb'}">${v || '·'}</td>`).join('')}<td style="${td};text-align:center"><b>${prgSuma(R.plan[c])}</b></td></tr>`; });
+    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, prgND()).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Total</th></tr></thead><tbody>`;
+    cPlan.forEach(c => { h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}</td>${R.plan[c].slice(0, prgND()).map(v => `<td style="${td};text-align:center;color:${v ? 'inherit' : '#bbb'}">${v || '·'}</td>`).join('')}<td style="${td};text-align:center"><b>${prgSuma(R.plan[c])}</b></td></tr>`; });
     h += '</tbody></table></div>';
   }
   h += '</div>';
 
   // 2. Pedidos por cubrir
-  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">2 · Pedidos por cubrir <span class="hint" style="font-weight:400">(abiertos, con entrega esta semana · el día de producción arranca el día anterior)</span></div>`;
+  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">2 · Pedidos por cubrir <span class="hint" style="font-weight:400">(abiertos, con entrega esta semana · el día de producción arranca el día anterior${_prgDom ? ' · con el domingo marcado, los pedidos del lunes siguiente se producen el domingo' : ''})</span></div>`;
   if (!_prgLineas.length) h += '<div class="hint">No hay pedidos abiertos con entrega en esta semana.</div>';
   else {
     h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Cliente</th><th style="${th};text-align:left">Producto</th><th style="${th}">Cant.</th><th style="${th}">Entrega</th><th style="${th}">Producir el</th></tr></thead><tbody>`;
     _prgLineas.forEach(l => {
       const dia = prgDiaDe(l), alerta = dia >= l.entrega;
-      const opts = _prgFechas.slice(0, 6).map(f => `<option value="${f}" ${f === dia ? 'selected' : ''}>${prgTxtDia(f)}</option>`).join('');
+      const opts = _prgFechas.slice(0, prgND()).map(f => `<option value="${f}" ${f === dia ? 'selected' : ''}>${prgTxtDia(f)}</option>`).join('');
       h += `<tr><td style="${td}">${l.ico} ${esc(l.cli)}</td><td style="${td}">${esc(l.cod)} · ${esc(prgNombre(l.cod))}</td><td style="${td};text-align:center">${l.cant}</td><td style="${td};text-align:center">${prgTxtDia(l.entrega)}</td>
         <td style="${td};text-align:center"><select onchange="prgSetDia('${esc(l.key)}',this.value)" style="width:auto">${opts}</select>${alerta ? ' <span title="Se produce el mismo día de la entrega o después" style="color:#b45309">⚠️</span>' : ''}</td></tr>`;
     });
@@ -490,12 +524,12 @@ function prgRender() {
     <div style="margin:0 0 10px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="font-size:12px;flex:2 1 300px">➕ Agregar un código a producir (escribe parte del nombre o el código)<br>${pmPickHTML({ id: 'prg-add', items: prgItemsAgregar(), value: '', ph: 'Buscar pan o galleta…', cb: v => prgAgregarFila(v) })}</div>${pmOrdenSelHTML('prg', 'codigo', 'prgOrdenar')}<button class="btn ${_prgVista === 'prog' ? 'btn-gold' : 'btn-out'} btn-sm" onclick="prgVista('prog')" title="Esconde los códigos que solo tienen propuesta y no programaste; tócalo otra vez para ver todos">${_prgVista === 'prog' ? '👁 Solo lo programado (' + (cods.length - prgFilasVisibles(R, cods).length) + ' ocultos) · ver todos' : '👁 Ver solo lo programado'}</button><button class="btn ${_prgVista === 'sinprog' ? 'btn-gold' : 'btn-out'} btn-sm" onclick="prgVista('sinprog')" title="Los códigos con propuesta (plan) que todavía no tienen nada programado: los que faltan por escribir; tócalo otra vez para ver todos">${_prgVista === 'sinprog' ? '📝 Con propuesta sin programar · ver todos' : '📝 Con propuesta sin programar (' + cods.filter(c => prgSinProgramar(R, c)).length + ')'}</button></div>`;
   if (!cods.length) h += '<div class="hint">Todavía no hay nada que programar.</div>';
   else {
-    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}" title="Programado de la semana menos lo hecho en la semana">Falta sem.</th><th style="${th};border-left:2px solid #d9c9a3" title="Rolling forecast del mes (la corrección si existe; si no, el budget)">Forecast ${prgMesTxt()}</th><th style="${th}" title="OP terminadas en el mes">Producido mes</th><th style="${th}" title="Forecast del mes menos lo producido en el mes">Por producir mes</th></tr></thead><tbody>`;
+    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, prgND()).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}" title="Programado de la semana menos lo hecho en la semana">Falta sem.</th><th style="${th};border-left:2px solid #d9c9a3" title="Rolling forecast del mes (la corrección si existe; si no, el budget)">Forecast ${prgMesTxt()}</th><th style="${th}" title="OP terminadas en el mes">Producido mes</th><th style="${th}" title="Forecast del mes menos lo producido en el mes">Por producir mes</th></tr></thead><tbody>`;
     const tot = { plan: 0, prog: 0, hecho: 0, fc: 0, pm: 0, pf: 0 };
     const visibles = prgFilasVisibles(R, cods);
     visibles.forEach(c => {
       const p = prgSuma(R.plan[c]), g = prgSuma(R.prog[c]), d = g - p, hh = prgHechoSem(c); tot.plan += p; tot.prog += g; tot.hecho += hh;
-      const celdas = R.prog[c].map((v, i) => {
+      const celdas = R.prog[c].slice(0, prgND()).map((v, i) => {
         const nota = [R.extra[c][i] ? 'extra ' + R.extra[c][i] : '', R.aj[c][i] ? 'ajuste ' + (R.aj[c][i] > 0 ? '+' : '') + R.aj[c][i] : ''].filter(Boolean).join(' · ');
         const marca = R.aj[c][i] || R.extra[c][i];
         const color = marca ? PRG_BEIGE : (R.pedido[c][i] > 0 ? PRG_VERDE : '');   // beige = lo escribiste tú · verde = viene de pedidos
@@ -509,7 +543,7 @@ function prgRender() {
     });
     if (!visibles.length) h += `<tr><td colspan="15" style="${td};color:#888">${_prgVista === 'sinprog' ? 'No queda ninguno con propuesta sin programar. ✅' : 'Nada programado todavía: escribe una cantidad en una celda, agrega un código o toca «ver todos».'}</td></tr>`;
     const dd = tot.prog - tot.plan;
-    h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5].map(i => `<td style="${td};text-align:center"><b>${visibles.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${tot.hecho}</b></td><td style="${td};text-align:center">${Math.max(0, tot.prog - tot.hecho)}</td><td style="${td};text-align:center;border-left:2px solid #d9c9a3"><b>${tot.fc}</b></td><td style="${td};text-align:center;color:#15803d"><b>${tot.pm}</b></td><td style="${td};text-align:center"><b>${tot.pf}</b></td></tr>`;
+    h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5, 6].slice(0, prgND()).map(i => `<td style="${td};text-align:center"><b>${visibles.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${tot.hecho}</b></td><td style="${td};text-align:center">${Math.max(0, tot.prog - tot.hecho)}</td><td style="${td};text-align:center;border-left:2px solid #d9c9a3"><b>${tot.fc}</b></td><td style="${td};text-align:center;color:#15803d"><b>${tot.pm}</b></td><td style="${td};text-align:center"><b>${tot.pf}</b></td></tr>`;
     h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · <span style="background:#d4f1dd;padding:1px 6px;border-radius:4px">verde</span> = viene de pedidos (el día anterior a la entrega) · <span style="background:#f1e4c8;padding:1px 6px;border-radius:4px">beige</span> = lo escribiste tú · ✔ = producido (OP terminadas, por su fecha de terminación) · Forecast / Producido / Por producir son del mes completo. Con un filtro puesto los totales son de las filas que ves.</div>`;
   }
   h += '</div>';

@@ -26,7 +26,9 @@ let _cstPlnSolo = false;  // true = mostrar solo los productos con producción e
 
 const CST_PLN_DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const CST_PLN_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const CST_PLN_NO_HABIL = [6];   // posiciones (0 = lunes) de los días que no se trabajan: el domingo no es hábil, no se planea ni cuenta
+const CST_PLN_NO_HABIL = [6];   // posiciones (0 = lunes) de los días que no se planean por defecto (el reparto del forecast no usa el domingo). Si Producción ▸ Programación de la semana programa el domingo, ese día SÍ se ve y se cuenta
+// Overtime: trabajar el domingo no es overtime por sí solo. Solo son horas extra las que pasan de 48 h de trabajo en la semana (por persona).
+const CST_PLN_TOPE_SEM_H = 48;
 const CST_PLN_MAX_SEM = 6;
 const CST_PLN_OK = 85;   // % de uso hasta el cual la capacidad se considera holgada
 const _CST_PLN_COL = { ok: '#2f855a', medio: '#b7791f', alto: 'var(--red)' };
@@ -39,6 +41,19 @@ function _cstPlnIso(ms) {
 }
 function _cstPlnCorto(iso) { const p = String(iso).split('-'); return parseInt(p[2], 10) + ' ' + CST_PLN_MESES[parseInt(p[1], 10) - 1]; }
 
+// ¿El día cuenta en el plan? Los hábiles sí; el domingo (no hábil) solo si está dentro del período: lo que se programe ahí se ve y se cuenta
+function _cstPlnDiaCuenta(s, i) { return !!(s.activos[i] || (CST_PLN_NO_HABIL.includes(i) && s.dentro && s.dentro[i])); }
+// Personas activas de la nómina (para el tope de 48 h por persona); 0 si la nómina no está cargada
+function _cstPlnPersonas() {
+  try { return (typeof _cstColabs !== 'undefined' && Array.isArray(_cstColabs) ? _cstColabs : []).filter(c => c.activo !== false).length; } catch (e) { return 0; }
+}
+// Overtime de una semana: horas-hombre del plan por encima de 48 h × personas. null si no se puede medir.
+function cstPlnOvertime(hh) {
+  const n = _cstPlnPersonas();
+  if (!(n > 0) || hh === null || hh === undefined || isNaN(hh)) return null;
+  const tope = CST_PLN_TOPE_SEM_H * n;
+  return { n, tope, exceso: Math.max(0, hh - tope), porPersona: hh / n };
+}
 // Semanas de lunes a domingo que tocan el período. Cada una: n (1...), fechas[7], activos[7]
 // (el día cae dentro del período) y las puntas con su rótulo.
 function cstPlnSemanasLista(inicio, fin) {
@@ -53,7 +68,8 @@ function cstPlnSemanasLista(inicio, fin) {
     if (lista.length >= CST_PLN_MAX_SEM) { recortado = true; break; }
     const fechas = [0, 1, 2, 3, 4, 5, 6].map(i => _cstPlnIso(lunes + i * 86400000));
     const activos = [0, 1, 2, 3, 4, 5, 6].map(i => { const m = lunes + i * 86400000; return m >= a && m <= b && !CST_PLN_NO_HABIL.includes(i); });
-    lista.push({ n: lista.length + 1, fechas, activos, diasAct: activos.filter(Boolean).length, ini: fechas[0], fin: fechas[6] });
+    const dentro = [0, 1, 2, 3, 4, 5, 6].map(i => { const m = lunes + i * 86400000; return m >= a && m <= b; });   // el día cae dentro del período (hábil o no)
+    lista.push({ n: lista.length + 1, fechas, activos, dentro, diasAct: activos.filter(Boolean).length, ini: fechas[0], fin: fechas[6] });
     lunes += 7 * 86400000;
   }
   return { lista, recortado };
@@ -135,7 +151,7 @@ function cstPlnCalc(ids, cant, semanas, tarifas, sel) {
     Object.keys(cons).forEach(dId => { f.hhPz += cons[dId].hh; });
 
     semanas.forEach((s, i) => {
-      const dias = [1, 2, 3, 4, 5, 6, 7].map(d => (s.activos[d - 1] ? cant(id, s.n, d) : 0));
+      const dias = [1, 2, 3, 4, 5, 6, 7].map(d => (_cstPlnDiaCuenta(s, d - 1) ? cant(id, s.n, d) : 0));
       const pz = suma(dias);
       const esSel = s.n === sel;
       f.pzTot += pz;
@@ -350,7 +366,7 @@ function cstPlnRender() {
   if (pills) pills.innerHTML = lista.map(s => `<button class="pill ${s.n === _cstPlnSem ? 'on' : ''}" onclick="cstPlnSemana(${s.n})">Sem ${s.n} · ${pmEsc(_cstPlnRangoTxt(s))}</button>`).join('');
 
   // Esta hoja es SOLO LECTURA: el plan se arma en Producción ▸ Programación de la semana (al aprobarla reescribe esto).
-  const tieneProd = id => [1, 2, 3, 4, 5, 6, 7].some(d => semAct.activos[d - 1] && _cstPlnCant(id, semAct.n, d) > 0);
+  const tieneProd = id => [1, 2, 3, 4, 5, 6, 7].some(d => _cstPlnDiaCuenta(semAct, d - 1) && _cstPlnCant(id, semAct.n, d) > 0);
   const visibles = _cstPlnSolo ? _cstPlnIds.filter(tieneProd) : _cstPlnIds;
   const ocultos = _cstPlnIds.length - visibles.length;
   const barra = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
@@ -365,8 +381,9 @@ function cstPlnRender() {
   const fila = id => {
     const p = _cstPlnProd(id);
     const celdas = [1, 2, 3, 4, 5, 6, 7].map(d => {
-      if (!semAct.activos[d - 1]) return `<td style="${_CST_PLN_TD};padding:3px 4px;background:#F8FAFC;color:#CBD5E0;text-align:center" title="${CST_PLN_NO_HABIL.includes(d - 1) ? 'Domingo: no es día hábil' : 'Fuera del período'}">·</td>`;
+      if (!_cstPlnDiaCuenta(semAct, d - 1)) return `<td style="${_CST_PLN_TD};padding:3px 4px;background:#F8FAFC;color:#CBD5E0;text-align:center" title="Fuera del período">·</td>`;
       const v = _cstPlnCant(id, semAct.n, d);
+      if (CST_PLN_NO_HABIL.includes(d - 1) && !(v > 0)) return `<td style="${_CST_PLN_TD};padding:3px 4px;background:#F8FAFC;color:#CBD5E0;text-align:center" title="Domingo sin producción programada">·</td>`;
       return `<td style="${_CST_PLN_TD};padding:3px 4px;${v > 0 ? _CST_PLN_CON : 'color:#CBD5E0'}">${v > 0 ? _cstNum(v, 0) : '·'}</td>`;
     }).join('');
     return `<tr>
@@ -380,11 +397,11 @@ function cstPlnRender() {
   };
   tabEl.innerHTML = barra + `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
     <thead><tr><th style="${_CST_PLN_TH};text-align:left">Producto</th><th style="${_CST_PLN_TH}">kg/pz</th>
-      ${CST_PLN_DIAS.map((d, i) => `<th style="${_CST_PLN_TH};${semAct.activos[i] ? '' : 'opacity:.4'}">${d}<div style="font-size:10px;letter-spacing:0;text-transform:none">${pmEsc(_cstPlnCorto(semAct.fechas[i]))}</div></th>`).join('')}
+      ${CST_PLN_DIAS.map((d, i) => `<th style="${_CST_PLN_TH};${_cstPlnDiaCuenta(semAct, i) ? '' : 'opacity:.4'}">${d}<div style="font-size:10px;letter-spacing:0;text-transform:none">${pmEsc(_cstPlnCorto(semAct.fechas[i]))}</div></th>`).join('')}
       <th style="${_CST_PLN_TH}">Pz/sem</th><th style="${_CST_PLN_TH}">Kg/sem</th><th style="${_CST_PLN_TH}">HH/sem</th><th style="${_CST_PLN_TH}">Pz período</th><th style="${_CST_PLN_TH}"></th></tr></thead>
     <tbody>${visibles.length ? visibles.map(fila).join('') : `<tr><td colspan="13" style="${_CST_PLN_TD};text-align:left;font-family:inherit;color:var(--cream2)">Ningún producto tiene piezas esta semana.</td></tr>`}</tbody>
     <tfoot id="cstpl-pie"></tfoot></table></div>
-    <div style="font-size:11px;color:var(--cream2);margin-top:6px">Cantidad = piezas que estarán disponibles como producto terminado ese día (en dorado, los días con producción; el domingo no es hábil). Solo lectura: lo que se programa en Producción ▸ Programación de la semana. Estás viendo la semana ${semAct.n}; las demás están en las pestañas de arriba.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin-top:6px">Cantidad = piezas que estarán disponibles como producto terminado ese día (en dorado, los días con producción; el domingo solo aparece si Producción lo programó). Solo lectura: lo que se programa en Producción ▸ Programación de la semana. Estás viendo la semana ${semAct.n}; las demás están en las pestañas de arriba.</div>`;
   cstPlnActualizar();
 }
 
@@ -437,13 +454,14 @@ function cstPlnActualizar() {
   if (sems) {
     const hayHoras = r.deptos.some(d => d.horas !== null || CST_TAS_HORAS.includes(d.t.driver_codigo));
     sems.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
-      <thead><tr><th style="${_CST_PLN_TH};text-align:left">Semana</th><th style="${_CST_PLN_TH};text-align:left">Fechas</th><th style="${_CST_PLN_TH}">Piezas</th><th style="${_CST_PLN_TH}">Kg de masa</th><th style="${_CST_PLN_TH}">Horas-hombre</th>${hayHoras ? `<th style="${_CST_PLN_TH}">Horas de horno</th>` : ''}</tr></thead>
+      <thead><tr><th style="${_CST_PLN_TH};text-align:left">Semana</th><th style="${_CST_PLN_TH};text-align:left">Fechas</th><th style="${_CST_PLN_TH}">Piezas</th><th style="${_CST_PLN_TH}">Kg de masa</th><th style="${_CST_PLN_TH}">Horas-hombre</th><th style="${_CST_PLN_TH}" title="Solo es overtime lo que pasa de ${CST_PLN_TOPE_SEM_H} h de trabajo en la semana por persona. Trabajar el domingo no es overtime por sí solo.">Overtime (h)</th>${hayHoras ? `<th style="${_CST_PLN_TH}">Horas de horno</th>` : ''}</tr></thead>
       <tbody>${r.porSemana.map(x => `<tr style="cursor:pointer;${x.s.n === _cstPlnSem ? 'background:#FFF8E6' : ''}" onclick="cstPlnSemana(${x.s.n})">
         <td style="${_CST_PLN_TD};text-align:left;font-family:inherit">Semana ${x.s.n}${x.s.diasAct < 7 - CST_PLN_NO_HABIL.length ? ` <span style="font-size:10px;color:var(--cream2)">(${x.s.diasAct} días)</span>` : ''}</td>
         <td style="${_CST_PLN_TD};text-align:left;font-family:inherit">${pmEsc(_cstPlnRangoTxt(x.s))}</td>
-        <td style="${_CST_PLN_TD}">${_cstPlnFmt(x.pz, 1)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(x.kg, 2)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(x.hh, 2)}</td>${hayHoras ? `<td style="${_CST_PLN_TD}">${_cstPlnFmt(x.horas, 2)}</td>` : ''}</tr>`).join('')}
+        <td style="${_CST_PLN_TD}">${_cstPlnFmt(x.pz, 1)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(x.kg, 2)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(x.hh, 2)}</td>${(() => { const o = cstPlnOvertime(x.hh); return o ? `<td style="${_CST_PLN_TD};${o.exceso > 0 ? 'color:#B45309;font-weight:600' : 'color:#15803D'}" title="${_cstPlnFmt(o.porPersona, 1)} h por persona (${o.n} personas activas) · tope ${o.tope} h">${o.exceso > 0 ? _cstPlnFmt(o.exceso, 1) : '0 ✓'}</td>` : `<td style="${_CST_PLN_TD};color:#CBD5E0" title="Falta la nómina para medir el tope de ${CST_PLN_TOPE_SEM_H} h por persona">—</td>`; })()}${hayHoras ? `<td style="${_CST_PLN_TD}">${_cstPlnFmt(x.horas, 2)}</td>` : ''}</tr>`).join('')}
         <tr style="font-weight:600"><td style="${_CST_PLN_TD};text-align:left;font-family:inherit" colspan="2">Total del período</td>
-        <td style="${_CST_PLN_TD}">${_cstPlnFmt(r.pzMes, 1)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(r.kgMes, 2)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(r.hhMes, 2)}</td>${hayHoras ? `<td style="${_CST_PLN_TD}">${_cstPlnFmt(r.porSemana.reduce((a, x) => a + x.horas, 0), 2)}</td>` : ''}</tr></tbody></table></div>`;
+        <td style="${_CST_PLN_TD}">${_cstPlnFmt(r.pzMes, 1)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(r.kgMes, 2)}</td><td style="${_CST_PLN_TD}">${_cstPlnFmt(r.hhMes, 2)}</td><td style="${_CST_PLN_TD}">${(() => { const t = r.porSemana.map(x => cstPlnOvertime(x.hh)); return t.every(Boolean) ? _cstPlnFmt(t.reduce((a, o) => a + o.exceso, 0), 1) : '—'; })()}</td>${hayHoras ? `<td style="${_CST_PLN_TD}">${_cstPlnFmt(r.porSemana.reduce((a, x) => a + x.horas, 0), 2)}</td>` : ''}</tr></tbody></table></div>
+      <div style="font-size:11px;color:var(--cream2);margin-top:6px">Overtime = horas-hombre de la semana que pasan de ${CST_PLN_TOPE_SEM_H} h por persona (tope = ${CST_PLN_TOPE_SEM_H} h × personas activas de la nómina). Trabajar el domingo no es overtime por sí solo: solo cuenta si la semana completa excede las ${CST_PLN_TOPE_SEM_H} h.</div>`;
   }
 
   // avisos
