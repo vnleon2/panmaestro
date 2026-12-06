@@ -680,7 +680,9 @@ function _hjpHojaHTML(plan) {
   // (es la receta con la MASA TOTAL; si hay lotes con visto bueno, siguen sus páginas por lote)
   // Documentos de la receta con la masa total y, si se cambió, la relación del levain de esta hoja
   const docsTotal = g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel);
-  const porReceta = plan.grupos.map(g => `<section class="hjp-rec">
+  // Con UN solo lote aprobado, la página TOTAL sería idéntica a «LOTE 1 DE 1»: se imprime solo la del lote.
+  const unSoloLote = g => { const e = hjpEstado(g); return e.aprobado && e.lotes.length === 1; };
+  const porReceta = plan.grupos.map(g => unSoloLote(g) ? _hjpLotesHTML(g, tituloRec) : `<section class="hjp-rec">
     ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado ? 'TOTAL' : '')}
     <div class="hjp-meta">
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
