@@ -176,6 +176,8 @@ async function prgCargarSemana() {
   _prgFechas = [0, 1, 2, 3, 4, 5, 6].map(i => pmSumarDias(_prgLunes, i));
   prgRestaurar();
   _prgCargando = true; prgRender();
+  // El catálogo de panes y galletas de este aparato puede estar corto o viejo (solo se refresca al abrir Maestros): se trae de Supabase
+  try { if (typeof panCargarSb === 'function') await panCargarSb(); if (typeof gallCargarSb === 'function') await gallCargarSb(); } catch (e) { console.warn('[prg] catálogo:', e.message); }
   try {
     await Promise.all(_prgFechas.map(f => Promise.all([ppCargarPorEntrega(f), pcCargarPorEntrega(f)])));
   } catch (e) { console.warn('[prg] pedidos:', e.message); }
@@ -333,6 +335,24 @@ function prgRestablecer() {
   if (!confirm('¿Descartar los cambios de esta semana (días movidos, ajustes y extras)?')) return;
   _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; prgGuardar(); prgRender();
 }
+// Lista de «Algo no pedido»: todos los panes y galletas activos del catálogo, filtrable por código o nombre
+function _prgNorm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+function prgProdsExtra(filtro) {
+  const ws = _prgNorm(filtro).split(/\s+/).filter(Boolean);
+  const cods = prgOrdenarCods(((G.tiposPan || []).map(p => p.id)).concat((G.tiposGalleta || []).map(p => p.id)));
+  return cods.filter(c => ws.every(w => _prgNorm(c + ' ' + prgNombre(c)).includes(w)));
+}
+function prgOpcionesExtra(filtro) {
+  const l = prgProdsExtra(filtro), esc = pmEsc;
+  const cab = `<option value="">— ${filtro && filtro.trim() ? l.length + ' coincidencia' + (l.length === 1 ? '' : 's') : 'Elegí un producto (' + l.length + ')'} —</option>`;
+  return cab + l.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(prgNombre(c))}</option>`).join('');
+}
+// Filtra mientras se escribe, sin repintar la pantalla (no pierde el foco ni el scroll); con texto deja elegido el primero
+function prgBuscarExtra(txt) {
+  const sel = document.getElementById('prg-x-prod'); if (!sel) return;
+  sel.innerHTML = prgOpcionesExtra(txt);
+  if (txt.trim()) { const o = sel.querySelector('option[value]:not([value=""])'); if (o) sel.value = o.value; }
+}
 function prgAgregarExtra() {
   const cod = document.getElementById('prg-x-prod').value, fecha = document.getElementById('prg-x-dia').value;
   const cant = parseInt(document.getElementById('prg-x-cant').value, 10) || 0;
@@ -432,10 +452,11 @@ function prgRender() {
   h += '</div>';
 
   // Extras sin pedido
-  const todos = prgOrdenarCods(((G.tiposPan || []).map(p => p.id)).concat((G.tiposGalleta || []).map(p => p.id)));
   h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">➕ Algo no pedido <span class="hint" style="font-weight:400">(pan para la casa, prueba experimental…)</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
-      <label style="font-size:12px">Producto<br><select id="prg-x-prod" style="width:auto">${todos.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(prgNombre(c))}</option>`).join('')}</select></label>
+      <div style="font-size:12px;flex:2 1 260px">Producto<br>
+        <input type="search" id="prg-x-buscar" placeholder="Buscar por código o nombre…" oninput="prgBuscarExtra(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('prg-x-cant').focus();document.getElementById('prg-x-cant').select();}" style="width:100%;margin-bottom:4px">
+        <select id="prg-x-prod" style="width:100%">${prgOpcionesExtra('')}</select></div>
       <label style="font-size:12px">Día<br><select id="prg-x-dia" style="width:auto">${_prgFechas.slice(0, 6).map(f => `<option value="${f}">${prgTxtDia(f)}</option>`).join('')}</select></label>
       <label style="font-size:12px">Cantidad<br><input id="prg-x-cant" type="number" min="1" value="1" style="width:70px"></label>
       <label style="font-size:12px">Motivo<br><input id="prg-x-motivo" type="text" placeholder="Para la casa / prueba…" style="width:200px"></label>
