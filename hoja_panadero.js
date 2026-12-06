@@ -612,6 +612,15 @@ const _HJP_CSS = `
 .hjp-meta b{font-size:14px}
 .hjp-aj{border:1px solid #B26A00;background:#FFF4E0;color:#7A4800;padding:4px 8px;margin:0 0 4px;font-size:11px}
 .hjp-err{border:1px solid #B3261E;color:#B3261E;padding:6px 9px;margin:8px 0;font-size:12px}
+.hjp-lvx{font-size:21px;font-weight:800;margin:22px 0 6px;letter-spacing:.01em}
+.hjp-lvb{font-size:34px;font-weight:800;line-height:1.15;margin:10px 0}
+.hjp-lvt{width:100%;border-collapse:collapse;margin-top:8px}
+.hjp-lvt th,.hjp-lvt td{border:2px solid #111418;padding:10px 14px;font-size:24px;font-weight:800;text-align:left}
+.hjp-lvt th{background:#E9EAEC;font-size:14px}
+.hjp-lvt td.n,.hjp-lvt th.n{text-align:right;white-space:nowrap;font-family:'Courier New',monospace}
+.hjp-lvt td.ck{width:60px;text-align:center}
+.hjp-lvt tr.tot td{background:#E9EAEC}
+.hjp-lvu{font-size:13px;color:#4A5058;margin-top:12px}
 .hjp-obs{border:1px solid #111418;margin-top:14px;min-height:70px;padding:6px 9px;font-size:10px;color:#4A5058}
 @media (max-width:640px){.hjp-meta{grid-template-columns:repeat(2,1fr)}.hjp-meta div:nth-child(2){border-right:none}.hjp-meta div{border-bottom:1px solid #111418}}
 `;
@@ -684,7 +693,63 @@ function _hjpHojaHTML(plan) {
     <div class="hjp-obs">Observaciones</div>
   </section>${_hjpLotesHTML(g, tituloRec)}`).join('');
 
-  return resumen + porReceta;
+  return resumen + _hjpLevainPaginasHTML(plan, encabezado, fecha) + porReceta;
+}
+
+// ═══════════════════════════════════════════════════════════
+// LEVAIN REQUERIDO POR LA HOJA
+// Suma, por cada levain DISTINTO (misma fórmula: relación y harinas/masa madre), lo que piden todas las recetas
+// de la hoja con sus lotes y la relación ajustada. Un levain de centeno y otro de integral salen por separado.
+// ═══════════════════════════════════════════════════════════
+function hjpLevainsRequeridos(plan) {
+  const mapa = new Map();
+  ((plan && plan.grupos) || []).forEach(g => {
+    const docs = hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel);
+    docs.filter(d => d.tipo === 'masa_madre').forEach(d => {
+      const nombre = String(d.titulo || '').replace(/^[^·]*· ?/, '').trim() || 'Levain';
+      const lineas = d.lineas || [];
+      const key = _hjpNorm(nombre) + '|' + lineas.map(l => _hjpNorm(l.ingrediente)).sort().join('|');
+      let lv = mapa.get(key);
+      if (!lv) { lv = { nombre, lineas: lineas.map(l => ({ ingrediente: l.ingrediente, g: 0 })), recetas: [], totalG: 0, rel: hjpRelacion(d) }; mapa.set(key, lv); }
+      lineas.forEach(l => {
+        const x = lv.lineas.find(y => _hjpNorm(y.ingrediente) === _hjpNorm(l.ingrediente));
+        const q = Number(l.cant_std_g) || 0;
+        if (x) x.g += q;
+        lv.totalG += q;
+      });
+      if (!lv.recetas.includes(g.recCode)) lv.recetas.push(g.recCode);
+    });
+  });
+  return [...mapa.values()];
+}
+
+// Aviso en pantalla, antes de emitir: cuánto levain hay que dejar listo.
+function _hjpLevainResumenHTML(plan) {
+  const lvs = hjpLevainsRequeridos(plan);
+  if (!lvs.length) return '';
+  return `<div class="card" style="margin-bottom:8px"><div style="font-weight:700;margin-bottom:4px">🥖 Levain que necesitas preparar para esta hoja</div>` +
+    lvs.map(lv => `<div style="font-size:13px;margin-top:3px"><b>${pmEsc(lv.nombre)} · ${opgF(lv.totalG)} g</b> — ${lv.lineas.map(l => pmEsc(l.ingrediente) + ' ' + opgF(l.g) + ' g').join(' · ')} <span class="hjp-mu">(${lv.recetas.map(pmEsc).join(', ')})</span></div>`).join('') +
+    `</div>`;
+}
+
+// Página(s) de la hoja impresa: una por levain distinto, con letra grande.
+function _hjpLevainPaginasHTML(plan, encabezado, fecha) {
+  return hjpLevainsRequeridos(plan).map(lv => {
+    const filas = lv.lineas.map(l => `<tr><td>${pmEsc(l.ingrediente)}</td><td class="n">${opgF(l.g)} g</td><td class="ck"></td></tr>`).join('');
+    return `<section class="hjp-rec">
+    ${encabezado('HOJA DEL PANADERO · LEVAIN', 'Levain a preparar', fecha)}
+    <div class="hjp-lvx">PARA COMPLETAR ESTA HOJA DE MANUFACTURA TIENE QUE PREPARAR:</div>
+    <div class="hjp-lvb">LEVAIN ${pmEsc(lv.nombre)}</div>
+    <div class="hjp-lvb">CANTIDAD TOTAL: ${opgF(lv.totalG)} g</div>
+    <div class="hjp-lvx">Y LO PREPARA MEZCLANDO ESTOS MATERIALES:</div>
+    <table class="hjp-lvt"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
+      ${filas}
+      <tr class="tot"><td>Total</td><td class="n">${opgF(lv.totalG)} g</td><td></td></tr>
+    </tbody></table>
+    <div class="hjp-lvu">Se usa en: ${lv.recetas.map(pmEsc).join(' · ')}</div>
+    <div class="hjp-obs">Observaciones</div>
+  </section>`;
+  }).join('');
 }
 
 // Fórmula 1 : 3 : 2.4 para mostrar
@@ -901,6 +966,7 @@ function hjpPintarRes() {
   }
   el.innerHTML = probl +
     (avisos.length ? `<div class="card hjp-mu">ℹ️ ${avisos.map(pmEsc).join('<br>ℹ️ ')}</div>` : '') +
+    _hjpLevainResumenHTML(plan) +
     _hjpPanelHTML(plan) +
     `<div class="hjp-hoja">${_hjpHojaHTML(plan)}</div>`;
   _hjpSincOPs(plan);
