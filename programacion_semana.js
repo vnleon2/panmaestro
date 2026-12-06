@@ -24,7 +24,12 @@ let _prgPlan = {};         // cod → [cantidad Lun..Sáb] (plan general, solo l
 let _prgPlanOk = false;    // true si se pudo leer el plan general
 let _prgLineas = [];       // líneas de pedido por cubrir
 let _prgAsig = {};         // key de línea → fecha de producción
-let _prgExtras = [];       // {id, cod, fecha, cant, motivo}
+let _prgExtras = [];       // {id, cod, fecha, cant, motivo} (los de antes; ahora lo escrito a mano en las celdas es ajuste)
+let _prgFilas = [];        // códigos que el usuario agregó a la tabla a mano (aparecen aunque estén en cero)
+let _prgMes = '';          // 'AAAA-MM' del mes que se compara (el de la mayoría de los días de la semana)
+let _prgFcMes = {};        // cod → rolling forecast del mes (corrección si existe; si no, budget)
+let _prgFcFuente = {};     // cod → 'forecast' | 'budget' | 'real'
+let _prgHechoMes = {};     // cod → unidades producidas en el mes (OP terminadas)
 let _prgAjuste = {};       // 'cod|fecha' → delta manual (piezas)
 let _prgCargando = false;
 let _prgCtx = [];          // por día 0..5: {per, n, dia} del cost_plan que lo cubre
@@ -57,15 +62,15 @@ function prgDiaDefecto(entrega) {
 function prgGuardar() {
   try {
     const t = JSON.parse(localStorage.getItem(PRG_LS) || '{}');
-    t[_prgLunes] = { asig: _prgAsig, extras: _prgExtras, ajuste: _prgAjuste };
+    t[_prgLunes] = { asig: _prgAsig, extras: _prgExtras, ajuste: _prgAjuste, filas: _prgFilas };
     localStorage.setItem(PRG_LS, JSON.stringify(t));
   } catch (e) { /* sin almacenamiento: queda en memoria */ }
 }
 function prgRestaurar() {
-  _prgAsig = {}; _prgExtras = []; _prgAjuste = {};
+  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = [];
   try {
     const b = (JSON.parse(localStorage.getItem(PRG_LS) || '{}'))[_prgLunes];
-    if (b) { _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; }
+    if (b) { _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; }
   } catch (e) { /* borrador dañado: se ignora */ }
 }
 
@@ -185,8 +190,25 @@ async function prgCargarSemana() {
   await prgCargarPlan();
   await prgCargarAprobado();
   _prgHecho = await prgCargarHecho(_prgFechas[0], _prgFechas[6]);
+  await prgCargarMes();
   _prgLineas = prgRecogerLineas();
   _prgCargando = false; prgRender();
+}
+// Rolling forecast del mes y lo producido en el mes por código (para ver cuánto falta). El mes es el de la mayoría de los días de la semana.
+async function prgCargarMes() {
+  _prgMes = (_prgFechas[3] || _prgFechas[0]).slice(0, 7); _prgFcMes = {}; _prgFcFuente = {}; _prgHechoMes = {};
+  if (!pmDB.disponible()) return;
+  try {
+    await _sbProdEnsureMap();
+    const inv = {}; Object.keys(_sbProdMap || {}).forEach(c => { inv[_sbProdMap[c]] = c; });
+    if (typeof mpfDemandaMes === 'function') {
+      const d = await mpfDemandaMes(_prgMes);
+      Object.keys(d).forEach(pid => { const c = inv[pid]; if (c) { _prgFcMes[c] = Number(d[pid].un) || 0; _prgFcFuente[c] = d[pid].fuente; } });
+    }
+    const [y, m] = _prgMes.split('-').map(Number);
+    const h = await prgCargarHecho(_prgMes + '-01', _prgMes + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0'));
+    Object.keys(h).forEach(c => { _prgHechoMes[c] = prgSuma(Object.values(h[c])); });
+  } catch (e) { console.warn('[prgCargarMes]', e.message); }
 }
 async function prgCargarAprobado() {
   _prgApr = null; _prgTablaOk = true;
@@ -345,40 +367,42 @@ async function prgTraerForecastMps() {
   await cstPlnDesdeMps();      // pide confirmación, reemplaza las cantidades de esos productos en el plan y avisa
   await prgCargarSemana();     // el paso 1 se actualiza con lo nuevo
 }
+const PRG_VERDE = 'background:#d4f1dd';   // celda que viene de pedidos
+const PRG_BEIGE = 'background:#f1e4c8';   // celda que escribió el usuario
+function prgMesTxt() {
+  const m = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const [y, n] = (_prgMes || '').split('-').map(Number);
+  return n ? m[n - 1] + ' ' + y : 'mes';
+}
+// Opciones del selector de «Agregar un código a producir»: todos los panes y galletas activos, ordenados por código o por nombre
+function prgItemsAgregar() {
+  const modo = pmOrdenGet('prg', 'codigo');
+  const todos = (G.tiposPan || []).concat(G.tiposGalleta || []);
+  return todos.map(t => ({ v: t.id, label: t.id + ' · ' + prgNombre(t.id), orden: modo === 'nombre' ? prgNombre(t.id) : t.id }));
+}
+// Agregar un código a producir: aparece una fila con las celdas en cero y el cursor en el lunes; lo que escribas queda en beige
+function prgAgregarFila(cod) {
+  if (!cod) return;
+  if (!_prgFilas.includes(cod)) _prgFilas.push(cod);
+  prgGuardar();
+  _prgFoco = cod + '|0';
+  prgRender();
+}
+function prgQuitarFila(cod) { _prgFilas = _prgFilas.filter(c => c !== cod); prgGuardar(); prgRender(); }
 function prgRestablecer() {
   if (!confirm('¿Descartar los cambios de esta semana (días movidos, ajustes y extras)?')) return;
-  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; prgGuardar(); prgRender();
-}
-// Lista de «Algo no pedido»: todos los panes y galletas activos del catálogo, filtrable por código o nombre
-function _prgNorm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
-function prgProdsExtra(filtro) {
-  const ws = _prgNorm(filtro).split(/\s+/).filter(Boolean);
-  const cods = prgOrdenarCods(((G.tiposPan || []).map(p => p.id)).concat((G.tiposGalleta || []).map(p => p.id)));
-  return cods.filter(c => ws.every(w => _prgNorm(c + ' ' + prgNombre(c)).includes(w)));
-}
-function prgOpcionesExtra(filtro) {
-  const l = prgProdsExtra(filtro), esc = pmEsc;
-  const cab = `<option value="">— ${filtro && filtro.trim() ? l.length + ' coincidencia' + (l.length === 1 ? '' : 's') : 'Elegí un producto (' + l.length + ')'} —</option>`;
-  return cab + l.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(prgNombre(c))}</option>`).join('');
-}
-// Filtra mientras se escribe, sin repintar la pantalla (no pierde el foco ni el scroll); con texto deja elegido el primero
-function prgBuscarExtra(txt) {
-  const sel = document.getElementById('prg-x-prod'); if (!sel) return;
-  sel.innerHTML = prgOpcionesExtra(txt);
-  if (txt.trim()) { const o = sel.querySelector('option[value]:not([value=""])'); if (o) sel.value = o.value; }
-}
-function prgAgregarExtra() {
-  const cod = document.getElementById('prg-x-prod').value, fecha = document.getElementById('prg-x-dia').value;
-  const cant = parseInt(document.getElementById('prg-x-cant').value, 10) || 0;
-  const motivo = (document.getElementById('prg-x-motivo').value || '').trim();
-  if (!cod || !cant || cant < 1) { pmToast('Elegí el producto y una cantidad', 'err'); return; }
-  if (!motivo) { pmToast('Escribí el motivo (para casa, prueba…)', 'err'); return; }
-  _prgExtras.push({ id: 'x' + Date.now(), cod, fecha, cant, motivo });
-  prgGuardar(); prgRender();
+  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; prgGuardar(); prgRender();
 }
 function prgQuitarExtra(id) { _prgExtras = _prgExtras.filter(e => e.id !== id); prgGuardar(); prgRender(); }
 function prgCalcularActual() {
   const R = prgCalcular(_prgLineas, prgDiaDe, _prgExtras, _prgAjuste, JSON.parse(JSON.stringify(_prgPlan)), _prgFechas);
+  // lo que el usuario agregó a mano aparece aunque esté en cero
+  _prgFilas.forEach(c => {
+    if (R.prog[c]) return;
+    ['pedido', 'extra', 'aj', 'prog'].forEach(k => { R[k][c] = [0, 0, 0, 0, 0, 0]; });
+    if (!R.plan[c]) R.plan[c] = [0, 0, 0, 0, 0, 0];
+    R.cods.push(c);
+  });
   // lo producido sin estar programado también se ve (aparece con programado 0)
   Object.keys(_prgHecho).forEach(c => {
     if (R.prog[c]) return;
@@ -445,38 +469,34 @@ function prgRender() {
   h += '</div>';
 
   // 3. Programa resultante
-  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">3 · Programa de la semana <span class="hint" style="font-weight:400">(lo pedido manda · podés ajustar cada celda)</span></div><div style="margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button class="btn btn-out btn-sm" onclick="prgAplicarLote()" title="El forecast que los pedidos no cubren se programa desde el lunes, en un día si cabe en el lote de ${PRG_LOTE_MASA_G} g de masa y en varios si no">🧮 Acomodar forecast por lotes</button><span class="hint">Lo pedido va el día antes · el resto del forecast, por lotes de ${PRG_LOTE_MASA_G} g de masa desde el lunes</span></div>`;
+  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">3 · Programa de la semana <span class="hint" style="font-weight:400">(lo pedido manda · podés ajustar cada celda)</span></div><div style="margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button class="btn btn-out btn-sm" onclick="prgAplicarLote()" title="El forecast que los pedidos no cubren se programa desde el lunes, en un día si cabe en el lote de ${PRG_LOTE_MASA_G} g de masa y en varios si no">🧮 Acomodar forecast por lotes</button><span class="hint">Lo pedido va el día antes · el resto del forecast, por lotes de ${PRG_LOTE_MASA_G} g de masa desde el lunes</span></div>
+    <div style="margin:0 0 10px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="font-size:12px;flex:2 1 300px">➕ Agregar un código a producir (escribe parte del nombre o el código)<br>${pmPickHTML({ id: 'prg-add', items: prgItemsAgregar(), value: '', ph: 'Buscar pan o galleta…', cb: v => prgAgregarFila(v) })}</div>${pmOrdenSelHTML('prg', 'codigo', 'prgOrdenar')}</div>`;
   if (!cods.length) h += '<div class="hint">Todavía no hay nada que programar.</div>';
   else {
-    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}">Falta</th></tr></thead><tbody>`;
-    const tot = { plan: 0, prog: 0, hecho: 0 };
+    h += `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">Producto</th>${_prgFechas.slice(0, 6).map((f, i) => `<th style="${th}">${PRG_DIAS[i]}<br><span style="font-weight:400;color:#888">${prgTxtDia(f).split(' ')[1]}</span></th>`).join('')}<th style="${th}">Plan</th><th style="${th}">Programado</th><th style="${th}">Dif.</th><th style="${th}">Hecho</th><th style="${th}" title="Programado de la semana menos lo hecho en la semana">Falta sem.</th><th style="${th};border-left:2px solid #d9c9a3" title="Rolling forecast del mes (la corrección si existe; si no, el budget)">Forecast ${prgMesTxt()}</th><th style="${th}" title="OP terminadas en el mes">Producido mes</th><th style="${th}" title="Forecast del mes menos lo producido en el mes">Por producir mes</th></tr></thead><tbody>`;
+    const tot = { plan: 0, prog: 0, hecho: 0, fc: 0, pm: 0, pf: 0 };
     cods.forEach(c => {
       const p = prgSuma(R.plan[c]), g = prgSuma(R.prog[c]), d = g - p, hh = prgHechoSem(c); tot.plan += p; tot.prog += g; tot.hecho += hh;
       const celdas = R.prog[c].map((v, i) => {
         const nota = [R.extra[c][i] ? 'extra ' + R.extra[c][i] : '', R.aj[c][i] ? 'ajuste ' + (R.aj[c][i] > 0 ? '+' : '') + R.aj[c][i] : ''].filter(Boolean).join(' · ');
         const marca = R.aj[c][i] || R.extra[c][i];
-        return `<td style="${td};text-align:center"><input type="number" min="0" value="${v}" onchange="prgSetCelda('${esc(c)}',${i},this.value,this)" data-prg="${esc(c)}|${i}" style="width:58px;text-align:center;${marca ? 'background:#fef3c7' : ''}" title="${esc(nota || (R.pedido[c][i] ? 'pedidos ' + R.pedido[c][i] : ''))}">${R.plan[c][i] && R.plan[c][i] !== v ? `<div style="font-size:10px;color:#888">plan ${R.plan[c][i]}</div>` : ''}${prgHechoDia(c, i) ? `<div style="font-size:11px;font-weight:700;color:${prgHechoDia(c, i) >= v ? '#15803d' : '#b45309'}" title="OP terminadas ese día">✔ ${prgHechoDia(c, i)}</div>` : ''}</td>`;
+        const color = marca ? PRG_BEIGE : (R.pedido[c][i] > 0 ? PRG_VERDE : '');   // beige = lo escribiste tú · verde = viene de pedidos
+        return `<td style="${td};text-align:center"><input type="number" min="0" value="${v}" onchange="prgSetCelda('${esc(c)}',${i},this.value,this)" data-prg="${esc(c)}|${i}" style="width:58px;text-align:center;${color}" title="${esc(nota || (R.pedido[c][i] ? 'pedidos ' + R.pedido[c][i] : ''))}">${R.plan[c][i] && R.plan[c][i] !== v ? `<div style="font-size:10px;color:#888">plan ${R.plan[c][i]}</div>` : ''}${prgHechoDia(c, i) ? `<div style="font-size:11px;font-weight:700;color:${prgHechoDia(c, i) >= v ? '#15803d' : '#b45309'}" title="OP terminadas ese día">✔ ${prgHechoDia(c, i)}</div>` : ''}</td>`;
       }).join('');
-      h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}</td>${celdas}<td style="${td};text-align:center;color:#888">${p || '·'}</td><td style="${td};text-align:center"><b>${g}</b></td><td style="${td};text-align:center;color:${d > 0 ? '#b45309' : d < 0 ? '#2563eb' : '#888'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${hh || '·'}</b></td><td style="${td};text-align:center">${g - hh > 0 ? '<span style="color:#b45309">' + (g - hh) + '</span>' : g > 0 ? '✅' : '·'}</td></tr>`;
+      const fc = _prgFcMes[c], pmes = _prgHechoMes[c] || 0, pf = fc > 0 ? Math.max(0, fc - pmes) : null;
+      tot.pm += pmes; if (fc > 0) { tot.fc += fc; tot.pf += pf; }
+      const colMes = `<td style="${td};text-align:center;border-left:2px solid #d9c9a3" title="${esc(_prgFcFuente[c] ? 'Fuente: ' + _prgFcFuente[c] : 'Sin forecast ni budget en el mes')}">${fc > 0 ? fc : '—'}</td><td style="${td};text-align:center;color:#15803d">${pmes || '·'}</td><td style="${td};text-align:center">${pf === null ? '—' : pf > 0 ? '<b style="color:#b45309">' + pf + '</b>' : '✅'}</td>`;
+      const quitar = _prgFilas.includes(c) && !g ? ` <button class="btn btn-out btn-sm" style="padding:0 6px" title="Quitar de la tabla" onclick="prgQuitarFila('${esc(c)}')">✕</button>` : '';
+      h += `<tr><td style="${td}">${esc(c)} · ${esc(prgNombre(c))}${quitar}</td>${celdas}<td style="${td};text-align:center;color:#888">${p || '·'}</td><td style="${td};text-align:center"><b>${g}</b></td><td style="${td};text-align:center;color:${d > 0 ? '#b45309' : d < 0 ? '#2563eb' : '#888'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${hh || '·'}</b></td><td style="${td};text-align:center">${g - hh > 0 ? '<span style="color:#b45309">' + (g - hh) + '</span>' : g > 0 ? '✅' : '·'}</td>${colMes}</tr>`;
     });
     const dd = tot.prog - tot.plan;
-    h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5].map(i => `<td style="${td};text-align:center"><b>${cods.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${tot.hecho}</b></td><td style="${td};text-align:center">${Math.max(0, tot.prog - tot.hecho)}</td></tr>`;
-    h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · celdas amarillas = ajuste manual o extra · ✔ = producido (OP terminadas, por su fecha de terminación).</div>`;
+    h += `<tr><td style="${td}"><b>Total</b></td>${[0, 1, 2, 3, 4, 5].map(i => `<td style="${td};text-align:center"><b>${cods.reduce((s, c) => s + R.prog[c][i], 0)}</b></td>`).join('')}<td style="${td};text-align:center;color:#888">${tot.plan}</td><td style="${td};text-align:center"><b>${tot.prog}</b></td><td style="${td};text-align:center">${dd > 0 ? '▲ ' + dd : dd < 0 ? '▼ ' + (-dd) : '='}</td><td style="${td};text-align:center;color:#15803d"><b>${tot.hecho}</b></td><td style="${td};text-align:center">${Math.max(0, tot.prog - tot.hecho)}</td><td style="${td};text-align:center;border-left:2px solid #d9c9a3"><b>${tot.fc}</b></td><td style="${td};text-align:center;color:#15803d"><b>${tot.pm}</b></td><td style="${td};text-align:center"><b>${tot.pf}</b></td></tr>`;
+    h += `</tbody></table></div><div class="hint" style="margin-top:6px">▲ más que el plan general (pedidos o extras que lo superan) · ▼ plan sin pedido que desaparece · <span style="background:#d4f1dd;padding:1px 6px;border-radius:4px">verde</span> = viene de pedidos (el día anterior a la entrega) · <span style="background:#f1e4c8;padding:1px 6px;border-radius:4px">beige</span> = lo escribiste tú · ✔ = producido (OP terminadas, por su fecha de terminación) · Forecast / Producido / Por producir son del mes completo.</div>`;
   }
   h += '</div>';
 
-  // Extras sin pedido
-  h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">➕ Algo no pedido <span class="hint" style="font-weight:400">(pan para la casa, prueba experimental…)</span></div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
-      <div style="font-size:12px;flex:2 1 260px">Producto<br>
-        <input type="search" id="prg-x-buscar" placeholder="Buscar por código o nombre…" oninput="prgBuscarExtra(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('prg-x-cant').focus();document.getElementById('prg-x-cant').select();}" style="width:100%;margin-bottom:4px">
-        <select id="prg-x-prod" style="width:100%">${prgOpcionesExtra('')}</select></div>
-      <label style="font-size:12px">Día<br><select id="prg-x-dia" style="width:auto">${_prgFechas.slice(0, 6).map(f => `<option value="${f}">${prgTxtDia(f)}</option>`).join('')}</select></label>
-      <label style="font-size:12px">Cantidad<br><input id="prg-x-cant" type="number" min="1" value="1" style="width:70px"></label>
-      <label style="font-size:12px">Motivo<br><input id="prg-x-motivo" type="text" placeholder="Para la casa / prueba…" style="width:200px"></label>
-      <button class="btn btn-gold btn-sm" onclick="prgAgregarExtra()">Agregar</button></div>`;
-  if (_prgExtras.length) h += `<div style="margin-top:8px;font-size:13px">${_prgExtras.map(e => `<div>• ${prgTxtDia(e.fecha)} · ${e.cant} × ${esc(prgNombre(e.cod))} — <i>${esc(e.motivo)}</i> <button class="btn btn-out btn-sm" style="padding:0 6px" onclick="prgQuitarExtra('${e.id}')">✕</button></div>`).join('')}</div>`;
-  h += '</div>';
+  // Extras de antes (ya no se crean aparte: lo que escribas en una celda queda como ajuste beige)
+  if (_prgExtras.length) h += `<div class="card" style="margin-bottom:14px"><div class="ctitle">Extras de antes</div><div style="font-size:13px">${_prgExtras.map(e => `<div>• ${prgTxtDia(e.fecha)} · ${e.cant} × ${esc(prgNombre(e.cod))} — <i>${esc(e.motivo)}</i> <button class="btn btn-out btn-sm" style="padding:0 6px" onclick="prgQuitarExtra('${e.id}')">✕</button></div>`).join('')}</div></div>`;
 
   const igual = prgIgualAprobado(R);
   const estado = !_prgTablaOk ? '<span style="color:#b45309">⚠️ Falta correr sql_programacion_semana.sql para poder aprobar.</span>'
