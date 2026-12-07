@@ -81,7 +81,7 @@
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
         <button class="ntab" data-tab="pg-listado-prod" onclick="showTab('pg-listado-prod');pmCloseNav()">📝 Pedidos por producir</button>
         <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
-        <button class="ntab" data-tab="pg-programacion" onclick="showTab('pg-programacion');pmCloseNav()">📅 Programación de la semana</button>
+        <button class="ntab" data-tab="pg-programacion" onclick="showTab('pg-programacion');pmCloseNav()">📅 Análisis de programación semanal</button>
         <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Programa semanal</button>
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
         <button class="ntab" data-tab="pg-hoja-control" onclick="showTab('pg-hoja-control');pmCloseNav()">🌡️ Hoja de control de proceso</button>
@@ -368,7 +368,7 @@
   <div class="card" id="prod-plan-card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <div class="ctitle" style="margin-bottom:0">Plan del día</div>
-      <span class="no-print" style="font-size:12px;color:var(--cream2)">🔒 Solo lectura · se arma y aprueba en Producción ▸ Programación de la semana</span>
+      <span class="no-print" style="font-size:12px;color:var(--cream2)">🔒 Solo lectura · se arma y aprueba en Producción ▸ Análisis de programación semanal</span>
     </div>
     <div id="prod-plan-table"></div>
   </div>
@@ -1584,7 +1584,7 @@
 </div>
 
 <div class="page" id="pg-programacion">
-  <div class="pg-title">📅 Programación de la semana</div>
+  <div class="pg-title">📅 Análisis de programación semanal</div>
   <div class="pg-sub">El planificador reparte los pedidos por día de producción sobre el plan general de la semana — lo pedido manda, todo es ajustable</div>
   <div id="prg-main"></div>
 </div>
