@@ -26,7 +26,7 @@ let _cstPlnSolo = false;  // true = mostrar solo los productos con producción e
 
 const CST_PLN_DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const CST_PLN_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const CST_PLN_NO_HABIL = [6];   // posiciones (0 = lunes) de los días que no se planean por defecto (el reparto del forecast no usa el domingo). Si Producción ▸ Análisis de programación semanal programa el domingo, ese día SÍ se ve y se cuenta
+const CST_PLN_NO_HABIL = [6];   // posiciones (0 = lunes) de los días que no se planean por defecto (el reparto del forecast no usa el domingo). Si Producción ▸ Programación de la semana programa el domingo, ese día SÍ se ve y se cuenta
 // Overtime: trabajar el domingo no es overtime por sí solo. Solo son horas extra las que pasan de 48 h de trabajo en la semana (por persona).
 const CST_PLN_TOPE_SEM_H = 48;
 const CST_PLN_MAX_SEM = 6;
@@ -365,16 +365,16 @@ function cstPlnRender() {
   const pills = document.getElementById('cstpl-pills');
   if (pills) pills.innerHTML = lista.map(s => `<button class="pill ${s.n === _cstPlnSem ? 'on' : ''}" onclick="cstPlnSemana(${s.n})">Sem ${s.n} · ${pmEsc(_cstPlnRangoTxt(s))}</button>`).join('');
 
-  // Esta hoja es SOLO LECTURA: el plan se arma en Producción ▸ Análisis de programación semanal (al aprobarla reescribe esto).
+  // Esta hoja es SOLO LECTURA: el plan se arma en Producción ▸ Programación de la semana (al aprobarla reescribe esto).
   const tieneProd = id => [1, 2, 3, 4, 5, 6, 7].some(d => _cstPlnDiaCuenta(semAct, d - 1) && _cstPlnCant(id, semAct.n, d) > 0);
   const visibles = _cstPlnSolo ? _cstPlnIds.filter(tieneProd) : _cstPlnIds;
   const ocultos = _cstPlnIds.length - visibles.length;
   const barra = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <div style="flex:1 1 280px;font-size:12px;color:var(--cream2);background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px">🔒 <b>Solo lectura.</b> El plan se arma y se aprueba en <b>Producción ▸ Análisis de programación semanal</b>; aquí se ve cómo queda en piezas, kg y horas-hombre.</div>
+      <div style="flex:1 1 280px;font-size:12px;color:var(--cream2);background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px">🔒 <b>Solo lectura.</b> El plan se arma y se aprueba en <b>Producción ▸ Programación de la semana</b>; aquí se ve cómo queda en piezas, kg y horas-hombre.</div>
       <button class="btn btn-out btn-sm" onclick="cstPlnSolo()" title="Alterna entre ver todos los productos del plan o solo los que tienen piezas esta semana">${_cstPlnSolo ? '👁 Solo con producción esta semana (' + ocultos + ' ocultos) · ver todos' : '👁 Ver solo los de esta semana'}</button></div>`;
 
   if (!_cstPlnIds.length) {
-    tabEl.innerHTML = barra + _cstPh('🗓️', 'El plan está vacío — se arma en Producción ▸ Análisis de programación semanal (ahí también se trae el forecast del MPS)');
+    tabEl.innerHTML = barra + _cstPh('🗓️', 'El plan está vacío — se arma en Producción ▸ Programación de la semana (ahí también se trae el forecast del MPS)');
     cstPlnActualizar();
     return;
   }
@@ -401,7 +401,7 @@ function cstPlnRender() {
       <th style="${_CST_PLN_TH}">Pz/sem</th><th style="${_CST_PLN_TH}">Kg/sem</th><th style="${_CST_PLN_TH}">HH/sem</th><th style="${_CST_PLN_TH}">Pz período</th><th style="${_CST_PLN_TH}"></th></tr></thead>
     <tbody>${visibles.length ? visibles.map(fila).join('') : `<tr><td colspan="13" style="${_CST_PLN_TD};text-align:left;font-family:inherit;color:var(--cream2)">Ningún producto tiene piezas esta semana.</td></tr>`}</tbody>
     <tfoot id="cstpl-pie"></tfoot></table></div>
-    <div style="font-size:11px;color:var(--cream2);margin-top:6px">Cantidad = piezas que estarán disponibles como producto terminado ese día (en dorado, los días con producción; el domingo solo aparece si Producción lo programó). Solo lectura: lo que se programa en Producción ▸ Análisis de programación semanal. Estás viendo la semana ${semAct.n}; las demás están en las pestañas de arriba.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin-top:6px">Cantidad = piezas que estarán disponibles como producto terminado ese día (en dorado, los días con producción; el domingo solo aparece si Producción lo programó). Solo lectura: lo que se programa en Producción ▸ Programación de la semana. Estás viendo la semana ${semAct.n}; las demás están en las pestañas de arriba.</div>`;
   cstPlnActualizar();
 }
 

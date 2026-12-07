@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // PROGRAMACIÓN DE LA SEMANA — parte 1 (lectura y asignación)
-// Producción ▸ 📅 Análisis de programación semanal
+// Producción ▸ 📅 Programación de la semana
 //
 // Flujo del planificador:
 //   1. Plan general de la semana: el forecast del MPS (botón «Traer forecast del MPS»), guardado en cost_plan.

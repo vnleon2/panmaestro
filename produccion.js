@@ -37,7 +37,7 @@ function prodGetPlan(fecha) {
   return G.planProduccion[fecha];
 }
 
-// ── Programa aprobado de la semana (Análisis de programación semanal) ──
+// ── Programa aprobado de la semana (Programación de la semana) ──
 // El plan del día se produce ANTES de la entrega: los pedidos que el planificador asignó a este día
 // salen aquí (con su fecha de entrega) y no el día de la entrega. Lo que no está en el programa
 // (pedidos nuevos después de aprobar) sigue saliendo por su fecha de entrega.
@@ -145,7 +145,7 @@ function prodRender(pedsCom = []) {
   // Build plan table
   if (!allPids.size) {
     document.getElementById('prod-plan-table').innerHTML =
-      '<div class="ph" style="padding:16px 0"><span class="ph-icon">🔥</span>Nada programado para este día — el plan se arma en Producción ▸ Análisis de programación semanal</div>';
+      '<div class="ph" style="padding:16px 0"><span class="ph-icon">🔥</span>Nada programado para este día — el plan se arma en Producción ▸ Programación de la semana</div>';
     prodConsumoRender({});
     return;
   }
