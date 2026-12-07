@@ -37,6 +37,8 @@ let _prgFcFuente = {};     // cod → 'forecast' | 'budget' | 'real'
 let _prgHechoMes = {};     // cod → unidades producidas en el mes (OP terminadas)
 let _prgAjuste = {};       // 'cod|fecha' → delta manual (piezas)
 let _prgCargando = false;
+let _prgAprRefs = new Set();   // pedidos (ref) que ya cubría la versión aprobada
+let _prgHayBorrador = false;   // true si este aparato tiene cambios guardados para la semana que se ve
 let _prgCtx = [];          // por día 0..5: {per, n, dia} del cost_plan que lo cubre
 let _prgCostRows = {};     // periodo_id → filas de cost_plan
 let _prgHecho = {};        // cod → {fecha: unidades} de OP terminadas (por fecha de terminación)
@@ -76,10 +78,10 @@ function prgGuardar() {
   } catch (e) { /* sin almacenamiento: queda en memoria */ }
 }
 function prgRestaurar() {
-  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; _prgDom = false; _prgDomExplicito = false;
+  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; _prgDom = false; _prgDomExplicito = false; _prgHayBorrador = false;
   try {
     const b = (JSON.parse(localStorage.getItem(PRG_LS) || '{}'))[_prgLunes];
-    if (b) { _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; if (typeof b.dom === 'boolean') { _prgDom = b.dom; _prgDomExplicito = true; } }
+    if (b) { _prgHayBorrador = true; _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; if (typeof b.dom === 'boolean') { _prgDom = b.dom; _prgDomExplicito = true; } }
   } catch (e) { /* borrador dañado: se ignora */ }
 }
 
@@ -207,7 +209,28 @@ async function prgCargarSemana() {
   _prgHecho = await prgCargarHecho(_prgFechas[0], _prgFechas[6]);
   await prgCargarMes();
   _prgLineas = prgRecogerLineas();
+  prgPartirDeAprobado();
   _prgCargando = false; prgRender();
+}
+// Sin cambios propios en este aparato y con una versión aprobada, la pantalla arranca mostrando TODO el programa aprobado
+// (pedidos + lo movido o ajustado a mano), igual en el cel y en la compu. Los pedidos que entraron DESPUÉS de aprobar
+// no se tocan: se suman encima y se ven como cambio sin aprobar.
+function prgPartirDeAprobado() {
+  if (_prgHayBorrador || !_prgApr || !_prgApr.resumen) return;
+  const base = prgCalcular(_prgLineas.filter(l => _prgAprRefs.has(l.key)), prgDiaDe, _prgExtras, {}, {}, _prgFechas, 7);
+  const apr = _prgApr.resumen;
+  _prgAjuste = {};
+  Object.keys(apr).forEach(c => {
+    for (let i = 0; i < 7; i++) {
+      const b = base.prog[c] ? base.prog[c][i] : 0;
+      const d = (Number(apr[c][i]) || 0) - b;
+      if (d) _prgAjuste[c + '|' + _prgFechas[i]] = d;
+    }
+  });
+  Object.keys(base.prog).forEach(c => {
+    if (apr[c]) return;
+    for (let i = 0; i < 7; i++) if (base.prog[c][i]) _prgAjuste[c + '|' + _prgFechas[i]] = -base.prog[c][i];
+  });
 }
 // Rolling forecast del mes y lo producido en el mes por código (para ver cuánto falta). El mes es el de la mayoría de los días de la semana.
 async function prgCargarMes() {
@@ -243,6 +266,8 @@ async function prgCargarAprobado() {
   try {
     const r = (await pmDB.get('prg_programas', { lunes: _prgLunes, estado: 'aprobado' })) || [];
     _prgApr = r.sort((a, b) => b.version - a.version)[0] || null;
+    _prgAprRefs = new Set();
+    if (_prgApr) { const det = (await pmDB.get('prg_detalle', { programa_id: _prgApr.id, origen: 'pedido' })) || []; det.forEach(d => { if (d.ref_pedido) _prgAprRefs.add(d.ref_pedido); }); }
   } catch (e) { _prgTablaOk = false; console.warn('[prgCargarAprobado]', e.message); }
 }
 // ¿El programa que se ve es igual al aprobado?
@@ -440,7 +465,8 @@ function prgFilasVisibles(R, cods) {
 function prgQuitarFila(cod) { _prgFilas = _prgFilas.filter(c => c !== cod); prgGuardar(); prgRender(); }
 function prgRestablecer() {
   if (!confirm('¿Descartar los cambios de esta semana (días movidos, ajustes y extras)?')) return;
-  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; prgGuardar(); prgRender();
+  try { const t = JSON.parse(localStorage.getItem(PRG_LS) || '{}'); delete t[_prgLunes]; localStorage.setItem(PRG_LS, JSON.stringify(t)); } catch (e) { /* sin almacenamiento */ }
+  prgCargarSemana();
 }
 function prgQuitarExtra(id) { _prgExtras = _prgExtras.filter(e => e.id !== id); prgGuardar(); prgRender(); }
 function prgCalcularActual() {
