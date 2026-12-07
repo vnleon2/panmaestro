@@ -101,7 +101,7 @@ function prgRecogerLineas() {
   grupos.forEach(([tipo, arr, cli, ico]) => {
     (arr || []).forEach(p => {
       const ent = pmFechaProd(p);
-      if (!ent || !prgEnSemana(ent) || pmEstaCerrado(p)) return;
+      if (!ent || !prgEnSemana(ent) || !pmFaltaProducir(p)) return;
       (p.lineas || []).forEach((l, i) => {
         if (!l.pid) return;
         const key = tipo + ':' + (p._sbId || p.id) + ':' + i;

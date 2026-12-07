@@ -153,7 +153,7 @@ async function lppCargar() {
     } catch (e) { /* queda 'Pedido' */ }
     const selP = 'id,numero_pedido,fecha,fecha_entrega,cliente_nom,tipo,status,pedido_lineas(producto_id,cantidad)';
     const [pedidos, promos, prods, clientes] = await Promise.all([
-      pmDB.get('pedidos', {}, `${selP}&status=eq.${encodeURIComponent(_lppEstado)}&limit=1000`),
+      pmDB.get('pedidos', {}, `${selP}&status=in.(${[_lppEstado, 'Por producir prepagado'].map(x => '"' + x + '"').map(encodeURIComponent).join(',')})&limit=1000`),
       pmDB.get('pedido_promo', {}, 'id,titulo,cliente_id,fecha_entrega,estado,pedido_promo_det(producto_id,cantidad)&estado=eq.confirmado&limit=1000'),
       pmDB.get('productos_terminados', {}),
       pmDB.get('clientes', {}, 'id,nombre&limit=1000')
