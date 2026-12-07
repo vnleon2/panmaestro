@@ -633,7 +633,18 @@ function _iesFilasEtapas(estandarId, lineas) {
 }
 
 // Guarda el borrador en pantalla. Devuelve true si quedó guardado.
+// Candado: si ya hay un guardado en curso (doble clic, clic + aprobación) la segunda llamada se descarta.
+// Sin él, dos guardados simultáneos leían las mismas etapas viejas, las borraban y cada uno insertaba las suyas
+// (etapas duplicadas, 7-dic-2026).
+let _iesGuardando = false;
 async function iesGuardar(silencioso) {
+  if (_iesGuardando) return false;
+  _iesGuardando = true;
+  try { return await _iesGuardarCore(silencioso); }
+  finally { _iesGuardando = false; }
+}
+
+async function _iesGuardarCore(silencioso) {
   const d = _iesDraft;
   if (!d) return false;
   if (!_iesProd(d.producto_id)) { pmToast('Elegí el producto', 'err'); return false; }
