@@ -45,8 +45,49 @@ function _iesProdTxt(p) { return (p.codigo ? p.codigo + ' · ' : '') + p.nombre;
 
 function iesUsosPrograma(id) { return _iesEst.filter(e => e.programa_horno_id && _iesId(e.programa_horno_id) === _iesId(id)).length; }
 
-function _iesLineaNueva(etapa) {
-  return { etapa_id: etapa ? etapa.id : '', unidad: etapa && etapa.unidad_defecto === 'pz' ? 'pz' : 'kg', q_tanda: 1, t_tanda_min: 0, t_unidad_min: 0, personas: 1, nota: '', subpasos: [] };
+// UD/tanda por defecto (cada etapa puede cambiarlo a mano):
+//  · etapa en piezas  → las «Piezas por lote» del encabezado (o el lote automático);
+//  · etapa en kg      → los kg de masa del lote;
+//  · Horneado (UD/hornada) → las piezas que caben en IES_HORNADA_KG kg de masa, redondeando hacia abajo.
+const IES_HORNADA_KG = 8;
+function _iesEsHorneado(l) { const et = _iesEtapa(l.etapa_id); return !!et && /horne/i.test(et.nombre || ''); }
+function _iesDefectoQ(draft, l) {
+  const horno = _iesEsHorneado(l);
+  if (horno && l.unidad === 'kg') return IES_HORNADA_KG;
+  let r = null;
+  try { r = iesDatos(draft); } catch (e) { r = null; }
+  if (!r) return 1;
+  if (horno) return r.mi.g > 0 ? Math.max(1, Math.floor(IES_HORNADA_KG * 1000 / r.mi.g + 1e-9)) : 1;
+  if (l.unidad === 'pz') return r.lote > 0 ? r.lote : 1;
+  return r.masaLoteG > 0 ? Math.round(r.masaLoteG / 10) / 100 : 1;
+}
+
+// Corre un cambio del encabezado/línea y deja al día las líneas cuyo UD/tanda seguía en su valor por defecto
+// (las que el usuario cambió a mano no se tocan). Devuelve true si alguna línea cambió.
+function _iesSincDefectos(mutar) {
+  const d = _iesDraft;
+  const antes = d.lineas.map(l => _iesDefectoQ(d, l));
+  mutar();
+  let cambio = false;
+  d.lineas.forEach((l, i) => {
+    if (Number(l.q_tanda) !== antes[i]) return;
+    const n = _iesDefectoQ(d, l);
+    if (n !== antes[i]) { l.q_tanda = n; cambio = true; }
+  });
+  return cambio;
+}
+
+function _iesLineaNueva(etapa, draft) {
+  const l = { etapa_id: etapa ? etapa.id : '', unidad: etapa && etapa.unidad_defecto === 'pz' ? 'pz' : 'kg', q_tanda: 1, t_tanda_min: 0, t_unidad_min: 0, personas: 1, nota: '', subpasos: [] };
+  if (draft) l.q_tanda = _iesDefectoQ(draft, l);
+  return l;
+}
+
+// Celda UD/tanda de una línea; en Horneado va resaltada y se titula UD/hornada.
+function _iesTdQ(l, i) {
+  const inp = `<input type="number" min="0" step="any" value="${_iesV(l.q_tanda)}" style="width:72px" onchange="iesLinea(${i},'q_tanda',this.value)">`;
+  if (!_iesEsHorneado(l)) return `<td>${inp}</td>`;
+  return `<td style="background:rgba(224,170,60,.22)" title="Piezas por hornada: por defecto las que caben en ${IES_HORNADA_KG} kg de masa, redondeado hacia abajo"><div style="font-size:10px;font-weight:700;color:#b8860b;white-space:nowrap">UD/hornada</div>${inp}</td>`;
 }
 
 function _iesBorradorNuevo(prodId) {
@@ -310,7 +351,7 @@ function _iesEditorHtml() {
       <td style="font-weight:600">${(i + 1) * 10}</td>
       <td><select style="min-width:150px" onchange="iesLinea(${i},'etapa_id',this.value)">${optEtapa(l.etapa_id)}</select></td>
       <td><select style="width:96px" onchange="iesLinea(${i},'unidad',this.value)"><option value="kg" ${l.unidad === 'kg' ? 'selected' : ''}>kg de masa</option><option value="pz" ${l.unidad === 'pz' ? 'selected' : ''}>pieza</option></select></td>
-      <td><input type="number" min="0" step="any" value="${_iesV(l.q_tanda)}" style="width:72px" onchange="iesLinea(${i},'q_tanda',this.value)"></td>
+      ${_iesTdQ(l, i)}
       <td><input type="number" min="0" step="any" value="${_iesV(l.t_tanda_min)}" style="width:72px" onchange="iesLinea(${i},'t_tanda_min',this.value)"></td>
       <td><input type="number" min="0" step="any" value="${_iesV(l.t_unidad_min)}" style="width:72px" onchange="iesLinea(${i},'t_unidad_min',this.value)"></td>
       <td><input type="number" min="0" step="any" value="${_iesV(l.personas)}" style="width:64px" onchange="iesLinea(${i},'personas',this.value)"></td>
@@ -360,7 +401,7 @@ function _iesEditorHtml() {
 
     <div class="sec" style="margin-top:14px"><h2>4 · Etapas (hoja de ruta)</h2></div>
     <div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:12px">
-      <thead><tr><th>Op.</th><th>Etapa</th><th>Base</th><th>Tanda</th><th>Min / tanda</th><th>Min extra / unidad</th><th>Personas</th><th style="text-align:right">min-HH / pz</th><th></th></tr></thead>
+      <thead><tr><th>Op.</th><th>Etapa</th><th>Base</th><th title="Unidades por tanda (por defecto las piezas por lote, o los kg de masa del lote si la base es kg). En Horneado es UD/hornada: las piezas que caben en 8 kg de masa">UD/tanda</th><th>Min / tanda</th><th>Min extra / unidad</th><th>Personas</th><th style="text-align:right">min-HH / pz</th><th></th></tr></thead>
       <tbody>${filas || '<tr><td colspan="9" style="text-align:center;color:var(--cream2)">Sin etapas: agregá la primera</td></tr>'}</tbody></table></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
       <select id="ies-nueva-etapa" style="width:auto;min-width:200px">${etapas}</select>
@@ -561,6 +602,11 @@ function iesCambiarProducto(id) { if (_iesDraft && !_iesDraft.id) { _iesDraft.pr
 function iesCab(k, v) {
   if (!_iesDraft) return;
   if (k === 'estado' && v === 'vigente') return; // vigente solo se llega aprobando
+  if (k === 'lote_piezas' || k === 'masa_pieza_g' || k === 'lote_tope_masa_kg') {
+    // el UD/tanda por defecto de las líneas sigue al encabezado (las cambiadas a mano no se tocan)
+    if (_iesSincDefectos(() => { _iesDraft[k] = v; })) iesRender(); else iesRefrescarCalc();
+    return;
+  }
   _iesDraft[k] = v;
   iesRefrescarCalc();
 }
@@ -568,9 +614,15 @@ function iesCab(k, v) {
 function iesLinea(i, k, v) {
   const l = _iesDraft && _iesDraft.lineas[i];
   if (!l) return;
-  if (k === 'etapa_id') l.etapa_id = _iesId(v);
-  else if (k === 'unidad') l.unidad = v === 'pz' ? 'pz' : 'kg';
-  else l[k] = _iesNum(v) === null ? 0 : _iesNum(v);
+  if (k === 'etapa_id' || k === 'unidad') {
+    // al cambiar etapa o base, si el UD/tanda seguía en su valor por defecto pasa al nuevo valor por defecto
+    const sigue = Number(l.q_tanda) === _iesDefectoQ(_iesDraft, l);
+    if (k === 'etapa_id') l.etapa_id = _iesId(v); else l.unidad = v === 'pz' ? 'pz' : 'kg';
+    if (sigue) l.q_tanda = _iesDefectoQ(_iesDraft, l);
+    iesRender();
+    return;
+  }
+  l[k] = _iesNum(v) === null ? 0 : _iesNum(v);
   iesRefrescarCalc();
 }
 
@@ -579,7 +631,7 @@ function iesAgregarLinea() {
   const id = (document.getElementById('ies-nueva-etapa') || {}).value;
   const et = _iesEtapa(id);
   if (!et) { pmToast('No hay etapas: se crean en Costos → Etapas y rutas', 'err'); return; }
-  _iesDraft.lineas.push(_iesLineaNueva(et));
+  _iesDraft.lineas.push(_iesLineaNueva(et, _iesDraft));
   iesRender();
 }
 
