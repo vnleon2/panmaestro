@@ -37,6 +37,7 @@ let _prgFcFuente = {};     // cod → 'forecast' | 'budget' | 'real'
 let _prgHechoMes = {};     // cod → unidades producidas en el mes (OP terminadas)
 let _prgAjuste = {};       // 'cod|fecha' → delta manual (piezas)
 let _prgCargando = false;
+let _prgAprRefs = new Set();   // pedidos (ref) que ya cubría la versión aprobada
 let _prgHayBorrador = false;   // true si este aparato tiene cambios guardados para la semana que se ve
 let _prgCtx = [];          // por día 0..5: {per, n, dia} del cost_plan que lo cubre
 let _prgCostRows = {};     // periodo_id → filas de cost_plan
@@ -212,10 +213,11 @@ async function prgCargarSemana() {
   _prgCargando = false; prgRender();
 }
 // Sin cambios propios en este aparato y con una versión aprobada, la pantalla arranca mostrando TODO el programa aprobado
-// (pedidos + lo movido o ajustado a mano), igual en el cel y en la compu. Lo que difiera de los pedidos se guarda como ajuste.
+// (pedidos + lo movido o ajustado a mano), igual en el cel y en la compu. Los pedidos que entraron DESPUÉS de aprobar
+// no se tocan: se suman encima y se ven como cambio sin aprobar.
 function prgPartirDeAprobado() {
   if (_prgHayBorrador || !_prgApr || !_prgApr.resumen) return;
-  const base = prgCalcular(_prgLineas, prgDiaDe, _prgExtras, {}, {}, _prgFechas, 7);
+  const base = prgCalcular(_prgLineas.filter(l => _prgAprRefs.has(l.key)), prgDiaDe, _prgExtras, {}, {}, _prgFechas, 7);
   const apr = _prgApr.resumen;
   _prgAjuste = {};
   Object.keys(apr).forEach(c => {
@@ -264,6 +266,8 @@ async function prgCargarAprobado() {
   try {
     const r = (await pmDB.get('prg_programas', { lunes: _prgLunes, estado: 'aprobado' })) || [];
     _prgApr = r.sort((a, b) => b.version - a.version)[0] || null;
+    _prgAprRefs = new Set();
+    if (_prgApr) { const det = (await pmDB.get('prg_detalle', { programa_id: _prgApr.id, origen: 'pedido' })) || []; det.forEach(d => { if (d.ref_pedido) _prgAprRefs.add(d.ref_pedido); }); }
   } catch (e) { _prgTablaOk = false; console.warn('[prgCargarAprobado]', e.message); }
 }
 // ¿El programa que se ve es igual al aprobado?
