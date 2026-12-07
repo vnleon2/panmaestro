@@ -360,7 +360,7 @@ function _iesEditorHtml() {
 
     <div class="sec" style="margin-top:14px"><h2>4 · Etapas (hoja de ruta)</h2></div>
     <div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:12px">
-      <thead><tr><th>Op.</th><th>Etapa</th><th>Base</th><th>Tanda</th><th>Min / tanda</th><th>Min extra / unidad</th><th>Personas</th><th style="text-align:right">min-HH / pz</th><th></th></tr></thead>
+      <thead><tr><th>Op.</th><th>Etapa</th><th>Base</th><th title="Unidades de la base por tanda: piezas si la base es pz, kg de masa si la base es kg">UD/tanda</th><th>Min / tanda</th><th>Min extra / unidad</th><th>Personas</th><th style="text-align:right">min-HH / pz</th><th></th></tr></thead>
       <tbody>${filas || '<tr><td colspan="9" style="text-align:center;color:var(--cream2)">Sin etapas: agregá la primera</td></tr>'}</tbody></table></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
       <select id="ies-nueva-etapa" style="width:auto;min-width:200px">${etapas}</select>
