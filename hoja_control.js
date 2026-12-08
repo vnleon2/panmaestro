@@ -92,7 +92,7 @@ async function hcpNueva() {
   const numero = 'HC-' + String(n).padStart(4, '0');
   try {
     const r = _hcpFila(await pmDB.insert('hcp_hojas', {
-      numero, fecha: pmHoy(), merma_pct: 12, levain_relacion: '1:1:1', objetivo_testigo_pct: HCP_OBJETIVO_DEF,
+      numero, fecha: pmHoy(), merma_pct: 11, levain_relacion: '1:1:1', objetivo_testigo_pct: HCP_OBJETIVO_DEF,
       testigo_vaso_oz: HCP_TESTIGO_VASO_OZ, testigo_peso_g: HCP_TESTIGO_PESO_G, testigo_nivel_ini_pct: HCP_TESTIGO_INI_PCT }));
     _hcp.hojas.unshift(r);
     pmToast('Hoja ' + numero + ' creada');
