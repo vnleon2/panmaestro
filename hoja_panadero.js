@@ -254,16 +254,21 @@ function hjpAplicarRelacion(doc, a, b, c) {
 
 // Si cambió el costo de un sub-documento, la línea que lo representa en el principal lo sigue.
 function hjpSincronizarCostos(docs) {
-  const principal = docs.find(d => d.tipo === 'principal');
-  if (!principal) return docs;
-  principal.lineas.forEach(l => {
-    if (!l.es_sub || !l.nota) return;
-    const sub = docs.find(d => d.sufijo === l.nota);
-    if (!sub) return;
-    l.costo_std = sub.costo_std;
-    l.cpg_std = l.cant_std_g > 0 ? Math.round(sub.costo_std / l.cant_std_g * 1e6) / 1e6 : 0;
-  });
-  principal.costo_std = opgR2(principal.lineas.reduce((x, l) => x + (l.costo_std || 0), 0));
+  // De abajo hacia arriba: una masa madre dentro de una subreceta cambia el costo de esa subreceta, y este el del principal.
+  for (let i = docs.length - 1; i >= 0; i--) {
+    const doc = docs[i];
+    if (doc.tipo === 'relleno' || doc.tipo === 'cobertura') continue;
+    let cambio = false;
+    (doc.lineas || []).forEach(l => {
+      if (!l.es_sub || !l.nota) return;
+      const sub = docs.find(d => d.sufijo === l.nota);
+      if (!sub) return;
+      l.costo_std = sub.costo_std;
+      l.cpg_std = l.cant_std_g > 0 ? Math.round(sub.costo_std / l.cant_std_g * 1e6) / 1e6 : 0;
+      cambio = true;
+    });
+    if (cambio) doc.costo_std = opgR2(doc.lineas.reduce((x, l) => x + (l.costo_std || 0), 0));
+  }
   return docs;
 }
 

@@ -150,6 +150,36 @@ function opgConsolidado(docs) {
   return [...m.values()].sort((a, b) => b.g - a.g);
 }
 
+// Una subreceta con su detalle. Si dentro lleva una masa madre (subreceta anidada que es un refresco: harinas y agua,
+// sin sal) esa sale como documento propio —con su relación ajustable y su hoja de «Levain a preparar»— y la subreceta
+// la trae como una línea más (es_sub, nota = sufijo). Devuelve la línea que representa a la subreceta en su padre.
+// Las demás subrecetas anidadas siguen aplanadas dentro de la subreceta (como antes).
+function opgAgregarSub(nd, subs, sufijoDe, enPrincipal) {
+  const hijos = nd.hijos || [];
+  const mmHijos = hijos.filter(h => h.tipo === 'sub' && opgEsMasaMadre(h.n, h.rec, opgAgrupar(opgHojas(h.hijos || []))));
+  const propios = hijos.filter(h => mmHijos.indexOf(h) < 0);
+  const grupos = opgAgrupar(opgHojas(propios));
+  const tipo = opgEsMasaMadre(nd.n, nd.rec, grupos) && !mmHijos.length ? 'masa_madre' : 'subreceta';
+  const suf = sufijoDe(tipo);
+  const doc = {
+    sufijo: suf, tipo, titulo: OPG_TITULO[tipo] + ' · ' + nd.n, receta: nd.rec || '',
+    cantidad_g: opgR2(nd.g), costo_std: 0, en_principal: enPrincipal !== false, lineas: []
+  };
+  subs.push(doc);
+  let costo = grupos.reduce((a, x) => a + x.costo, 0);
+  doc.lineas = grupos.map(x => opgMkLinea(x.n, x.g, x.costo, false));
+  mmHijos.forEach(h => {
+    const lh = opgAgregarSub(h, subs, sufijoDe, true);
+    doc.lineas.push(lh);
+    costo += lh.costo_std;
+  });
+  opgPcts(doc.lineas);
+  doc.costo_std = opgR2(costo);
+  const l = opgMkLinea(nd.n, nd.g, costo, true);
+  l.nota = suf;
+  return l;
+}
+
 // d = resultado de exCalcular(). Arma la orden y sus documentos, sin guardar nada.
 function opgConstruir(d) {
   const arbol = d.arbol || [];
@@ -165,18 +195,7 @@ function opgConstruir(d) {
   const subs = [], rels = [], lineasP = [];
   masa.forEach(nd => {
     if (nd.tipo === 'sub') {
-      const grupos = opgAgrupar(opgHojas(nd.hijos || []));
-      const tipo = opgEsMasaMadre(nd.n, nd.rec, grupos) ? 'masa_madre' : 'subreceta';
-      const suf = sufijoDe(tipo);
-      const costo = grupos.reduce((a, x) => a + x.costo, 0);
-      const lineas = grupos.map(x => opgMkLinea(x.n, x.g, x.costo, false));
-      opgPcts(lineas);
-      subs.push({
-        sufijo: suf, tipo, titulo: OPG_TITULO[tipo] + ' · ' + nd.n, receta: nd.rec || '',
-        cantidad_g: opgR2(nd.g), costo_std: opgR2(costo), en_principal: true, lineas
-      });
-      const l = opgMkLinea(nd.n, nd.g, costo, true);
-      l.nota = suf;                       // qué sub-orden detalla esta línea
+      const l = opgAgregarSub(nd, subs, sufijoDe);
       lineasP.push(l);
     } else {
       lineasP.push(opgMkLinea(nd.n, nd.g, nd.g * (nd.cpg || 0), false));
