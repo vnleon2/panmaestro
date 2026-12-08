@@ -148,7 +148,7 @@ async function rcbAlReabrir(tipo, p) {
 }
 
 // ── Abonar ─────────────────────────────────────────────────────
-async function rcbAbonar(tipo, id) {
+async function rcbAbonar(tipo, id, prepago) {   // prepago=true: registra la plata recibida SIN cerrar el pedido (sigue su curso hasta la entrega)
   if (_rcb.ocupado) return;
   const t = RCB_TIPOS[tipo]; const p = t && t.buscar(id);
   if (!p) return;
@@ -159,7 +159,7 @@ async function rcbAbonar(tipo, id) {
   try {
     const { total, cobrado, saldo } = await rcbSaldoDe(tipo, p);
     if (saldo <= 0) { pmToast('Este pedido no tiene saldo pendiente', 'err', 3500); return; }
-    const m = prompt('Monto del abono (₡)\nTotal ' + _rcbMon(total) + ' · abonado ' + _rcbMon(cobrado) + ' · saldo ' + _rcbMon(saldo), String(saldo));
+    const m = prompt((prepago ? 'Monto del prepago (₡) — el pedido NO cambia de estado' : 'Monto del abono (₡)') + '\nTotal ' + _rcbMon(total) + ' · abonado ' + _rcbMon(cobrado) + ' · saldo ' + _rcbMon(saldo), String(saldo));
     if (m === null) return;
     const monto = Math.round(_rcbN(String(m).replace(/[^\d.,-]/g, '').replace(',', '.')) * 100) / 100;
     if (!(monto > 0)) { pmToast('Monto inválido', 'err', 3000); return; }
@@ -169,8 +169,8 @@ async function rcbAbonar(tipo, id) {
     const metodo = ['sinpe', 'efectivo', 'transferencia', 'otro'].includes(met) ? met : 'sinpe';
     const ref = prompt('Referencia del pago (comprobante SINPE, opcional):', '');
     if (ref === null) return;
-    const cierra = monto >= saldo - 0.009;
-    const rec = await _rcbCrear(tipo, p, { monto, metodo, referencia: ref, esAbono: true });
+    const cierra = !prepago && monto >= saldo - 0.009;
+    const rec = await _rcbCrear(tipo, p, { monto, metodo, referencia: ref, esAbono: true, notas: prepago ? 'Prepago (anticipo)' : null });
     pmToast('Recibo ' + rec.numero + ' emitido ✓', 'ok');
     if (cierra) {
       pmToast('Saldo en 0 — el pedido pasa a Pagado', 'ok', 3500);
@@ -286,7 +286,7 @@ async function rcbVer(tipo, id) {
     return '<tr class="' + (anu ? 'anu' : '') + '">' +
       '<td>' + pmEsc(r.numero) + '</td><td>' + pmEsc(String(r.fecha).slice(0, 10)) + '</td>' +
       '<td>' + pmEsc(r.metodo_pago) + (r.referencia ? ' · ' + pmEsc(r.referencia) : '') + '</td>' +
-      '<td>' + (r.es_abono ? 'Abono' : 'Pago total') + (anu ? ' · anulado' + (r.anulado_motivo ? ' (' + pmEsc(r.anulado_motivo) + ')' : '') : '') + '</td>' +
+      '<td>' + (r.notas === 'Prepago (anticipo)' ? 'Prepago' : r.es_abono ? 'Abono' : 'Pago total') + (anu ? ' · anulado' + (r.anulado_motivo ? ' (' + pmEsc(r.anulado_motivo) + ')' : '') : '') + '</td>' +
       '<td class="n">' + _rcbMon(r.monto) + '</td>' +
       '<td class="acc" style="white-space:nowrap">' +
         '<button class="btn btn-out btn-sm" title="Imprimir" onclick="rcbImprimir(\'' + r.id + '\')">🖨️</button> ' +
@@ -302,10 +302,10 @@ async function rcbVer(tipo, id) {
       '<div class="rcb-card">Total del pedido<b>' + _rcbMon(total) + '</b></div>' +
       '<div class="rcb-card">Abonado / cobrado<b>' + _rcbMon(cobrado) + '</b></div>' +
       '<div class="rcb-card">Saldo<b>' + _rcbMon(saldo) + '</b></div></div>' +
-    (saldo > 0 && !pagado ? '<button class="btn btn-gold" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ')">➕ Abonar</button>' : '') +
+    (saldo > 0 && !pagado ? '<button class="btn btn-gold" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ')">➕ Abonar</button> <button class="btn btn-out" title="Registra la plata recibida sin cerrar el pedido" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ',true)">💵 Recibir prepago</button>' : '') +
     (recibos.length
       ? '<table class="rcb-t"><thead><tr><th>Recibo</th><th>Fecha</th><th>Pago</th><th>Tipo</th><th class="n">Monto</th><th></th></tr></thead><tbody>' + filas + '</tbody></table>'
-      : '<div style="font-size:12px;opacity:.7;margin-top:10px">Todavía no hay recibos. Se emite uno al marcar Pagado, o con ➕ Abonar si el cliente paga por partes.</div>') +
+      : '<div style="font-size:12px;opacity:.7;margin-top:10px">Todavía no hay recibos. Se emite uno al marcar Pagado, con ➕ Abonar si el cliente paga por partes, o con 💵 Recibir prepago si pagó por adelantado y el pedido aún no se entrega.</div>') +
     '</div>';
 }
 
@@ -344,7 +344,7 @@ async function rcbImprimir(reciboId, filaYa) {
       '<div class="header"><div><div class="brand">PanMaestro</div></div><div><div class="doc-label">Recibo de pago</div><div class="doc-num">' + pmEsc(r.numero) + '</div></div></div>' +
       '<div class="row"><label>Fecha</label><span>' + f + '</span></div>' +
       '<div class="row"><label>Recibido de</label><span>' + pmEsc(r.cliente_nom || '') + '</span></div>' +
-      '<div class="row"><label>Concepto</label><span>' + (r.es_abono ? 'Abono' : 'Pago') + ' al pedido' + (r.pedido_ref ? ' ' + pmEsc(r.pedido_ref) : '') + '</span></div>' +
+      '<div class="row"><label>Concepto</label><span>' + (r.notas === 'Prepago (anticipo)' ? 'Prepago' : r.es_abono ? 'Abono' : 'Pago') + ' al pedido' + (r.pedido_ref ? ' ' + pmEsc(r.pedido_ref) : '') + '</span></div>' +
       '<div class="row"><label>Forma de pago</label><span>' + pmEsc(r.metodo_pago) + (r.referencia ? ' · ref. ' + pmEsc(r.referencia) : '') + '</span></div>' +
       '<div class="monto">' + mon(_rcbN(r.monto)) + '</div>' +
       '<div class="sal"><div>Total del pedido<b>' + mon(total) + '</b></div><div>Saldo anterior<b>' + mon(antes) + '</b></div><div>Saldo pendiente<b>' + mon(despues) + '</b></div></div>' +

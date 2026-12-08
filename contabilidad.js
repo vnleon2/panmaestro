@@ -2,10 +2,11 @@
 // Tabla propia: cont_cuentas (codigo, nombre, tipo, activo; RLS).
 // Los ASIENTOS NO SE GUARDAN: se calculan al vuelo desde los documentos que ya existen (siempre cuadran con ellos):
 //   · Venta cobrada      → Debe Caja 1101 · Haber Ventas 4101        (un reverso de venta lo invierte)
+//   · Cobro por recibo (abono/prepago) → Debe Caja 1101 · Haber Anticipos de clientes 2101; al cerrarse la venta, lo ya cobrado pasa de 2101 a Ventas 4101
 //   · Compra inventario  → Debe Compras 5101 · Haber Caja 1101      (monto realmente pagado, todo al contado)
 //   · Pago de servicios  → Debe Gastos 6101 · Haber Caja 1101
 // Reusa cajCargarMovs() de caja.js. Más adelante se agregan asientos manuales y más cuentas sobre la marcha.
-const CONT_MAP = { venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' } };
+const CONT_MAP = { cobro: { debe: '1101', haber: '2101' }, aplic: { debe: '2101', haber: '4101' }, venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' } };
 const CONT_TIPOS = { activo: 'Activo', pasivo: 'Pasivo', patrimonio: 'Patrimonio', ingreso: 'Ingreso', costo: 'Costo', gasto: 'Gasto' };
 const CONT_ARRANQUE = '2026-12-01'; // la contabilidad arranca este día; lo anterior no entra (la caja inicia con su asiento de apertura)
 let _cont = { vista: 'bal', cuentas: [], movs: [], manuales: [], desde: '', hasta: '', q: '', ver: 'bal' };
@@ -22,7 +23,7 @@ async function contInit(vista) {
   try {
     _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
     if (_cont.vista === 'bal') {
-      _cont.movs = typeof cajCargarMovs === 'function' ? await cajCargarMovs() : [];
+      if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
       _cont.manuales = (await pmDB.get('cont_asientos')) || [];
     }
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
@@ -38,7 +39,7 @@ function contAsientos(movs, manuales) {
   (manuales || []).forEach(a => { if (a.anulado) return; const m = Number(a.monto) || 0; if (m > 0) out.push({ f: a.fecha, det: a.concepto, tipo: 'manual', debe: a.debe_codigo, haber: a.haber_codigo, monto: m, id: a.id }); });
   (movs || []).forEach(m => {
     if (m.f < CONT_ARRANQUE) return;
-    const mp = CONT_MAP[m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
+    const mp = CONT_MAP[m.rec ? 'cobro' : m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
     const inv = m.tipo === 'venta' && m.monto < 0;
@@ -93,7 +94,7 @@ function contRenderBal() {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
       `<tr class="tot"><td class="l" colspan="2">Totales</td><td>${_contM(t('ini'))}</td><td>${_contM(t('d'))}</td><td>${_contM(t('h'))}</td><td>${_contM(filas.filter(x => x.fin >= 0).reduce((s, x) => s + x.fin, 0))}</td><td>${_contM(-filas.filter(x => x.fin < 0).reduce((s, x) => s + x.fin, 0))}</td></tr></tbody></table></div>
-      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de ventas, compras de inventario y pago de servicios (desde el 1 dic 2026) más los asientos manuales (como la apertura de caja).</div></div>`;
+      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de ventas, cobros por recibo (abonos y prepagos), compras de inventario y pago de servicios (desde el 1 dic 2026) más los asientos manuales (como la apertura de caja).</div></div>`;
   } else {
     const q = String(_cont.q || '').toLowerCase();
     const lista = per.filter(a => !q || (a.det + ' ' + a.debe + ' ' + a.haber + ' ' + nombre(a.debe) + ' ' + nombre(a.haber)).toLowerCase().includes(q));
