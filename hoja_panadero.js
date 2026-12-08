@@ -1289,6 +1289,22 @@ function _hjpAdoptarOPs(g, rc, base) {
   if (hechas.length && (!st.ops || hechas.length !== st.ops.length)) { st.ops = hechas; st.firma = _hjpFirma(g); _hjpGuardar(); }
   return sueltas;
 }
+// Quita de la hoja una OP anulada. Si ya no queda ninguna, la hoja vuelve a poder emitir (y a recalcular lotes).
+function _hjpSoltarOP(st, h) {
+  st.ops = (st.ops || []).filter(x => x !== h);
+  if (!st.ops.length) { st.ops = null; st.firma = null; }
+  _hjpGuardar();
+}
+// Lo llama Órdenes de producción cuando una OP cambia de estatus: si se anuló, la hoja abierta la suelta al instante.
+function hjpOPCambio(o) {
+  if (!o || o.estado !== 'anulada') return;
+  let cambio = false;
+  Object.keys(_hjpLotes).forEach(rc => {
+    const st = _hjpLotes[rc];
+    (st && st.ops || []).slice().forEach(h => { if (h.id === o.id || h.numero === o.numero) { _hjpSoltarOP(st, h); cambio = true; } });
+  });
+  if (cambio) { Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]); if (_hjpVista === 'hoja') hjpPintarRes(); }
+}
 async function _hjpSincOPs(plan) {
   if (!pmDB.disponible()) return;
   const fecha = _hjpFecha || pmHoy();
@@ -1302,6 +1318,13 @@ async function _hjpSincOPs(plan) {
       const base = await _hjpOPsEnBase(g, fecha);
       _hjpAdoptarOPs(g, g.recCode, base);
       if ((_hjpSt(g.recCode).ops || []).length !== antes) cambio = true;
+      // OP que la hoja tiene registradas pero que ya se anularon en Órdenes de producción: la hoja deja de contarlas
+      const st0 = _hjpSt(g.recCode);
+      for (const h of (st0.ops || []).slice()) {
+        if (base.some(x => x.id === h.id || x.numero === h.numero) || !h.numero) continue;
+        const r = await pmDB.get('op_ordenes', { numero: h.numero });
+        if (r && r[0] && r[0].estado === 'anulada') { _hjpSoltarOP(st0, h); cambio = true; repintar = true; }
+      }
       // estado actual de cada OP (para ver cuáles ya se terminaron)
       (_hjpSt(g.recCode).ops || []).forEach(h => {
         const o = base.find(x => x.id === h.id); if (!o) return;

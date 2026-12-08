@@ -818,6 +818,7 @@ async function opgCambiarEstado(id, nuevo) {
   try {
     await pmDB.update('op_ordenes', id, cambios);
     Object.assign(o, cambios);
+    if (typeof hjpOPCambio === 'function') { try { hjpOPCambio(o); } catch (_) { /* la hoja se pone al día sola al abrirla */ } }
     opgPintarTabla();
     pmToast(o.numero + ' → ' + OPG_ESTADOS[nuevo]);
   } catch (e) { pmToast('No se pudo cambiar el estatus: ' + e.message + ' ¿Corriste sql_op_estatus_fechas.sql?', 'err', 8000); }
