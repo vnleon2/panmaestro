@@ -176,7 +176,7 @@
       <button class="nav-toggle" onclick="pmToggleGroup(this)">⚙️ Administración ▾</button>
       <div class="group-drop">
         <button class="ntab" data-tab="app-inner" onclick="showTab('app-inner');pmCloseNav()">⚙️ Maestros</button>
-        <button class="ntab" data-tab="pg-gastos" onclick="showTab('pg-gastos');pmCloseNav()">💰 Gastos</button>
+        <button class="ntab" data-tab="pg-gastos" onclick="showTab('pg-gastos');pmCloseNav()">💰 Pago de servicios</button>
         <button class="ntab" data-tab="pg-rep" onclick="showTab('pg-rep');pmCloseNav()">🖨 Reportes</button>
         <button class="ntab" data-tab="pg-depuracion" onclick="showTab('pg-depuracion');pmCloseNav()">🧹 Depuración</button>
       </div>
@@ -230,7 +230,7 @@
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">
     <button class="btn btn-out" onclick="pmOpenModule('panmaestro_produccion.html')">🔥 Producción</button>
     <button class="btn btn-out" onclick="pmOpenModule('panmaestro_reportes.html')">🖨 Reportes</button>
-    <button class="btn btn-out" onclick="pmOpenModule('panmaestro_gastos.html')">💰 Gastos</button>
+    <button class="btn btn-out" onclick="pmOpenModule('panmaestro_gastos.html')">💰 Pago de servicios</button>
     <button class="btn btn-out" onclick="pmOpenModule('panmaestro_costeo.html')">📖 Costeo</button>
     <button class="btn btn-out" onclick="pmOpenModule('panmaestro_maestros.html')">⚙️ Maestros</button>
     <button class="btn btn-out" onclick="showTab('pg-rec')">📚 Recetario</button>
@@ -422,7 +422,7 @@
     <button class="pill" onclick="repTab('galletas',this)">🍪 Galletas</button>
     <button class="pill" onclick="repTab('comercial',this)">🏪 Comercial</button>
     <button class="pill" onclick="repTab('produccion',this)">🔥 Producción</button>
-    <button class="pill" onclick="repTab('gastos',this)">💰 Gastos</button>
+    <button class="pill" onclick="repTab('gastos',this)">💰 Pago de servicios</button>
     <button class="pill" onclick="repTab('ventas',this)">💳 Ventas</button>
     <button class="pill" onclick="repTab('mensual',this)">📅 Mensual</button>
     <button class="pill" onclick="repTab('emision',this)">🧾 Emisión de factura</button>
@@ -476,7 +476,7 @@
 
 <!-- ═══ 💰 Gastos ═══ -->
 <div class="page" id="pg-gastos">
-  <div class="pg-title">Diario de Gastos</div>
+  <div class="pg-title">Pago de servicios</div>
   <div class="pg-sub">Control de insumos y gastos operativos</div>
   <div class="card">
     <div class="ctitle">Registrar gasto</div>
@@ -2804,7 +2804,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261208d"></script>
+<script src="pm_app.js?v=20261208e"></script>
 
 </body>
 </html>

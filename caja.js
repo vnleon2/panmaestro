@@ -53,7 +53,7 @@ function cajRender() {
   const suma = t => per.filter(x => x.tipo === t).reduce((a, x) => a + x.monto, 0);
   const ven = suma('venta'), gas = -suma('gasto'), com = -suma('compra');
   const lista = per.filter(x => (!_caj.tipo || x.tipo === _caj.tipo) && (!q || (x.det + ' ' + x.tipo).toLowerCase().includes(q)));
-  const nom = { venta: '🟢 Ventas cobradas', gasto: '🔴 Gasto', compra: '🔴 Compra de inventario' };
+  const nom = { venta: '🟢 Ventas cobradas', gasto: '🔴 Pago de servicios', compra: '🔴 Compra de inventario' };
   const cta = { venta: 'Ventas', gasto: 'Gastos', compra: 'Compras' };   // cuenta contra la que se mueve la Caja
   let acum = ant;
   const filas = lista.map(x => { acum += x.monto;
@@ -63,7 +63,7 @@ function cajRender() {
     <div class="card"><div class="ctitle">Período</div><div class="row">
       <div class="col"><label>Desde</label><input type="date" value="${_caj.desde}" onchange="cajSet('desde',this.value)"></div>
       <div class="col"><label>Hasta</label><input type="date" value="${_caj.hasta}" onchange="cajSet('hasta',this.value)"></div>
-      <div class="col"><label>Movimiento</label><select onchange="cajSet('tipo',this.value)">${opt('', 'Todos')}${opt('venta', 'Ventas cobradas')}${opt('gasto', 'Gastos')}${opt('compra', 'Compras de inventario')}</select></div>
+      <div class="col"><label>Movimiento</label><select onchange="cajSet('tipo',this.value)">${opt('', 'Todos')}${opt('venta', 'Ventas cobradas')}${opt('gasto', 'Pago de servicios')}${opt('compra', 'Compras de inventario')}</select></div>
       <div class="col"><label>Buscar</label><input type="text" value="${_cajEsc(_caj.q)}" placeholder="Cliente, proveedor, factura…" onchange="cajSet('q',this.value)"></div></div>
       <div class="caj-k"><div><small>Saldo inicial</small><b>${_cajM(ant)}</b></div><div><small>+ Ventas cobradas</small><b>${_cajM(ven)}</b></div><div><small>− Pago de servicios y gastos</small><b class="caj-neg">${_cajM(gas)}</b></div><div><small>− Compras de inventario</small><b class="caj-neg">${_cajM(com)}</b></div><div><small>= Throughput del período (liquidez)</small><b>${_cajM(ven - gas - com)}</b></div><div><small>Saldo final</small><b>${_cajM(ant + ven - gas - com)}</b></div></div></div>
     <div class="card"><div class="ctitle">${lista.length} movimientos</div><div style="overflow-x:auto"><table class="caj-t"><thead><tr><th class="l">Fecha</th><th class="l">Tipo</th><th class="l">Detalle</th><th class="l">Cuenta contra</th><th>Debe (entra)</th><th>Haber (sale)</th><th>Saldo de caja</th></tr></thead><tbody>${filas || '<tr><td colspan="7" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en el período</td></tr>'}</tbody></table></div>
