@@ -611,7 +611,20 @@ async function hjpAbrirHojaControl(rc, j) {
         orden_id: op.id || null, op_numero: op.numero || null, masa_pedida_g: Math.round(f.gramos), merma_pct: merma,
         masa_inicial_g: Math.round(f.gramos * pmFactorMerma(merma)) };
     });
-    const nota = 'Lote ' + (j + 1) + ' de ' + e.lotes.length + ' · Receta ' + g.recCode + ' · masa a mezclar ' + opgF(lg) + ' g · Hoja del panadero' + _hjpTxtNumero();
+    // Mezcla compartida: la hoja de control sigue TODA la masa del lote, así que también van los panes de la otra receta
+    // (su parte de este lote), sin OP propia en esta hoja.
+    if ((g.aportes || []).length && g.masaMezclarG > 0) {
+      const frac = lg / g.masaMezclarG;
+      g.aportes.forEach(a => {
+        const g2 = _hjpGrupo(a.rec); if (!g2) return;
+        const pu = _hjpProdsUnicos(g2), tot = pu.reduce((x, p) => x + p.gramos, 0);
+        if (!(tot > 0)) return;
+        pu.forEach(p => prods.push({ orden: prods.length + 1, producto_cod: p.cod, producto_nombre: p.nombre + ' (masa de ' + a.rec + ')', cliente_nom: null,
+          orden_id: null, op_numero: null, masa_pedida_g: Math.round(p.gramos * frac), merma_pct: merma,
+          masa_inicial_g: Math.round(a.g * frac * p.gramos / tot) }));
+      });
+    }
+    const nota = 'Lote ' + (j + 1) + ' de ' + e.lotes.length + ' · Receta ' + g.recCode + ' · masa a mezclar ' + opgF(lg) + ' g · Hoja del panadero' + _hjpTxtNumero() + ((g.aportes || []).length ? ' · incluye masa para ' + g.aportes.map(a => a.rec).join(', ') : '');
     const ins = await pmDB.insert('hcp_hojas', {
       numero, fecha: _hjpFecha || pmHoy(), merma_pct: merma,
       levain_relacion: rel ? [rel.a, rel.b, rel.c].map(n).join(':') : null,
