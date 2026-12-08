@@ -6,6 +6,7 @@
 //     inicial (cero el 8 dic 2026) + OP terminadas − pedidos vendidos ± ajustes ± transferencias = final
 //   · Al cerrar una OP ocurren dos cosas a la vez: se descargan sus materiales de la bodega de consumo (inventario_consumo.js)
 //     y se cargan sus unidades a la bodega de producto terminado (aquí). La OP está atada a sus pedidos (op_pedidos): se muestran en el kardex.
+//   · Reversos / devoluciones de venta (ventas es_reverso): SUMAN a la bodega 03 «devoluciones en planta», no a la 02.
 //   · OP terminadas: op_ordenes en estatus «terminada» con fecha de terminación desde el arranque; suman
 //     unidades_producidas (si no se anotaron, las unidades de la orden) del producto cuyo código es producto_cod.
 //   · Pedidos vendidos: pedidos en estatus Pagado, En recepción pagado (genera_venta) o Entregado por pagar, no anulados, con su fecha de entrega
@@ -24,9 +25,10 @@ async function invCargarAuto() {
   const bpt = invBodegaPT();
   _inv.auto = { movs: [] }; _inv.ptCosto = {};
   if (!bpt) return;
-  const [ops, estados, peds, lins, enl] = await Promise.all([
+  const [ops, estados, peds, lins, enl, vtas] = await Promise.all([
     pmDB.get('op_ordenes'), pmDB.get('estados_pedido'), _invTodo('pedidos', 'id'), _invTodo('pedido_lineas', 'id'),
     pmDB.get('op_pedidos', {}, 'orden_id,pedido_num,unidades&limit=5000').catch(() => []),   // pedidos a los que está atada cada OP
+    _invTodo('ventas', 'id').catch(() => []),
   ]);
   const paraPed = {}; (enl || []).forEach(e => { (paraPed[e.orden_id] = paraPed[e.orden_id] || []).push(e.pedido_num); });
   const porCod = {}; _inv.prods.forEach(p => { porCod[p.cod] = p; });
@@ -57,6 +59,31 @@ async function invCargarAuto() {
     if (!f || f < INV_ARRANQUE || !(q > 0)) return;
     movs.push({ fecha: f, num: ped.numero_pedido || 'Pedido', doc: 'venta', itemTipo: 'producto', item: l.producto_id, key: 'producto:' + l.producto_id, bodega: bpt.id, mov: 'venta', g: -q, nota: ped.cliente_nom || '' });
   });
+
+  // Devoluciones / reversos de venta → SUMAN a la bodega 03 «devoluciones en planta» (no a la 02)
+  const bdev = _inv.bodegas.find(b => b.activo && String(b.codigo) === '03' && _invTipo(b).comportamiento === 'terminados');
+  if (bdev) {
+    const ventaPor = {}; (vtas || []).forEach(v => { ventaPor[String(v.id)] = v; });
+    const lineaPor = {}; (lins || []).forEach(l => { lineaPor[String(l.id)] = l; });
+    const esPan = pid => prodId[pid] && (prodId[pid].peso || 0) > 5;
+    const revs = (vtas || []).filter(v => v.es_reverso && !v.anulado && String(v.fecha_pago || '').slice(0, 10) >= INV_ARRANQUE);
+    const yaRev = {};   // por venta original: unidades ya devueltas por línea (para el «reverso total»)
+    revs.forEach(r => { (Array.isArray(r.detalle) ? r.detalle : []).forEach(d => { if (/^L/.test(d.k)) { const o = String(r.venta_origen_id); yaRev[o] = yaRev[o] || {}; yaRev[o][d.k.slice(1)] = (yaRev[o][d.k.slice(1)] || 0) + (Number(d.cant) || 0); } }); });
+    const push = (r, pid, q, extra) => movs.push({ fecha: String(r.fecha_pago).slice(0, 10), num: 'REV-' + String(r.id).slice(0, 6), doc: 'devventa', itemTipo: 'producto', item: pid, key: 'producto:' + pid, bodega: bdev.id, mov: 'devventa', g: q, nota: (r.cliente_nom || '') + (extra ? ' ' + extra : '') });
+    revs.forEach(r => {
+      const det = Array.isArray(r.detalle) ? r.detalle : [];
+      det.forEach(d => {
+        if (/^L/.test(d.k)) { const l = lineaPor[d.k.slice(1)]; const q = Number(d.cant) || 0; if (l && esPan(l.producto_id) && q > 0) push(r, l.producto_id, q, r.motivo ? '· ' + r.motivo : ''); }
+        else if (d.k === 'total') {
+          const o = ventaPor[String(r.venta_origen_id)];
+          (lins || []).filter(l => o && o.pedido_id && l.pedido_id === o.pedido_id && esPan(l.producto_id)).forEach(l => {
+            const q = (Number(l.cantidad) || 0) - ((yaRev[String(r.venta_origen_id)] || {})[String(l.id)] || 0);
+            if (q > 0) push(r, l.producto_id, q, '· reverso total');
+          });
+        }
+      });
+    });
+  }
   _inv.auto = { movs };
 
   // Costo estándar por unidad: la OP más reciente de cada producto (no anulada)

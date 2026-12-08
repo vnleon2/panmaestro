@@ -22,6 +22,7 @@ const INV_TIPOS_DOC = {
   consumo:       { nombre: 'Consumo de OP',          pref: 'CON-', signo: -1 },
   produccion:    { nombre: 'OP cerrada',             pref: 'PRD-', signo: 1 },
   venta:         { nombre: 'Pedido vendido',         pref: 'VTA-', signo: -1 },
+  devventa:      { nombre: 'Devolución de venta',    pref: 'REV-', signo: 1 },
 };
 const INV_MANUALES = ['compra', 'devolucion', 'ajuste', 'transferencia'];
 
@@ -436,13 +437,13 @@ function _invHtmlKx() {
   const todos = _invMovs().filter(m => m.bodega === k.bodega && m.fecha <= k.hasta);
   const r = {};
   todos.forEach(m => {
-    const x = r[m.key] = r[m.key] || { itemTipo: m.itemTipo, item: m.item, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, ajuste: 0, transf: 0, fin: 0 };
+    const x = r[m.key] = r[m.key] || { itemTipo: m.itemTipo, item: m.item, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, devventa: 0, ajuste: 0, transf: 0, fin: 0 };
     if (m.fecha < k.desde) x.ini += m.g; else x[m.mov] += m.g;
     x.fin += m.g;
   });
   const q = _invNorm(k.q);
   const filas = Object.entries(r).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
-  const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
+  const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['devventa', 'Devoluciones de venta'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
     [['compra', 'Compras'], ['devolucion', 'Devoluciones'], ['consumo', 'Consumo OP'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']];
   const c = (v, neg) => `<td class="${neg && v < -0.0001 ? 'inv-neg' : ''}">${Math.abs(v) < 0.0001 ? '—' : _invN(v)}</td>`;
   let h = `<div class="card"><div class="ctitle">Kardex por bodega (${esPT ? 'unidades' : 'gramos'})</div><div class="row">` +
@@ -450,7 +451,7 @@ function _invHtmlKx() {
     `<div class="col"><label>Desde</label><input type="date" value="${k.desde}" min="${INV_ARRANQUE}" onchange="invKx('desde',this.value)"></div>` +
     `<div class="col"><label>Hasta</label><input type="date" value="${k.hasta}" onchange="invKx('hasta',this.value)"></div>` +
     `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(k.q)}" placeholder="Nombre o código…" onchange="invKx('q',this.value)"></div>${_invOrdenBtns()}</div></div>`;
-  h += `<div class="card"><div class="ctitle">Inicial ${esPT ? '+ OP cerradas − vendidos' : '+ compras − devoluciones − consumo'} ± ajustes ± transferencias = final</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Inicial</th>${col.map(x => `<th>${x[1]}</th>`).join('')}<th>Final</th></tr></thead><tbody>`;
+  h += `<div class="card"><div class="ctitle">Inicial ${esPT ? '+ OP cerradas − vendidos + devoluciones' : '+ compras − devoluciones − consumo'} ± ajustes ± transferencias = final</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Inicial</th>${col.map(x => `<th>${x[1]}</th>`).join('')}<th>Final</th></tr></thead><tbody>`;
   if (!filas.length) h += `<tr><td colspan="${col.length + 4}" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en esta bodega hasta ${pmEsc(k.hasta)}</td></tr>`;
   filas.forEach(x => {
     h += `<tr style="cursor:pointer" onclick="invKx('item','${x.key}')"><td class="l">${pmEsc(x.cod)}</td><td class="l">${pmEsc(x.nombre)}</td>${c(x.ini)}${col.map(cc => c(x[cc[0]])).join('')}${c(x.fin, true)}</tr>`;
