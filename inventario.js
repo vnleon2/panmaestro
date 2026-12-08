@@ -4,7 +4,7 @@
 // y costos_core.js (cstMoney).
 //
 // Maestros que se leen (nunca se duplican): ingredientes (materiales) y productos_terminados (panes y galletas).
-// Tablas propias: inv_tipos_bodega, inv_bodegas, inv_docs, inv_lineas (todas con RLS).
+// Tablas propias: inv_tipos_bodega, inv_bodegas, inv_docs, inv_lineas, inv_ubicaciones (todas con RLS).
 //
 // Ecuación por bodega:
 //   materiales / otras: inicial + compras − devoluciones − consumo ± ajustes ± transferencias = final
@@ -28,7 +28,7 @@ const INV_MANUALES = ['compra', 'devolucion', 'ajuste', 'transferencia'];
 
 let _inv = {
   cargado: false, tab: 'bod', orden: 'cod',
-  tipos: [], bodegas: [], docs: [], lineas: [],
+  tipos: [], bodegas: [], docs: [], lineas: [], ubis: [],
   ings: [], prods: [], cats: [], prodCat: {},
   f: { desde: '', hasta: '', tipo: '', bodega: '', q: '' },          // filtros de transacciones
   ex: { bodega: '', corte: '', q: '', soloSaldo: true },             // existencias
@@ -75,10 +75,12 @@ async function invInit(modo) {
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   if (root && !_inv.cargado) root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
   try {
-    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel] = await Promise.all([
+    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel, ubis] = await Promise.all([
       pmDB.get('inv_tipos_bodega'), pmDB.get('inv_bodegas'), _invTodo('inv_docs'), _invTodo('inv_lineas'),
       pmDB.get('ingredientes'), pmDB.get('productos_terminados'), pmDB.get('categorias'), pmDB.get('producto_categoria'),
+      pmDB.get('inv_ubicaciones').catch(() => []),   // maestro de ubicaciones (previsión, aún sin uso)
     ]);
+    _inv.ubis = ubis || [];
     _inv.tipos = tipos || []; _inv.bodegas = bodegas || []; _inv.docs = docs || []; _inv.lineas = lineas || [];
     _inv.ings = (ings || []).map(i => ({ id: i.id, cod: i.codigo || '', nombre: i.nombre || '', activo: i.activo !== false,
       cpg: i.qty_base > 0 && i.precio_ref > 0 ? i.precio_ref / i.qty_base : 0 }));
@@ -144,13 +146,14 @@ function invRender() {
   const root = document.getElementById(_invRootId());
   if (!root) return;
   const pill = (t, txt) => `<button class="pill ${_inv.tab === t ? 'on' : ''}" onclick="invTab('${t}')">${txt}</button>`;
-  const pills = _inv.modo === 'full' ? pill('bod', '🏬 Bodegas') + pill('trx', '🧾 Transacciones') + pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') :
+  const pills = _inv.modo === 'full' ? pill('bod', '🏬 Bodegas') + pill('trx', '🧾 Transacciones') + pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') + pill('ubi', '📍 Ubicaciones') :
     _inv.modo === 'prod' ? pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') : '';
   root.innerHTML = (pills ? `<div class="pills">${pills}</div>` : '') +
     `<div id="inv-cuerpo"></div>`;
   const c = document.getElementById('inv-cuerpo');
   if (_inv.tab === 'bod') c.innerHTML = _invHtmlBodegas();
   else if (_inv.tab === 'trx') c.innerHTML = _inv.form ? _invHtmlForm() : _invHtmlTrx();
+  else if (_inv.tab === 'ubi') c.innerHTML = _invHtmlUbi();
   else if (_inv.tab === 'ex') c.innerHTML = _invHtmlEx();
   else c.innerHTML = _invHtmlKx();
   if (_inv.tab === 'trx' && _inv.form) _invPintarLineas();
@@ -236,6 +239,37 @@ async function invTipoActivar(id) {
   const t = _invById(_inv.tipos, id);
   if (t.activo && _inv.bodegas.some(b => b.activo && b.tipo_id === id)) { pmToast('Hay bodegas activas de este tipo', 'err'); return; }
   try { await pmDB.update('inv_tipos_bodega', id, { activo: !t.activo }); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+
+// ── Ubicaciones (previsión): pasillo · rack · piso · nicho ───
+// Hoy nada se ubica: todo está en «00000» (sin ubicación). El maestro queda listo para cuando se use;
+// inv_lineas.ubicacion_id (vacío = 00000) permitirá ubicar cada ítem en cualquier lado.
+function _invHtmlUbi() {
+  let h = `<div class="card"><div class="ctitle">📍 Ubicaciones</div><div style="font-size:12px;color:var(--cream2);margin-bottom:8px">Por previsión: hoy no se usan, todo el inventario está en la ubicación por defecto <b>00000</b>. Más adelante cada ítem podrá ubicarse por pasillo · rack · piso · nicho.</div>` +
+    `<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th>Pasillo</th><th>Rack</th><th>Piso</th><th>Nicho</th><th class="l">Descripción</th><th>Estado</th><th></th></tr></thead><tbody>`;
+  [..._inv.ubis].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'es', { numeric: true })).forEach(u => {
+    h += `<tr class="${u.activo ? '' : 'inv-anu'}"><td class="l">${pmEsc(u.codigo)}</td><td>${pmEsc(u.pasillo) || '—'}</td><td>${pmEsc(u.rack) || '—'}</td><td>${pmEsc(u.piso) || '—'}</td><td>${pmEsc(u.nicho) || '—'}</td><td class="l">${pmEsc(u.descripcion)}</td><td>${u.activo ? 'Activa' : 'Inactiva'}</td>` +
+      `<td>${u.codigo === '00000' ? '' : `<button class="btn btn-sm btn-out" onclick="invUbiActivar('${u.id}')">${u.activo ? 'Desactivar' : 'Activar'}</button>`}</td></tr>`;
+  });
+  h += `</tbody></table></div><div class="row" style="margin-top:10px"><div class="col"><label>Pasillo</label><input type="text" id="inv-u-pas" placeholder="A"></div><div class="col"><label>Rack</label><input type="text" id="inv-u-rack" placeholder="01"></div>` +
+    `<div class="col"><label>Piso</label><input type="text" id="inv-u-piso" placeholder="2"></div><div class="col"><label>Nicho</label><input type="text" id="inv-u-nicho" placeholder="03"></div>` +
+    `<div class="col" style="flex:2"><label>Descripción (opcional)</label><input type="text" id="inv-u-desc"></div></div>` +
+    `<div style="margin-top:8px"><button class="btn btn-gold" onclick="invUbiCrear()">Crear ubicación</button></div></div>`;
+  return h;
+}
+async function invUbiCrear() {
+  const v = id => (document.getElementById(id).value || '').trim();
+  const pasillo = v('inv-u-pas'), rack = v('inv-u-rack'), piso = v('inv-u-piso'), nicho = v('inv-u-nicho');
+  if (!pasillo && !rack && !piso && !nicho) { pmToast('Indicá al menos pasillo, rack, piso o nicho', 'err'); return; }
+  const codigo = [pasillo, rack, piso, nicho].map(x => x || '0').join('-').toUpperCase();
+  if (_inv.ubis.some(u => u.codigo === codigo)) { pmToast('Ya existe la ubicación ' + codigo, 'err'); return; }
+  try { await pmDB.insert('inv_ubicaciones', { codigo, pasillo, rack, piso, nicho, descripcion: v('inv-u-desc') }, false); pmToast('Ubicación ' + codigo + ' creada'); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function invUbiActivar(id) {
+  const u = _invById(_inv.ubis, id); if (!u) return;
+  try { await pmDB.update('inv_ubicaciones', id, { activo: !u.activo }); await invInit(); }
   catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
 
