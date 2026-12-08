@@ -380,7 +380,10 @@ function hjpEstado(g) {
     return { st, lotes: [g.masaMezclarG], suma: g.masaMezclarG, dif: 0, cuadra: true, mm, relForm: mm ? hjpRelacion(mm) : null,
       rel: mm && eb ? eb.rel : null, aprobado: !!(eb && eb.aprobado), hayLevain: g.docs.some(d => d.tipo === 'masa_madre'), compartida: true };
   }
-  const lotes = st.lotes ? st.lotes.map(x => parseFloat(x) || 0) : hjpLotesAuto(g);
+  let lotes = st.lotes ? st.lotes.map(x => parseFloat(x) || 0) : hjpLotesAuto(g);
+  // Un solo lote guardado que ya no coincide con la masa (se cambiaron los panes después): mientras no haya visto bueno ni OP,
+  // sigue a la masa a mezclar en lugar de quedarse con el número viejo.
+  if (st.lotes && lotes.length === 1 && st.ok == null && !(st.ops && st.ops.length) && Math.abs(lotes[0] - g.masaMezclarG) > 1) lotes = hjpLotesAuto(g);
   const suma = lotes.reduce((a, b) => a + b, 0);
   const dif = opgR2(suma - g.masaMezclarG);
   const cuadra = lotes.length > 0 && Math.abs(dif) <= 1 && lotes.every(x => x > 0);
@@ -1336,7 +1339,7 @@ function _hjpPanelHTML(plan) {
     }).join('');
     const estado = e.cuadra
       ? `<span class="hjp-ok">✔ Los lotes suman ${opgF(e.suma)} g y cuadran con la masa a mezclar</span>`
-      : `<span class="hjp-mal">${e.dif > 0 ? 'Sobran ' + opgF(e.dif) : 'Faltan ' + opgF(-e.dif)} g: los lotes suman ${opgF(e.suma)} g y la masa a mezclar es ${opgF(g.masaMezclarG)} g</span>`;
+      : `<span class="hjp-mal">${e.dif > 0 ? 'Sobran ' + opgF(e.dif) : 'Faltan ' + opgF(-e.dif)} g: los lotes suman ${opgF(e.suma)} g y la masa a mezclar es ${opgF(g.masaMezclarG)} g. Ajusta un lote o pulsa «dividir en … lotes parejos».</span>`;
 
     let levain = '';
     if (e.mm) {
