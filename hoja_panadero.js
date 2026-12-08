@@ -943,17 +943,19 @@ function hjpLevainsRequeridos(plan) {
   return [...mapa.values()];
 }
 
-// Materiales de TODA la hoja, cada ingrediente una sola vez (incluye el levain y los rellenos): lo que se pide al almacén.
-// No cuenta dos veces la masa compartida (la receta que la toma de otra no la vuelve a pedir).
+// Materiales de TODA la hoja, cada ingrediente una sola vez, para pedir al almacén. El levain NO se pide por sus materiales: se pide
+// (y se prepara) como un solo producto, con su propia página. Tampoco se cuenta dos veces la masa compartida.
 function hjpMaterialesHoja(plan) {
   const docs = [];
-  ((plan && plan.grupos) || []).forEach(g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).forEach(d => { if (!d.compartido) docs.push(d); }));
-  return opgConsolidado(docs);
+  ((plan && plan.grupos) || []).forEach(g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).forEach(d => {
+    if (!d.compartido && d.tipo !== 'masa_madre') docs.push(d);
+  }));
+  return { mats: opgConsolidado(docs), levains: hjpLevainsRequeridos(plan) };
 }
 
 function _hjpMaterialesHTML(plan, encabezado, fecha) {
-  const mats = hjpMaterialesHoja(plan);
-  if (!mats.length) return '';
+  const { mats, levains } = hjpMaterialesHoja(plan);
+  if (!mats.length && !levains.length) return '';
   const total = mats.reduce((a, x) => a + x.g, 0);
   return `<section class="hjp-rec">
     ${encabezado('HOJA DEL PANADERO · MATERIALES', 'Pedido al almacén', fecha)}
@@ -961,7 +963,8 @@ function _hjpMaterialesHTML(plan, encabezado, fecha) {
     <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla y de cada lote está en las páginas siguientes.</div>
     <table class="hjp-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
       ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td class="n">${opgF(total)}</td><td></td></tr>
+      <tr class="tot"><td>Total de materiales</td><td class="n">${opgF(total)}</td><td></td></tr>
+      ${levains.map(lv => `<tr class="sub"><td>LEVAIN ${pmEsc(lv.nombre)} · se pide ya preparado (su receta está en la página «Levain a preparar»)</td><td class="n"><b>${opgF(lv.totalG)}</b></td><td class="ck"></td></tr>`).join('')}
     </tbody></table>
   </section>`;
 }
