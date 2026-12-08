@@ -104,6 +104,13 @@ function opgAgrupar(hojas) {
   return [...m.values()];
 }
 
+// Una subreceta es masa madre (levain) si su nombre lo dice (masa madre, MM, levain…) Y es un refresco: harinas y
+// agua, SIN sal. «Pan del Día MM 800» lleva «MM» en el nombre pero es una masa de pan con sal: es subreceta.
+function opgEsMasaMadre(nombre, rec, ingredientes) {
+  if (!EX_INOCULO_RE.test(String(nombre || '') + ' ' + String(rec || ''))) return false;
+  return !(ingredientes || []).some(x => /^sal\b/i.test(String(x.n || '')));
+}
+
 function opgMkLinea(n, g, costo, esSub) {
   return {
     ingrediente: n,
@@ -158,9 +165,9 @@ function opgConstruir(d) {
   const subs = [], rels = [], lineasP = [];
   masa.forEach(nd => {
     if (nd.tipo === 'sub') {
-      const tipo = EX_INOCULO_RE.test(nd.n + ' ' + (nd.rec || '')) ? 'masa_madre' : 'subreceta';
-      const suf = sufijoDe(tipo);
       const grupos = opgAgrupar(opgHojas(nd.hijos || []));
+      const tipo = opgEsMasaMadre(nd.n, nd.rec, grupos) ? 'masa_madre' : 'subreceta';
+      const suf = sufijoDe(tipo);
       const costo = grupos.reduce((a, x) => a + x.costo, 0);
       const lineas = grupos.map(x => opgMkLinea(x.n, x.g, x.costo, false));
       opgPcts(lineas);
