@@ -925,6 +925,8 @@ function _hjpHojaHTML(plan) {
   const docsTotal = g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel);
   // Con UN solo lote aprobado, la página TOTAL sería idéntica a «LOTE 1 DE 1»: se imprime solo la del lote.
   const unSoloLote = g => { const e = hjpEstado(g); return !g.fuente && e.aprobado && e.lotes.length === 1; };
+  // ¿La receta lleva rellenos o coberturas? Entonces «masa a mezclar» es solo la masa y lo que va al horno incluye los rellenos.
+  const conRell = g => docsTotal(g).some(d => d.tipo === 'relleno' || d.tipo === 'cobertura');
   const avisoMezcla = g => g.fuente
     ? `<div class="hjp-aj" style="font-size:14px;font-weight:700;padding:6px 8px;border:2px solid #000;margin:6px 0">LA MASA DE ${pmEsc(g.fuente.rec)} (${opgF(g.fuente.g)} g) NO SE MEZCLA AQUÍ: SE TOMA DE LA MEZCLA DE ${pmEsc(g.fuente.rec)} ${pmEsc(g.fuente.recNombre).toUpperCase()}. Aquí solo se arman los rellenos y los panes.</div>`
     : (g.aportes || []).length
@@ -933,9 +935,9 @@ function _hjpHojaHTML(plan) {
     ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado || hjpEstado(g).lotes.length > 1 ? 'TOTAL' : '')}
     <div class="hjp-meta">
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
-      <div><small>Masa a vender</small><b>${opgF(g.masaVendidaG)} g</b></div>
+      <div><small>${conRell(g) ? 'Total al horno (masa + rellenos)' : 'Masa a vender'}</small><b>${opgF(g.masaVendidaG)} g</b></div>
       <div><small>Merma estándar</small><b>${g.mermaPct > 0 ? opgF(g.mermaPct) + ' %' : '—'}</b></div>
-      <div><small>Masa a mezclar</small><b>${opgF(g.masaMezclarG)} g · ${_hjpKg(g.masaMezclarG)}</b></div>
+      <div><small>${conRell(g) ? 'Masa a mezclar (sin rellenos)' : 'Masa a mezclar'}</small><b>${opgF(g.masaMezclarG)} g · ${_hjpKg(g.masaMezclarG)}</b></div>
     </div>
     ${g.errores.length ? `<div class="hjp-err">⚠ La fórmula no cuadró, no la uses sin revisar: ${pmEsc(g.errores.join('; '))}</div>` : ''}
     ${avisoMezcla(g)}
