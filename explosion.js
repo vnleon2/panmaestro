@@ -171,11 +171,18 @@ function _exMasaBase(r) {
   return base.mass - addBase;
 }
 
+// Gramos de rellenos y coberturas de la receta base (todas sus unidades).
+function _exAddBase(r) {
+  const base = pmCostoReceta(r);
+  if (!base || !base.mass) return 0;
+  return (base.lines || []).filter(l => l.isAddon).reduce((a, l) => a + (l.g || 0), 0);
+}
+
 // Gramos por unidad "de fábrica": el del maestro, o el de la receta si no tiene.
 function _exPesoDefecto(item) {
   if (item && item.peso > 0) return item.peso;
   const r = item && item.recCode ? _exRecPorCodigo(item.recCode) : null;
-  const m = r ? _exMasaBase(r) : 0;
+  const m = r ? _exMasaBase(r) + _exAddBase(r) : 0;   // peso terminado de la receta: masa + rellenos
   return m > 0 ? m / (r.units || 1) : 0;
 }
 
@@ -189,12 +196,14 @@ function exCalcular(item, pesoU, unidades) {
   if (!(pesoU > 0) || !(unidades > 0)) return null;
 
   const pesoDeReceta = !(item.peso > 0) && _exPeso === null;
-  const gramos = pesoU * unidades;                        // masa que se vende
+  // El peso del pan es el TERMINADO: ya incluye los rellenos. Todo lo que entra al horno (masa y rellenos)
+  // es ese peso ÷ (1 − merma), repartido en la proporción de la receta: un solo factor para todo.
+  const addBase = _exAddBase(r);
+  const gramos = pesoU * unidades;                        // peso terminado que se vende (masa + rellenos)
   const merma = r.merma || 0;
-  const gMezcla = gramos * pmFactorMerma(merma);          // masa que se mezcla = vendida ÷ (1 − merma)
-
-  const k = gMezcla / masaBase;                // masa y subrecetas
-  const kAdd = unidades / (r.units || 1);      // rellenos: g/ud × unidades (sin merma)
+  const k = gramos * pmFactorMerma(merma) / (masaBase + addBase);   // masa, subrecetas y rellenos
+  const kAdd = k;
+  const gMezcla = masaBase * k;                           // masa a mezclar (sin los rellenos)
   const arbol = exProcesar(exExpandir(r), k, kAdd);
   const hojas = exHojas(arbol);
   const gAddons = arbol.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
@@ -321,14 +330,14 @@ function _exHojaHTML(d) {
       <div><div class="ex-k">Receta ligada</div><div>${pmEsc(r.code)} · ${pmEsc(r.name)}</div></div>
       <div><div class="ex-k">Peso unitario</div><div>${pesoU}</div></div>
       <div><div class="ex-k">Unidades</div><div>${un}</div></div>
-      <div><div class="ex-k">Peso de masa total</div><div><b>${d.gramos.toLocaleString('es-CR', { maximumFractionDigits: 1 })} g</b></div></div>
+      <div><div class="ex-k">Peso del pan terminado (total)</div><div><b>${d.gramos.toLocaleString('es-CR', { maximumFractionDigits: 1 })} g</b></div></div>
       ${d.merma > 0 ? `<div><div class="ex-k">Masa a mezclar (con merma)</div><div><b>${d.gMezcla.toLocaleString('es-CR', { maximumFractionDigits: 1 })} g</b></div></div>` : ''}
     </div>
     <h3>1. EXPLOSIÓN POR COMPONENTE</h3>
     <table class="ex-t"><thead><tr><th>Ingrediente</th><th class="n">Gramos</th><th class="n">% panadero</th></tr></thead><tbody>
       ${_exFilasArbol(d.arbol.filter(nd => nd.tipo !== 'addon'), d.H, 0)}
       <tr class="tot"><td>Total masa${d.merma > 0 ? ' (a mezclar)' : ''}</td><td class="n">${_exF(d.gMezcla)} g</td><td class="n"></td></tr>
-      ${d.merma > 0 ? `<tr><td colspan="3" class="ex-mu">Incluye merma ${_exF(d.merma)} % (${_exF(d.gMezcla - d.gramos)} g): se mezcla pero no se vende. Masa vendida: ${_exF(d.gramos)} g.</td></tr>` : ''}
+      ${d.merma > 0 ? `<tr><td colspan="3" class="ex-mu">Incluye merma ${_exF(d.merma)} % (${_exF(d.gMezcla + d.gAddons - d.gramos)} g sobre masa y rellenos): se carga al horno pero no se vende. Peso vendido: ${_exF(d.gramos)} g.</td></tr>` : ''}
       ${d.gAddons > 0 ? `<tr class="grp"><td colspan="3">Rellenos y coberturas</td></tr>
       ${_exFilasArbol(d.arbol.filter(nd => nd.tipo === 'addon'), d.H, 0)}
       <tr class="tot"><td>Total (masa + rellenos)</td><td class="n">${_exF(d.gMezcla + d.gAddons)} g</td><td class="n"></td></tr>` : ''}
