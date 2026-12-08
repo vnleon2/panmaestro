@@ -7,7 +7,8 @@
 // Reusa cajCargarMovs() de caja.js. Más adelante se agregan asientos manuales y más cuentas sobre la marcha.
 const CONT_MAP = { venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' } };
 const CONT_TIPOS = { activo: 'Activo', pasivo: 'Pasivo', patrimonio: 'Patrimonio', ingreso: 'Ingreso', costo: 'Costo', gasto: 'Gasto' };
-let _cont = { vista: 'bal', cuentas: [], movs: [], desde: '', hasta: '', q: '', ver: 'bal' };
+const CONT_ARRANQUE = '2026-12-01'; // la contabilidad arranca este día; lo anterior no entra (la caja inicia con su asiento de apertura)
+let _cont = { vista: 'bal', cuentas: [], movs: [], manuales: [], desde: '', hasta: '', q: '', ver: 'bal' };
 const _contEsc = t => typeof pmEsc === 'function' ? pmEsc(t) : String(t == null ? '' : t);
 const _contM = n => (typeof pmMoney === 'function' ? pmMoney(Math.round(n)) : '₡' + Math.round(n));
 
@@ -20,7 +21,10 @@ async function contInit(vista) {
   root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
   try {
     _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
-    if (_cont.vista === 'bal') _cont.movs = typeof cajCargarMovs === 'function' ? await cajCargarMovs() : [];
+    if (_cont.vista === 'bal') {
+      _cont.movs = typeof cajCargarMovs === 'function' ? await cajCargarMovs() : [];
+      _cont.manuales = (await pmDB.get('cont_asientos')) || [];
+    }
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
   contRender();
 }
@@ -29,9 +33,11 @@ function contSet(k, v) { _cont[k] = v; contRender(); }
 const _contEstilo = `<style>.ct-t{border-collapse:collapse;width:100%;font-size:12px}.ct-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr);white-space:nowrap}.ct-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.ct-t th.l,.ct-t td.l{text-align:left}.ct-t tr.tot td{font-weight:700;border-top:2px solid var(--bdr)}.ct-off{opacity:.45}</style>`;
 
 // ── Asientos (puro): una línea Debe y otra Haber por movimiento ──
-function contAsientos(movs) {
+function contAsientos(movs, manuales) {
   const out = [];
+  (manuales || []).forEach(a => { if (a.anulado) return; const m = Number(a.monto) || 0; if (m > 0) out.push({ f: a.fecha, det: a.concepto, tipo: 'manual', debe: a.debe_codigo, haber: a.haber_codigo, monto: m, id: a.id }); });
   (movs || []).forEach(m => {
+    if (m.f < CONT_ARRANQUE) return;
     const mp = CONT_MAP[m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
@@ -69,7 +75,7 @@ async function contCuentaActivar(id) {
 // ── Balance de comprobación y asientos ──
 function contRenderBal() {
   const root = document.getElementById('contbal-root'); if (!root) return;
-  const asi = contAsientos(_cont.movs);
+  const asi = contAsientos(_cont.movs, _cont.manuales).sort((a, b) => String(a.f).localeCompare(String(b.f)));
   const antes = asi.filter(a => a.f < _cont.desde), per = asi.filter(a => a.f >= _cont.desde && a.f <= _cont.hasta);
   const cod = new Set(_cont.cuentas.map(c => c.codigo)); asi.forEach(a => { cod.add(a.debe); cod.add(a.haber); });
   const nombre = c => { const x = _cont.cuentas.find(y => y.codigo === c); return x ? x.nombre : '(cuenta no creada)'; };
@@ -87,12 +93,32 @@ function contRenderBal() {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
       `<tr class="tot"><td class="l" colspan="2">Totales</td><td>${_contM(t('ini'))}</td><td>${_contM(t('d'))}</td><td>${_contM(t('h'))}</td><td>${_contM(filas.filter(x => x.fin >= 0).reduce((s, x) => s + x.fin, 0))}</td><td>${_contM(-filas.filter(x => x.fin < 0).reduce((s, x) => s + x.fin, 0))}</td></tr></tbody></table></div>
-      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de ventas, compras de inventario y pago de servicios (desde el 8 dic 2026 para compras); no se guardan aparte.</div></div>`;
+      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de ventas, compras de inventario y pago de servicios (desde el 1 dic 2026) más los asientos manuales (como la apertura de caja).</div></div>`;
   } else {
     const q = String(_cont.q || '').toLowerCase();
     const lista = per.filter(a => !q || (a.det + ' ' + a.debe + ' ' + a.haber + ' ' + nombre(a.debe) + ' ' + nombre(a.haber)).toLowerCase().includes(q));
-    cuerpo = `<div class="card"><div class="ctitle">${lista.length} asientos</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Fecha</th><th class="l">Detalle</th><th class="l">Debe (cargo)</th><th class="l">Haber (abono)</th><th>Monto</th></tr></thead><tbody>` +
-      (lista.map(a => `<tr><td class="l">${_contEsc(a.f)}</td><td class="l">${_contEsc(a.det)}</td><td class="l">${_contEsc(a.debe)} ${_contEsc(nombre(a.debe))}</td><td class="l">${_contEsc(a.haber)} ${_contEsc(nombre(a.haber))}</td><td>${_contM(a.monto)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>') + '</tbody></table></div></div>';
+    cuerpo = `<div class="card"><div class="ctitle">${lista.length} asientos</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Fecha</th><th class="l">Detalle</th><th class="l">Debe (cargo)</th><th class="l">Haber (abono)</th><th>Monto</th><th></th></tr></thead><tbody>` +
+      (lista.map(a => `<tr><td class="l">${_contEsc(a.f)}</td><td class="l">${_contEsc(a.det)}${a.tipo === 'manual' ? ' <span style="font-size:10px;opacity:.6">(manual)</span>' : ''}</td><td class="l">${_contEsc(a.debe)} ${_contEsc(nombre(a.debe))}</td><td class="l">${_contEsc(a.haber)} ${_contEsc(nombre(a.haber))}</td><td>${_contM(a.monto)}</td><td>${a.tipo === 'manual' ? `<button class="btn btn-sm btn-out" onclick="contAsientoAnular('${a.id}')">Anular</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>') + '</tbody></table></div></div>' + contFormManual();
   }
   root.innerHTML = _contEstilo + tabs + filtros + cuerpo;
+}
+
+// ── Asientos manuales (cargo/abono entre dos cuentas del plan) ──
+function contFormManual() {
+  const op = _cont.cuentas.filter(c => c.activo).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'es', { numeric: true })).map(c => `<option value="${_contEsc(c.codigo)}">${_contEsc(c.codigo)} ${_contEsc(c.nombre)}</option>`).join('');
+  return `<div class="card"><div class="ctitle">Nuevo asiento manual</div><div class="row"><div class="col"><label>Fecha</label><input type="date" id="cont-m-f" value="${pmHoy()}"></div><div class="col" style="flex:2"><label>Concepto</label><input type="text" id="cont-m-c"></div></div>
+    <div class="row"><div class="col"><label>Debe (cargo)</label><select id="cont-m-d">${op}</select></div><div class="col"><label>Haber (abono)</label><select id="cont-m-h">${op}</select></div><div class="col"><label>Monto (₡)</label><input type="number" id="cont-m-m" min="0" step="1"></div></div>
+    <div style="margin-top:8px"><button class="btn btn-gold" onclick="contAsientoCrear()">Registrar asiento</button></div></div>`;
+}
+async function contAsientoCrear() {
+  const f = document.getElementById('cont-m-f').value, c = document.getElementById('cont-m-c').value.trim(), d = document.getElementById('cont-m-d').value, h = document.getElementById('cont-m-h').value, m = Number(document.getElementById('cont-m-m').value);
+  if (!f || !c || !(m > 0)) { pmToast('Faltan fecha, concepto o monto', 'err'); return; }
+  if (d === h) { pmToast('Debe y haber no pueden ser la misma cuenta', 'err'); return; }
+  try { await pmDB.insert('cont_asientos', { fecha: f, concepto: c, debe_codigo: d, haber_codigo: h, monto: m }, false); pmToast('Asiento registrado'); await contInit('bal'); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function contAsientoAnular(id) {
+  const motivo = prompt('Motivo de la anulación:'); if (!motivo) return;
+  try { await pmDB.update('cont_asientos', id, { anulado: true, anulado_motivo: motivo }); pmToast('Asiento anulado'); await contInit('bal'); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
