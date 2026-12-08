@@ -364,7 +364,7 @@ function _invPintarLineas() {
   const items = _invItemsDe(f.bodega_id).filter(i => i.activo || f.lineas.some(l => l.item_id === i.id))
     .map(i => ({ v: i.id, label: (i.cod ? i.cod + ' · ' : '') + i.nombre, orden: _inv.orden === 'nom' ? i.nombre : i.cod }));
   const dis = f.solo;
-  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (' + (_invEsPT(f.bodega_id) ? 'uds' : 'g') + ')</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Costo real total (solo dato)</th>' : '') + '<th></th></tr></thead><tbody>';
+  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (' + (_invEsPT(f.bodega_id) ? 'uds' : 'g') + ')</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Monto pagado (₡) · sale de caja</th>' : '') + '<th></th></tr></thead><tbody>';
   f.lineas.forEach((l, i) => {
     h += `<tr><td class="l">${dis ? pmEsc((items.find(x => x.v === l.item_id) || {}).label || '') : pmPickHTML({ id: 'inv-d-it' + i, items, value: l.item_id, ph: _invEsPT(f.bodega_id) ? 'Buscar pan o galleta…' : 'Buscar ingrediente…', cb: v => { _inv.form.lineas[i].item_id = v; } })}</td>` +
       (f.tipo === 'ajuste' ? `<td><select ${dis ? 'disabled' : ''} onchange="_inv.form.lineas[${i}].sign=Number(this.value)"><option value="1" ${l.sign > 0 ? 'selected' : ''}>+ Suma</option><option value="-1" ${l.sign < 0 ? 'selected' : ''}>− Resta</option></select></td>` : '') +
@@ -390,6 +390,7 @@ async function invGuardar() {
     if (!l.item_id) { pmToast('Hay una línea sin ítem', 'err'); return; }
     if (!(Number(l.g) > 0)) { pmToast('Todas las cantidades deben ser mayores que 0', 'err'); return; }
     if (vistos.has(l.item_id)) { pmToast('Un ítem está repetido: sumá las cantidades en una sola línea', 'err'); return; }
+    if (f.tipo === 'compra' && !(Number(l.costo) > 0)) { pmToast('Indicá lo pagado (₡) en cada línea de la compra: es la salida de caja', 'err'); return; }
     vistos.add(l.item_id);
   }
   const itemTipo = _invEsPT(f.bodega_id) ? 'producto' : 'ingrediente';
