@@ -1,0 +1,98 @@
+// contabilidad.js — Costos/Finanzas · Contabilidad: plan de cuentas (maestro) y balance de comprobación. Prefijo cont.
+// Tabla propia: cont_cuentas (codigo, nombre, tipo, activo; RLS).
+// Los ASIENTOS NO SE GUARDAN: se calculan al vuelo desde los documentos que ya existen (siempre cuadran con ellos):
+//   · Venta cobrada      → Debe Caja 1101 · Haber Ventas 4101        (un reverso de venta lo invierte)
+//   · Compra inventario  → Debe Compras 5101 · Haber Caja 1101      (monto realmente pagado, todo al contado)
+//   · Pago de servicios  → Debe Gastos 6101 · Haber Caja 1101
+// Reusa cajCargarMovs() de caja.js. Más adelante se agregan asientos manuales y más cuentas sobre la marcha.
+const CONT_MAP = { venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' } };
+const CONT_TIPOS = { activo: 'Activo', pasivo: 'Pasivo', patrimonio: 'Patrimonio', ingreso: 'Ingreso', costo: 'Costo', gasto: 'Gasto' };
+let _cont = { vista: 'bal', cuentas: [], movs: [], desde: '', hasta: '', q: '', ver: 'bal' };
+const _contEsc = t => typeof pmEsc === 'function' ? pmEsc(t) : String(t == null ? '' : t);
+const _contM = n => (typeof pmMoney === 'function' ? pmMoney(Math.round(n)) : '₡' + Math.round(n));
+
+async function contInit(vista) {
+  _cont.vista = vista || 'bal';
+  const root = document.getElementById(_cont.vista === 'plan' ? 'contplan-root' : 'contbal-root'); if (!root) return;
+  if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
+  const hoy = pmHoy();
+  if (!_cont.desde) { _cont.desde = hoy.slice(0, 8) + '01'; _cont.hasta = hoy; }
+  root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
+  try {
+    _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
+    if (_cont.vista === 'bal') _cont.movs = typeof cajCargarMovs === 'function' ? await cajCargarMovs() : [];
+  } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
+  contRender();
+}
+function contRender() { if (_cont.vista === 'plan') contRenderPlan(); else contRenderBal(); }
+function contSet(k, v) { _cont[k] = v; contRender(); }
+const _contEstilo = `<style>.ct-t{border-collapse:collapse;width:100%;font-size:12px}.ct-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr);white-space:nowrap}.ct-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.ct-t th.l,.ct-t td.l{text-align:left}.ct-t tr.tot td{font-weight:700;border-top:2px solid var(--bdr)}.ct-off{opacity:.45}</style>`;
+
+// ── Asientos (puro): una línea Debe y otra Haber por movimiento ──
+function contAsientos(movs) {
+  const out = [];
+  (movs || []).forEach(m => {
+    const mp = CONT_MAP[m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
+    if (!mp || !(monto > 0)) return;
+    // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
+    const inv = m.tipo === 'venta' && m.monto < 0;
+    out.push({ f: m.f, det: m.det, tipo: m.tipo, debe: inv ? mp.haber : mp.debe, haber: inv ? mp.debe : mp.haber, monto });
+  });
+  return out;
+}
+
+// ── Plan de cuentas ──
+function contRenderPlan() {
+  const root = document.getElementById('contplan-root'); if (!root) return;
+  const usadas = new Set(Object.values(CONT_MAP).flatMap(x => [x.debe, x.haber]));
+  const filas = [..._cont.cuentas].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'es', { numeric: true })).map(c => `<tr class="${c.activo ? '' : 'ct-off'}"><td class="l">${_contEsc(c.codigo)}</td><td class="l">${_contEsc(c.nombre)}</td><td class="l">${CONT_TIPOS[c.tipo] || c.tipo}</td><td>${c.activo ? 'Activa' : 'Inactiva'}</td>` +
+    `<td>${usadas.has(c.codigo) ? '<span title="La usan los asientos automáticos" style="font-size:11px;opacity:.7">en uso</span>' : `<button class="btn btn-sm btn-out" onclick="contCuentaActivar('${c.id}')">${c.activo ? 'Desactivar' : 'Activar'}</button>`}</td></tr>`).join('');
+  root.innerHTML = _contEstilo + `<div class="card"><div class="ctitle">Plan de cuentas</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Código</th><th class="l">Cuenta</th><th class="l">Tipo</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>
+    <div class="row" style="margin-top:10px"><div class="col"><label>Código</label><input type="text" id="cont-c-cod" placeholder="1201"></div><div class="col" style="flex:2"><label>Nombre de la cuenta</label><input type="text" id="cont-c-nom"></div>
+    <div class="col"><label>Tipo</label><select id="cont-c-tipo">${Object.entries(CONT_TIPOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div></div>
+    <div style="margin-top:8px"><button class="btn btn-gold" onclick="contCuentaCrear()">Crear cuenta</button></div>
+    <div style="font-size:11px;opacity:.7;margin-top:8px">Las cuentas «en uso» las toman los asientos automáticos (Caja, Ventas, Compras, Pago de servicios). Las demás se podrán usar cuando se agreguen asientos manuales.</div></div>`;
+}
+async function contCuentaCrear() {
+  const cod = document.getElementById('cont-c-cod').value.trim(), nom = document.getElementById('cont-c-nom').value.trim(), tipo = document.getElementById('cont-c-tipo').value;
+  if (!cod || !nom) { pmToast('Falta código o nombre', 'err'); return; }
+  if (_cont.cuentas.some(c => c.codigo === cod)) { pmToast('Ya existe una cuenta con ese código', 'err'); return; }
+  try { await pmDB.insert('cont_cuentas', { codigo: cod, nombre: nom, tipo }, false); pmToast('Cuenta creada'); await contInit('plan'); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function contCuentaActivar(id) {
+  const c = _cont.cuentas.find(x => String(x.id) === String(id)); if (!c) return;
+  try { await pmDB.update('cont_cuentas', id, { activo: !c.activo }); await contInit('plan'); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+
+// ── Balance de comprobación y asientos ──
+function contRenderBal() {
+  const root = document.getElementById('contbal-root'); if (!root) return;
+  const asi = contAsientos(_cont.movs);
+  const antes = asi.filter(a => a.f < _cont.desde), per = asi.filter(a => a.f >= _cont.desde && a.f <= _cont.hasta);
+  const cod = new Set(_cont.cuentas.map(c => c.codigo)); asi.forEach(a => { cod.add(a.debe); cod.add(a.haber); });
+  const nombre = c => { const x = _cont.cuentas.find(y => y.codigo === c); return x ? x.nombre : '(cuenta no creada)'; };
+  const filas = [...cod].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })).map(c => {
+    const ini = antes.reduce((s, a) => s + (a.debe === c ? a.monto : 0) - (a.haber === c ? a.monto : 0), 0);
+    const d = per.reduce((s, a) => s + (a.debe === c ? a.monto : 0), 0), h = per.reduce((s, a) => s + (a.haber === c ? a.monto : 0), 0);
+    return { c, n: nombre(c), ini, d, h, fin: ini + d - h };
+  });
+  const t = k => filas.reduce((s, x) => s + x[k], 0);
+  const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button></div>`;
+  const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
+  let cuerpo;
+  if (_cont.ver === 'bal') {
+    cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
+      filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
+      `<tr class="tot"><td class="l" colspan="2">Totales</td><td>${_contM(t('ini'))}</td><td>${_contM(t('d'))}</td><td>${_contM(t('h'))}</td><td>${_contM(filas.filter(x => x.fin >= 0).reduce((s, x) => s + x.fin, 0))}</td><td>${_contM(-filas.filter(x => x.fin < 0).reduce((s, x) => s + x.fin, 0))}</td></tr></tbody></table></div>
+      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de ventas, compras de inventario y pago de servicios (desde el 8 dic 2026 para compras); no se guardan aparte.</div></div>`;
+  } else {
+    const q = String(_cont.q || '').toLowerCase();
+    const lista = per.filter(a => !q || (a.det + ' ' + a.debe + ' ' + a.haber + ' ' + nombre(a.debe) + ' ' + nombre(a.haber)).toLowerCase().includes(q));
+    cuerpo = `<div class="card"><div class="ctitle">${lista.length} asientos</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Fecha</th><th class="l">Detalle</th><th class="l">Debe (cargo)</th><th class="l">Haber (abono)</th><th>Monto</th></tr></thead><tbody>` +
+      (lista.map(a => `<tr><td class="l">${_contEsc(a.f)}</td><td class="l">${_contEsc(a.det)}</td><td class="l">${_contEsc(a.debe)} ${_contEsc(nombre(a.debe))}</td><td class="l">${_contEsc(a.haber)} ${_contEsc(nombre(a.haber))}</td><td>${_contM(a.monto)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>') + '</tbody></table></div></div>';
+  }
+  root.innerHTML = _contEstilo + tabs + filtros + cuerpo;
+}

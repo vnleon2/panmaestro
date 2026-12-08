@@ -15,25 +15,28 @@ async function cajInit() {
   const hoy = pmHoy();
   if (!_caj.desde) { _caj.desde = hoy.slice(0, 8) + '01'; _caj.hasta = hoy; }
   root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
-  try {
-    const [vtas, gas, docs, lins] = await Promise.all([
-      _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'),
-    ]);
-    const m = [];
-    vtas.forEach(v => {
-      const f = String(v.fecha_pago || '').slice(0, 10); if (!f) return;
-      const t = Number(v.total) || 0;
-      m.push({ f, tipo: 'venta', det: (v.es_reverso ? 'Reverso · ' : 'Venta · ') + (v.cliente_nom || '') + (v.es_reverso && v.motivo ? ' (' + v.motivo + ')' : ''), monto: t });
-    });
-    gas.forEach(g => { const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0) }); });
-    const inicio = typeof INV_ARRANQUE === 'string' ? INV_ARRANQUE : '2026-12-08';
-    const pagado = {}; lins.forEach(l => { pagado[l.doc_id] = (pagado[l.doc_id] || 0) + (Number(l.costo_real_total) || 0); });
-    docs.filter(d => d.tipo === 'compra' && !d.anulado && String(d.fecha) >= inicio).forEach(d => {
-      m.push({ f: String(d.fecha).slice(0, 10), tipo: 'compra', det: d.numero + ' · ' + [d.proveedor, d.factura ? 'fact. ' + d.factura : ''].filter(Boolean).join(' · '), monto: -(pagado[d.id] || 0) });
-    });
-    _caj.movs = m.sort((a, b) => a.f.localeCompare(b.f)); _caj.cargado = true;
-  } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _cajEsc(e.message) + '</div>'; return; }
+  try { _caj.movs = await cajCargarMovs(); _caj.cargado = true; }
+  catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _cajEsc(e.message) + '</div>'; return; }
   cajRender();
+}
+// Movimientos de caja (ventas, pago de servicios y compras de inventario) — también los usa Contabilidad.
+async function cajCargarMovs() {
+  const [vtas, gas, docs, lins] = await Promise.all([
+    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'),
+  ]);
+  const m = [];
+  vtas.forEach(v => {
+    const f = String(v.fecha_pago || '').slice(0, 10); if (!f) return;
+    const t = Number(v.total) || 0;
+    m.push({ f, tipo: 'venta', det: (v.es_reverso ? 'Reverso · ' : 'Venta · ') + (v.cliente_nom || '') + (v.es_reverso && v.motivo ? ' (' + v.motivo + ')' : ''), monto: t });
+  });
+  gas.forEach(g => { const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0) }); });
+  const inicio = typeof INV_ARRANQUE === 'string' ? INV_ARRANQUE : '2026-12-08';
+  const pagado = {}; lins.forEach(l => { pagado[l.doc_id] = (pagado[l.doc_id] || 0) + (Number(l.costo_real_total) || 0); });
+  docs.filter(d => d.tipo === 'compra' && !d.anulado && String(d.fecha) >= inicio).forEach(d => {
+    m.push({ f: String(d.fecha).slice(0, 10), tipo: 'compra', det: d.numero + ' · ' + [d.proveedor, d.factura ? 'fact. ' + d.factura : ''].filter(Boolean).join(' · '), monto: -(pagado[d.id] || 0) });
+  });
+  return m.sort((a, b) => a.f.localeCompare(b.f));
 }
 async function _cajTodo(tabla, orden) {
   let out = [], off = 0;
