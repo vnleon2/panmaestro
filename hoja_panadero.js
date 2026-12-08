@@ -1030,7 +1030,7 @@ function _hjpLotesHTML(g, tituloRec) {
   const ops = e.st.ops || [];
   return e.lotes.map((x, i) => {
     const inf = hjpLoteInfo(g, x, e.rel);
-    const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + ' × ' + opgF(r.p.pesoU) + ' g' + (h ? ' · <b>' + pmEsc(h.numero) + '</b>' : ''); });
+    const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + (r.uds === 1 ? ' ud' : ' uds') + ' de ' + opgF(r.p.pesoU) + ' g = ' + opgF(r.gramos) + ' g' + (h ? ' · <b>' + pmEsc(h.numero) + '</b>' : ''); });
     const lev = e.rel ? _hjpRelTxt(e.rel) + ' (ajustada)' : (e.relForm ? _hjpRelTxt(e.relForm) + ' (de la fórmula)' : '—');
     return `<section class="hjp-rec">
     ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n + (e.aprobado ? '' : ' · SIN VISTO BUENO'))}
@@ -1042,7 +1042,8 @@ function _hjpLotesHTML(g, tituloRec) {
       <div><small>Levain · masa madre : harina : agua</small><b>${pmEsc(lev)}</b></div>
     </div>
     ${(g.aportes || []).length ? `<div class="hjp-aj" style="font-weight:700">Este lote incluye masa para: ${pmEsc(g.recCode)} y ${g.aportes.map(a => pmEsc(a.rec)).join(', ')}.</div>` : ''}
-    ${panes.length ? `<div class="hjp-h3">PANES DE ESTE LOTE${ops.length ? ' · ORDEN DE PRODUCCIÓN' : ''}</div><div style="font-size:12px;line-height:1.6">${panes.join('<br>')}</div>` : ''}
+    ${(g.aportes || []).length && g.masaMezclarG > 0 ? `<div class="hjp-aj" style="font-weight:700;border:1.5px solid #000;padding:5px 8px;margin:6px 0">LOS ${opgF(x)} g DE ESTE LOTE SE DIVIDEN ASÍ: ${opgF(Math.round(x * g.masaPropiaG / g.masaMezclarG * 10) / 10)} g PARA LOS PANES DE ${pmEsc(g.recCode)} (los de abajo) + ${g.aportes.map(a => opgF(Math.round(x * a.g / g.masaMezclarG * 10) / 10) + ' g PARA ' + pmEsc(a.rec) + ' ' + pmEsc(a.recNombre).toUpperCase() + ' (se entregan en masa; esos panes van en su propia tarjeta)').join(' + ')}.</div>` : ''}
+    ${panes.length ? `<div class="hjp-h3">PANES DE ${(g.aportes || []).length ? pmEsc(g.recCode) + ' ' : ''}EN ESTE LOTE${ops.length ? ' · ORDEN DE PRODUCCIÓN' : ''}</div><div style="font-size:12px;line-height:1.6">${panes.join('<br>')}</div>` : ''}
     ${_hjpDocsHTML(inf.docs)}
     <div class="hjp-obs">Observaciones</div>
   </section>`;
