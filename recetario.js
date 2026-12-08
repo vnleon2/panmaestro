@@ -197,15 +197,15 @@ async function recetarioEscalar() {
       const gA   = addon.gPorUnidad * units;
       const cpgA = iA && iA.price && iA.qty ? iA.price / iA.qty : 0;
       const lblA = addon.label || (addon.tipo==='cobertura'?'🍫 ':'🍯 ') + (iA?.nombre || addon.ingrediente);
-      return { name: lblA, g: gA, cost: cpgA * gA,
+      return { name: lblA, g: gA, cost: cpgA * gA * pmFactorMerma(merma),
                gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, isAddon: true };
     }
     const ref = _sbRecLista().find(x => x.code === addon.recId);
     if (!ref || !addon.gPorUnidad) return null;
     const totalG  = addon.gPorUnidad * units;  // factor already in units
-    const ca      = pmCostoReceta(ref, totalG);
+    const ca      = pmCostoReceta(ref, totalG * pmFactorMerma(merma));   // el relleno se mezcla con la merma del padre, no la suya
     const label   = addon.label || (addon.tipo==='cobertura'?'🍫 ':'🍯 ') + ref.name;
-    return { name: label, g: totalG, cost: ca.totalMerma,
+    return { name: label, g: totalG, cost: ca.total,
              gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, isAddon: true };
   }).filter(Boolean);
 

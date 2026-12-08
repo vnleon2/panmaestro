@@ -831,8 +831,10 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
     if (subMass <= 0) continue;
     const subCost  = pmCostoReceta(ref, subMass, _visited, _cache);
     const subLabel = sub.label || ref.name;
-    total += subCost.totalMerma;
-    lines.push({ name: '🔗 ' + subLabel, pct: sub.pct||0, g: subMass, cost: subCost.totalMerma, flour: false, isSub: true, recCode: ref.code });
+    // Regla de la explosión: la merma se aplica UNA vez, en la receta de arriba. La subreceta va en su cantidad exacta,
+    // sin su propia merma (su costo es `total`, no `totalMerma`); la merma del padre la recibe más abajo junto con la masa.
+    total += subCost.total;
+    lines.push({ name: '🔗 ' + subLabel, pct: sub.pct||0, g: subMass, cost: subCost.total, flour: false, isSub: true, recCode: ref.code });
   }
 
   // Addons: rellenos y coberturas — g por unidad × costo/g, NOT baker's %
@@ -845,6 +847,8 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
   // encima, inflando el costo de cualquier receta con relleno/cobertura.
   let addonMassTotal = 0;
   let addonCostTotal = 0;
+  // Los rellenos y coberturas se mezclan con la merma del padre (como en la hoja del panadero): llevan fMerma y no la suya propia.
+  const fMermaAddon = pmFactorMerma(r.merma || 0);
   for (const addon of (r.addons||[])) {
     // Relleno/cobertura que es un INGREDIENTE directo (sin subreceta envoltorio)
     if (addon.ingrediente) {
@@ -852,7 +856,7 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
       const iAdd   = pmAddonIng(addon);
       const gI     = addon.gPorUnidad * (r.units || 1);
       const cpgI   = iAdd && iAdd.price && iAdd.qty ? iAdd.price / iAdd.qty : 0;
-      const costI  = cpgI * gI;
+      const costI  = cpgI * gI * fMermaAddon;
       const labelI = addon.label || (addon.tipo === 'cobertura' ? '🍫 ' : '🍯 ') + (iAdd?.nombre || addon.ingrediente);
       addonCostTotal += costI;
       addonMassTotal += gI;
@@ -868,13 +872,13 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
     if (!ref || !addon.gPorUnidad) continue;
     const units_r  = r.units || 1;
     const totalG   = addon.gPorUnidad * units_r;
-    const ca       = pmCostoReceta(ref, totalG, _visited, _cache);
+    const ca       = pmCostoReceta(ref, totalG * fMermaAddon, _visited, _cache);
     const label    = addon.label || (addon.tipo === 'cobertura' ? '🍫 ' : '🍯 ') + ref.name;
-    addonCostTotal += ca.totalMerma;
+    addonCostTotal += ca.total;
     addonMassTotal += totalG;
     lines.push({
       name: label, pct: 0, g: totalG,
-      cost: ca.totalMerma, flour: false, isSub: false, isAddon: true,
+      cost: ca.total, flour: false, isSub: false, isAddon: true,
       gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, recCode: ref.code
     });
   }
