@@ -38,14 +38,15 @@ const OPG_TITULO = { principal: 'Orden principal', masa_madre: 'Masa madre', sub
 // Estatus de una OP y a cuáles puede pasar. «cuarentena» = retenida mientras se revisa algo (p. ej. calidad).
 const OPG_ESTADOS = { emitida: 'Emitida', en_proceso: 'En proceso', cuarentena: 'Cuarentena', terminada: 'Terminada', anulada: 'Anulada' };
 const OPG_SIGUE = {
-  emitida: ['en_proceso', 'terminada', 'anulada'],
-  en_proceso: ['cuarentena', 'terminada', 'anulada'],
-  cuarentena: ['en_proceso', 'terminada', 'anulada'],
-  terminada: ['en_proceso'],      // reabrir (corregir un error)
+  emitida: ['en_proceso', 'cuarentena', 'terminada', 'anulada'],
+  en_proceso: ['emitida', 'cuarentena', 'terminada', 'anulada'],   // se puede corregir hacia atrás si se cambió por error
+  cuarentena: ['emitida', 'en_proceso', 'terminada', 'anulada'],
+  terminada: ['emitida', 'en_proceso'],      // reabrir (corregir un error): pide verificación
   anulada: []
 };
 const OPG_BTN = {
   en_proceso: (o) => o.estado === 'emitida' ? '▶ En proceso' : (o.estado === 'terminada' ? '↩ Reabrir' : '✔ Liberar (en proceso)'),
+  emitida: () => '↩ Devolver a emitida',
   cuarentena: () => '⏸ Cuarentena', terminada: () => '✔ Terminada', anulada: () => 'Anular'
 };
 const OPG_CHIP   = { principal: 'p', masa_madre: 'm', subreceta: 's', relleno: 'r', cobertura: 'c' };
@@ -806,8 +807,13 @@ async function opgCambiarEstado(id, nuevo) {
     if (!isFinite(u) || u < 0) { pmToast('Unidades no válidas', 'err'); return; }
     cambios.unidades_producidas = u;
   } else if (o.estado === 'terminada') {
-    if (!confirm('¿Reabrir la orden ' + o.numero + '? Deja de contar como producción terminada.')) return;
+    // Reabrir una terminada borra su producción registrada: se verifica escribiendo el número de la orden.
+    const dato = 'Terminada' + (o.fecha_terminacion ? ' el ' + opgFechaTxt(String(o.fecha_terminacion).slice(0, 10)) : '') + (o.unidades_producidas != null ? ' con ' + opgF(Number(o.unidades_producidas)) + ' uds producidas' : '');
+    const t = (prompt('VERIFICA: ' + o.numero + ' está ' + dato + '.\nAl pasarla a «' + OPG_ESTADOS[nuevo] + '» deja de contar como producción terminada y se borran esa fecha y esas unidades.\n\nPara confirmar escribe el número de la orden (' + o.numero + '):') || '').trim();
+    if (t.toUpperCase() !== String(o.numero).toUpperCase()) { if (t) pmToast('El número no coincide: no se cambió nada', 'err'); return; }
     cambios.fecha_terminacion = null; cambios.unidades_producidas = null;
+  } else if (nuevo === 'emitida') {
+    if (!confirm('¿Devolver la orden ' + o.numero + ' a Emitida? Vuelve al estado anterior a «' + OPG_ESTADOS[o.estado] + '».')) return;
   }
   try {
     await pmDB.update('op_ordenes', id, cambios);
