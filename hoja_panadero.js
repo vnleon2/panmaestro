@@ -809,6 +809,15 @@ function _hjpIndentadaHTML(docs) {
   // Nivel 1: la receta y, como renglones suyos, los rellenos y coberturas
   principal.lineas.forEach(l => {
     const ref = l.es_sub && l.nota ? docs.find(d => d.sufijo === l.nota) : null;
+    if (ref && ref.compartido) {
+      // Esa masa se mezcla en la receta de la que sale: aquí va UNA línea, sin desplegarla (así nadie la pesa dos veces).
+      // Sus ingredientes sí cuentan para los totales de la fórmula completa.
+      fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· ${_etq(ref)} · se toma de la mezcla de ${pmEsc(String(ref.receta || '').split(' · ')[0])}, no se mezcla aquí</span>`);
+      const n0 = filas.length;
+      detalle(ref, 2);
+      filas.splice(n0);
+      return;
+    }
     if (ref) {
       fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· ${_etq(ref)} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
       detalle(ref, 2);
