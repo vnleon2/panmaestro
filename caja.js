@@ -20,15 +20,30 @@ async function cajInit() {
   cajRender();
 }
 // Movimientos de caja (ventas, pago de servicios y compras de inventario) — también los usa Contabilidad.
-async function cajCargarMovs() {
-  const [vtas, gas, docs, lins] = await Promise.all([
-    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'),
+async function cajCargarMovs() { return (await cajCargarTodo()).movs; }
+// Devuelve { movs, aplic }.
+//  · movs  = movimientos que mueven la Caja (ventas cobradas, cobros por recibo, servicios, compras).
+//  · aplic = parte de una venta que ya se había cobrado por recibos (abono/prepago): reconoce la venta pero NO mueve Caja.
+// Un recibo vigente entra a Caja el día que se recibió; la venta del pedido solo suma lo NO cubierto por sus recibos (sin contar doble).
+async function cajCargarTodo() {
+  const [vtas, gas, docs, lins, recs] = await Promise.all([
+    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('recibo', 'created_at'),
   ]);
-  const m = [];
+  const m = [], aplic = [], rem = {};
+  recs.filter(r => r.estado !== 'anulado').forEach(r => {
+    const f = String(r.fecha || '').slice(0, 10), mt = Number(r.monto) || 0; if (!f || !(mt > 0)) return;
+    if (r.pedido_id) rem[r.pedido_id] = (rem[r.pedido_id] || 0) + mt;
+    m.push({ f, tipo: 'venta', rec: true, det: 'Cobro ' + r.numero + ' · ' + (r.cliente_nom || '') + (r.pedido_ref ? ' · ' + r.pedido_ref : '') + (r.notas === 'Prepago (anticipo)' ? ' (prepago)' : r.es_abono ? ' (abono)' : ''), monto: mt });
+  });
   vtas.forEach(v => {
     const f = String(v.fecha_pago || '').slice(0, 10); if (!f) return;
-    const t = Number(v.total) || 0;
-    m.push({ f, tipo: 'venta', det: (v.es_reverso ? 'Reverso · ' : 'Venta · ') + (v.cliente_nom || '') + (v.es_reverso && v.motivo ? ' (' + v.motivo + ')' : ''), monto: t });
+    let t = Number(v.total) || 0;
+    const det = (v.es_reverso ? 'Reverso · ' : 'Venta · ') + (v.cliente_nom || '') + (v.es_reverso && v.motivo ? ' (' + v.motivo + ')' : '');
+    if (!v.es_reverso && t > 0 && v.pedido_id && rem[v.pedido_id] > 0) {
+      const cub = Math.min(t, rem[v.pedido_id]); rem[v.pedido_id] -= cub; t -= cub;
+      aplic.push({ f, tipo: 'aplic', det: 'Venta cubierta por cobros anteriores · ' + (v.cliente_nom || ''), monto: cub });
+    }
+    if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t });
   });
   gas.forEach(g => { const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0) }); });
   const inicio = typeof INV_ARRANQUE === 'string' ? INV_ARRANQUE : '2026-12-08';
@@ -36,7 +51,7 @@ async function cajCargarMovs() {
   docs.filter(d => d.tipo === 'compra' && !d.anulado && String(d.fecha) >= inicio).forEach(d => {
     m.push({ f: String(d.fecha).slice(0, 10), tipo: 'compra', det: d.numero + ' · ' + [d.proveedor, d.factura ? 'fact. ' + d.factura : ''].filter(Boolean).join(' · '), monto: -(pagado[d.id] || 0) });
   });
-  return m.sort((a, b) => a.f.localeCompare(b.f));
+  return { movs: m.sort((a, b) => a.f.localeCompare(b.f)), aplic: aplic.sort((a, b) => a.f.localeCompare(b.f)) };
 }
 async function _cajTodo(tabla, orden) {
   let out = [], off = 0;
