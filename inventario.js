@@ -1,0 +1,457 @@
+// inventario.js — Inventario por bodegas · Paso 1 (maestros + transacciones manuales + existencias + kardex)
+// Prefijo inv. Todo en GRAMOS. Valoración a costo estándar (ingredientes: precio_ref ÷ qty_base).
+// Depende de pm_db.js, pm_core.js (pmEsc, pmToast, pmHoy, pmNombreProd), pm_picker.js, comercial.js (_corrSiguiente, _corrFmt)
+// y costos_core.js (cstMoney).
+//
+// Maestros que se leen (nunca se duplican): ingredientes (materiales) y productos_terminados (panes y galletas).
+// Tablas propias: inv_tipos_bodega, inv_bodegas, inv_docs, inv_lineas (todas con RLS).
+//
+// Ecuación por bodega:
+//   materiales / otras: inicial + compras − devoluciones − consumo ± ajustes ± transferencias = final
+//   terminados:         inicial + producción cerrada − ventas ± ajustes ± transferencias = final
+// En este paso solo hay documentos manuales (compra, devolución, ajuste, transferencia).
+// El consumo de las OP y el movimiento automático de producto terminado llegan en los pasos 2 y 3.
+// Documentos: se crean, se modifican y se anulan (sin borrar, conservan su número).
+
+const INV_ARRANQUE = '2026-12-08';
+const INV_TIPOS_DOC = {
+  compra:        { nombre: 'Compra',                 pref: 'CMP-', signo: 1 },
+  devolucion:    { nombre: 'Devolución a proveedor', pref: 'DEV-', signo: -1 },
+  ajuste:        { nombre: 'Ajuste (+/−)',           pref: 'AJU-', signo: 0 },
+  transferencia: { nombre: 'Transferencia',          pref: 'TRF-', signo: 0 },
+  consumo:       { nombre: 'Consumo de OP',          pref: 'CON-', signo: -1 },
+  produccion:    { nombre: 'OP cerrada',             pref: 'PRD-', signo: 1 },
+  venta:         { nombre: 'Pedido vendido',         pref: 'VTA-', signo: -1 },
+};
+const INV_MANUALES = ['compra', 'devolucion', 'ajuste', 'transferencia'];
+
+let _inv = {
+  cargado: false, tab: 'bod', orden: 'cod',
+  tipos: [], bodegas: [], docs: [], lineas: [],
+  ings: [], prods: [], cats: [], prodCat: {},
+  f: { desde: '', hasta: '', tipo: '', bodega: '', q: '' },          // filtros de transacciones
+  ex: { bodega: '', corte: '', q: '', soloSaldo: true },             // existencias
+  kx: { bodega: '', desde: '', hasta: '', q: '', item: '' },         // kardex
+  form: null,                                                         // documento en edición
+};
+
+// ── Utilidades ──────────────────────────────────────────────
+const _invN = (n, d = 1) => (Number(n) || 0).toLocaleString('es-CR', { maximumFractionDigits: d });
+const _invG = n => _invN(n, 1) + ' g';
+const _invNorm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const _invById = (arr, id) => arr.find(x => x.id === id);
+function _invEstilo() {
+  if (document.getElementById('inv-estilo')) return;
+  const s = document.createElement('style');
+  s.id = 'inv-estilo';
+  s.textContent = '.inv-t{border-collapse:collapse;width:100%;font-size:12px}.inv-t th{padding:6px 8px;text-align:right;font-size:11px;white-space:nowrap;border-bottom:1px solid var(--bdr)}' +
+    '.inv-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.inv-t th.l,.inv-t td.l{text-align:left}.inv-neg{color:var(--red,#c0392b);font-weight:700}' +
+    '.inv-anu td{opacity:.5;text-decoration:line-through}.inv-grp td{background:rgba(214,158,46,.12);font-weight:700;text-align:left}';
+  document.head.appendChild(s);
+}
+
+async function _invTodo(tabla) {
+  let out = [], off = 0;
+  for (;;) {
+    const r = await pmDB.get(tabla, {}, `*&order=created_at.asc&limit=1000&offset=${off}`);
+    out = out.concat(r || []);
+    if (!r || r.length < 1000) break;
+    off += 1000;
+  }
+  return out;
+}
+
+// ── Carga ───────────────────────────────────────────────────
+async function invInit() {
+  _invEstilo();
+  const root = document.getElementById('inv-root');
+  if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
+  if (root && !_inv.cargado) root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
+  try {
+    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel] = await Promise.all([
+      pmDB.get('inv_tipos_bodega'), pmDB.get('inv_bodegas'), _invTodo('inv_docs'), _invTodo('inv_lineas'),
+      pmDB.get('ingredientes'), pmDB.get('productos_terminados'), pmDB.get('categorias'), pmDB.get('producto_categoria'),
+    ]);
+    _inv.tipos = tipos || []; _inv.bodegas = bodegas || []; _inv.docs = docs || []; _inv.lineas = lineas || [];
+    _inv.ings = (ings || []).map(i => ({ id: i.id, cod: i.codigo || '', nombre: i.nombre || '', activo: i.activo !== false,
+      cpg: i.qty_base > 0 && i.precio_ref > 0 ? i.precio_ref / i.qty_base : 0 }));
+    _inv.prods = (prods || []).map(p => ({ id: p.id, cod: p.codigo || '', tipo: p.tipo, activo: p.activo !== false,
+      nombre: pmNombreTienePeso(p.nombre) ? (p.nombre || '') : pmNombreProd(p.nombre, p.peso_g) }));
+    _inv.cats = (cats || []).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+    _inv.prodCat = {}; (rel || []).forEach(r => { _inv.prodCat[r.producto_id] = r.categoria_id; });
+    _inv.cargado = true;
+  } catch (e) {
+    console.warn('[invInit]', e.message);
+    if (root) root.innerHTML = '<div class="ph">⚠️ No pude cargar el inventario: ' + pmEsc(e.message) + '</div>';
+    return;
+  }
+  if (!_inv.ex.corte) _inv.ex.corte = pmHoy();
+  if (!_inv.kx.hasta) _inv.kx.hasta = pmHoy();
+  if (!_inv.kx.desde) _inv.kx.desde = INV_ARRANQUE;
+  const bm = _inv.bodegas.find(b => b.activo && _invTipo(b).comportamiento !== 'terminados');
+  if (!_inv.ex.bodega && bm) _inv.ex.bodega = bm.id;
+  if (!_inv.kx.bodega && bm) _inv.kx.bodega = bm.id;
+  invRender();
+}
+
+function invTab(t) { _inv.tab = t; _inv.form = null; invRender(); }
+function _invTipo(b) { return _invById(_inv.tipos, b.tipo_id) || { comportamiento: 'otra', nombre: '?' }; }
+function _invEsPT(bodegaId) { const b = _invById(_inv.bodegas, bodegaId); return !!b && _invTipo(b).comportamiento === 'terminados'; }
+function _invItemsDe(bodegaId) {
+  return _invEsPT(bodegaId) ? _inv.prods.map(p => ({ k: 'producto:' + p.id, ...p })) : _inv.ings.map(i => ({ k: 'ingrediente:' + i.id, ...i }));
+}
+function _invNombreItem(tipo, id) {
+  const it = tipo === 'producto' ? _invById(_inv.prods, id) : _invById(_inv.ings, id);
+  return it ? { cod: it.cod, nombre: it.nombre, cpg: it.cpg || 0 } : { cod: '', nombre: '(maestro sin ese ítem)', cpg: 0 };
+}
+
+// ── Movimientos (puro): todo documento no anulado ───────────
+function _invMovs() {
+  const docs = {}; _inv.docs.forEach(d => { docs[d.id] = d; });
+  const out = [];
+  _inv.lineas.forEach(l => {
+    const d = docs[l.doc_id];
+    if (!d || d.anulado || d.fecha < INV_ARRANQUE) return;
+    const g = Number(l.cantidad_g) || 0;
+    const base = { fecha: d.fecha, num: d.numero, doc: d.tipo, itemTipo: l.item_tipo, item: l.item_id, key: l.item_tipo + ':' + l.item_id };
+    if (d.tipo === 'transferencia') {
+      out.push({ ...base, bodega: d.bodega_id, mov: 'transf', g: -g, nota: '→ ' + _invNomBod(d.bodega_destino_id) });
+      out.push({ ...base, bodega: d.bodega_destino_id, mov: 'transf', g: g, nota: '← ' + _invNomBod(d.bodega_id) });
+    } else if (d.tipo === 'ajuste') {
+      out.push({ ...base, bodega: d.bodega_id, mov: 'ajuste', g, nota: d.concepto || '' });
+    } else {
+      const s = INV_TIPOS_DOC[d.tipo] ? INV_TIPOS_DOC[d.tipo].signo : 0;
+      out.push({ ...base, bodega: d.bodega_id, mov: d.tipo, g: s * g, nota: d.proveedor || d.origen_ref || '' });
+    }
+  });
+  return out;
+}
+function _invNomBod(id) { const b = _invById(_inv.bodegas, id); return b ? b.codigo + ' ' + b.nombre : '?'; }
+function _invSaldoBodega(bodegaId) { return _invMovs().filter(m => m.bodega === bodegaId).reduce((a, m) => a + m.g, 0); }
+
+// ── Render general ──────────────────────────────────────────
+function invRender() {
+  const root = document.getElementById('inv-root');
+  if (!root) return;
+  const pill = (t, txt) => `<button class="pill ${_inv.tab === t ? 'on' : ''}" onclick="invTab('${t}')">${txt}</button>`;
+  root.innerHTML = `<div class="pills">${pill('bod', '🏬 Bodegas')}${pill('trx', '🧾 Transacciones')}${pill('ex', '📦 Existencias')}${pill('kx', '📒 Kardex')}</div>` +
+    `<div id="inv-cuerpo"></div>`;
+  const c = document.getElementById('inv-cuerpo');
+  if (_inv.tab === 'bod') c.innerHTML = _invHtmlBodegas();
+  else if (_inv.tab === 'trx') c.innerHTML = _inv.form ? _invHtmlForm() : _invHtmlTrx();
+  else if (_inv.tab === 'ex') c.innerHTML = _invHtmlEx();
+  else c.innerHTML = _invHtmlKx();
+  if (_inv.tab === 'trx' && _inv.form) _invPintarLineas();
+}
+const _invSel = (id, opts, val, on) => `<select id="${id}" onchange="${on}">${opts.map(o => `<option value="${pmEsc(o.v)}" ${String(o.v) === String(val) ? 'selected' : ''}>${pmEsc(o.t)}</option>`).join('')}</select>`;
+const _invOrdenBtns = () => `<div class="col"><label>Ordenar por</label><div><button class="btn btn-sm ${_inv.orden === 'cod' ? 'btn-gold' : 'btn-out'}" onclick="invOrden('cod')">Código</button> <button class="btn btn-sm ${_inv.orden === 'nom' ? 'btn-gold' : 'btn-out'}" onclick="invOrden('nom')">Nombre</button></div></div>`;
+function invOrden(o) { _inv.orden = o; invRender(); }
+const _invCmp = (a, b) => _inv.orden === 'nom' ? _invNorm(a.nombre).localeCompare(_invNorm(b.nombre), 'es') : String(a.cod).localeCompare(String(b.cod), 'es', { numeric: true });
+
+// ── Bodegas y tipos ─────────────────────────────────────────
+function _invHtmlBodegas() {
+  const th = 'class="l"';
+  let h = `<div class="card"><div class="ctitle">Bodegas</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th ${th}>Código</th><th ${th}>Nombre</th><th ${th}>Tipo</th><th>Existencia total</th><th>Estado</th><th></th></tr></thead><tbody>`;
+  [..._inv.bodegas].sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true })).forEach(b => {
+    const t = _invTipo(b);
+    const sal = _invSaldoBodega(b.id);
+    h += `<tr class="${b.activo ? '' : 'inv-anu'}"><td class="l">${pmEsc(b.codigo)}</td><td class="l">${pmEsc(b.nombre)}${b.es_consumo ? ' <span title="Las OP descargan de aquí">⚙️ consumo de OP</span>' : ''}</td><td class="l">${pmEsc(t.nombre)}</td>` +
+      `<td>${_invG(sal)}</td><td>${b.activo ? 'Activa' : 'Inactiva'}</td><td>` +
+      `<button class="btn btn-sm btn-out" onclick="invBodEditar('${b.id}')">Editar</button> ` +
+      `<button class="btn btn-sm btn-out" onclick="invBodActivar('${b.id}')">${b.activo ? 'Desactivar' : 'Activar'}</button></td></tr>`;
+  });
+  h += '</tbody></table></div></div>';
+  const ed = _inv.bodEd;
+  const tiposAct = _inv.tipos.filter(t => t.activo);
+  h += `<div class="card"><div class="ctitle">${ed && ed.id ? 'Editar bodega' : 'Nueva bodega'}</div><div class="row">` +
+    `<div class="col"><label>Código</label><input type="text" id="inv-b-cod" value="${pmEsc(ed ? ed.codigo : '')}" ${ed && ed.id ? 'disabled' : ''} placeholder="03"></div>` +
+    `<div class="col" style="flex:2"><label>Nombre</label><input type="text" id="inv-b-nom" value="${pmEsc(ed ? ed.nombre : '')}"></div>` +
+    `<div class="col"><label>Tipo de bodega</label>${_invSel('inv-b-tipo', tiposAct.map(t => ({ v: t.id, t: t.nombre })), ed ? ed.tipo_id : (tiposAct[0] || {}).id, '')}</div>` +
+    `<div class="col"><label>Consumo de OP</label><label style="font-weight:400"><input type="checkbox" id="inv-b-cons" ${ed && ed.es_consumo ? 'checked' : ''}> Es la bodega de consumo</label></div></div>` +
+    `<div style="margin-top:8px"><button class="btn btn-gold" onclick="invBodGuardar()">${ed && ed.id ? 'Guardar cambios' : 'Crear bodega'}</button> ${ed ? '<button class="btn btn-out" onclick="_inv.bodEd=null;invRender()">Cancelar</button>' : ''}</div>` +
+    `<div style="font-size:11px;color:var(--cream2);margin-top:6px">Las bodegas no se borran: se desactivan y conservan su historial. Solo puede haber una bodega de consumo (las OP descargan de ella en el paso 2); debe ser de un tipo «Materiales productivos».</div></div>`;
+  h += `<div class="card"><div class="ctitle">Tipos de bodega</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">Nombre</th><th class="l">Cómo se mueve</th><th>Estado</th><th></th></tr></thead><tbody>`;
+  const comp = { materiales: 'Compras, devoluciones, consumo de OP, ajustes y transferencias', terminados: 'Automática: OP cerradas − pedidos vendidos (+ ajustes y transferencias)', otra: 'Solo transacciones con concepto y transferencias' };
+  _inv.tipos.forEach(t => {
+    h += `<tr class="${t.activo ? '' : 'inv-anu'}"><td class="l">${pmEsc(t.codigo)}</td><td class="l">${pmEsc(t.nombre)}</td><td class="l">${pmEsc(comp[t.comportamiento])}</td><td>${t.activo ? 'Activo' : 'Inactivo'}</td>` +
+      `<td><button class="btn btn-sm btn-out" onclick="invTipoActivar('${t.id}')">${t.activo ? 'Desactivar' : 'Activar'}</button></td></tr>`;
+  });
+  h += `</tbody></table></div><div class="row" style="margin-top:10px"><div class="col"><label>Código</label><input type="text" id="inv-t-cod" placeholder="SU2"></div><div class="col" style="flex:2"><label>Nombre del tipo</label><input type="text" id="inv-t-nom"></div>` +
+    `<div class="col"><label>Se mueve como</label>${_invSel('inv-t-comp', [{ v: 'otra', t: 'Otra (transacciones)' }, { v: 'materiales', t: 'Materiales productivos' }], 'otra', '')}</div></div>` +
+    `<div style="margin-top:8px"><button class="btn btn-gold" onclick="invTipoCrear()">Crear tipo</button></div></div>`;
+  return h;
+}
+function invBodEditar(id) { _inv.bodEd = Object.assign({}, _invById(_inv.bodegas, id)); invRender(); }
+async function invBodGuardar() {
+  const cod = document.getElementById('inv-b-cod').value.trim(), nom = document.getElementById('inv-b-nom').value.trim();
+  const tipo = document.getElementById('inv-b-tipo').value, cons = document.getElementById('inv-b-cons').checked;
+  const ed = _inv.bodEd;
+  if (!cod || !nom || !tipo) { pmToast('Falta código, nombre o tipo', 'err'); return; }
+  if (!(ed && ed.id) && _inv.bodegas.some(b => b.codigo === cod)) { pmToast('Ya existe una bodega con ese código', 'err'); return; }
+  const t = _invById(_inv.tipos, tipo);
+  if (cons && t.comportamiento !== 'materiales') { pmToast('La bodega de consumo debe ser de tipo «Materiales productivos»', 'err'); return; }
+  if (ed && ed.id) {
+    const bOrig = _invById(_inv.bodegas, ed.id);
+    const hayMov = _inv.docs.some(d => d.bodega_id === ed.id || d.bodega_destino_id === ed.id);
+    if (hayMov && bOrig.tipo_id !== tipo) { pmToast('No se puede cambiar el tipo de una bodega con movimientos', 'err'); return; }
+  }
+  try {
+    if (cons) await pmDB.updateWhere('inv_bodegas', { es_consumo: true }, { es_consumo: false });
+    if (ed && ed.id) await pmDB.update('inv_bodegas', ed.id, { nombre: nom, tipo_id: tipo, es_consumo: cons, updated_at: new Date().toISOString() });
+    else await pmDB.insert('inv_bodegas', { codigo: cod, nombre: nom, tipo_id: tipo, es_consumo: cons }, false);
+    _inv.bodEd = null; pmToast('Bodega guardada'); await invInit();
+  } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function invBodActivar(id) {
+  const b = _invById(_inv.bodegas, id);
+  if (b.activo) {
+    const sal = _invSaldoBodega(id);
+    if (b.es_consumo) { pmToast('Es la bodega de consumo: designá otra antes de desactivarla', 'err'); return; }
+    if (Math.abs(sal) > 0.0001 && !confirm(`La bodega ${b.codigo} todavía tiene ${_invG(sal)} de existencia. ¿Desactivarla igual?`)) return;
+  }
+  try { await pmDB.update('inv_bodegas', id, { activo: !b.activo, updated_at: new Date().toISOString() }); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function invTipoCrear() {
+  const cod = document.getElementById('inv-t-cod').value.trim().toUpperCase(), nom = document.getElementById('inv-t-nom').value.trim();
+  const comp = document.getElementById('inv-t-comp').value;
+  if (!cod || !nom) { pmToast('Falta código o nombre', 'err'); return; }
+  if (_inv.tipos.some(t => t.codigo === cod)) { pmToast('Ya existe ese código de tipo', 'err'); return; }
+  try { await pmDB.insert('inv_tipos_bodega', { codigo: cod, nombre: nom, comportamiento: comp }, false); pmToast('Tipo creado'); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function invTipoActivar(id) {
+  const t = _invById(_inv.tipos, id);
+  if (t.activo && _inv.bodegas.some(b => b.activo && b.tipo_id === id)) { pmToast('Hay bodegas activas de este tipo', 'err'); return; }
+  try { await pmDB.update('inv_tipos_bodega', id, { activo: !t.activo }); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+
+// ── Transacciones: lista ────────────────────────────────────
+function invFiltro(k, v) { _inv.f[k] = v; invRender(); }
+function _invHtmlTrx() {
+  const f = _inv.f;
+  const bodOpts = [{ v: '', t: 'Todas' }].concat(_inv.bodegas.map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre })));
+  const tipoOpts = [{ v: '', t: 'Todos' }].concat(Object.keys(INV_TIPOS_DOC).map(k => ({ v: k, t: INV_TIPOS_DOC[k].nombre })));
+  const q = _invNorm(f.q);
+  const docs = _inv.docs.filter(d => (!f.desde || d.fecha >= f.desde) && (!f.hasta || d.fecha <= f.hasta) && (!f.tipo || d.tipo === f.tipo) &&
+    (!f.bodega || d.bodega_id === f.bodega || d.bodega_destino_id === f.bodega) &&
+    (!q || _invNorm([d.numero, d.proveedor, d.factura, d.orden_compra, d.concepto, d.notas].join(' ')).includes(q)))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero.localeCompare(a.numero));
+  let h = `<div class="card"><div class="ctitle">Buscar transacciones</div><div class="row">` +
+    `<div class="col"><label>Desde</label><input type="date" value="${f.desde}" onchange="invFiltro('desde',this.value)"></div>` +
+    `<div class="col"><label>Hasta</label><input type="date" value="${f.hasta}" onchange="invFiltro('hasta',this.value)"></div>` +
+    `<div class="col"><label>Tipo</label>${_invSel('inv-f-tipo', tipoOpts, f.tipo, "invFiltro('tipo',this.value)")}</div>` +
+    `<div class="col"><label>Bodega</label>${_invSel('inv-f-bod', bodOpts, f.bodega, "invFiltro('bodega',this.value)")}</div>` +
+    `<div class="col"><label>Buscar</label><input type="text" id="inv-f-q" value="${pmEsc(f.q)}" placeholder="Número, proveedor, factura, concepto…" onchange="invFiltro('q',this.value)"></div></div>` +
+    `<div style="margin-top:8px"><button class="btn btn-gold" onclick="invNuevo('compra')">+ Compra</button> <button class="btn btn-out" onclick="invNuevo('devolucion')">+ Devolución</button> <button class="btn btn-out" onclick="invNuevo('ajuste')">+ Ajuste</button> <button class="btn btn-out" onclick="invNuevo('transferencia')">+ Transferencia</button></div></div>`;
+  h += `<div class="card"><div class="ctitle">${docs.length} transacciones</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Tipo</th><th class="l">Bodega</th><th class="l">Detalle</th><th>Ítems</th><th class="l">Estado</th><th></th></tr></thead><tbody>`;
+  if (!docs.length) h += '<tr><td colspan="8" style="text-align:center;opacity:.6;padding:14px">No hay transacciones con ese filtro</td></tr>';
+  docs.forEach(d => {
+    const ls = _inv.lineas.filter(l => l.doc_id === d.id);
+    const det = [d.proveedor, d.factura ? 'Fact. ' + d.factura : '', d.orden_compra ? 'OC ' + d.orden_compra : '', d.concepto].filter(Boolean).join(' · ');
+    const manual = INV_MANUALES.includes(d.tipo);
+    h += `<tr class="${d.anulado ? 'inv-anu' : ''}"><td class="l">${pmEsc(d.numero)}</td><td class="l">${pmEsc(d.fecha)}</td><td class="l">${pmEsc((INV_TIPOS_DOC[d.tipo] || {}).nombre || d.tipo)}</td>` +
+      `<td class="l">${pmEsc(_invNomBod(d.bodega_id))}${d.bodega_destino_id ? ' → ' + pmEsc(_invNomBod(d.bodega_destino_id)) : ''}</td><td class="l">${pmEsc(det)}</td><td>${ls.length}</td>` +
+      `<td class="l">${d.anulado ? 'Anulada' + (d.anulado_motivo ? ' · ' + pmEsc(d.anulado_motivo) : '') : 'Vigente'}</td><td>` +
+      `<button class="btn btn-sm btn-out" onclick="invAbrir('${d.id}')">${manual && !d.anulado ? 'Ver / modificar' : 'Ver'}</button>` +
+      `${manual && !d.anulado ? ` <button class="btn btn-sm btn-out" onclick="invAnular('${d.id}')">Anular</button>` : ''}</td></tr>`;
+  });
+  return h + '</tbody></table></div></div>';
+}
+
+// ── Transacciones: formulario ───────────────────────────────
+function invNuevo(tipo) {
+  const b = _inv.bodegas.find(x => x.activo && (tipo === 'ajuste' || tipo === 'transferencia' ? true : _invTipo(x).comportamiento !== 'terminados'));
+  _inv.form = { id: null, tipo, fecha: pmHoy() < INV_ARRANQUE ? INV_ARRANQUE : pmHoy(), bodega_id: b ? b.id : '', bodega_destino_id: '', proveedor: '', factura: '', orden_compra: '', concepto: '', notas: '',
+    lineas: [{ item_id: '', g: '', sign: 1, costo: '' }], solo: false };
+  invRender();
+}
+function invAbrir(id) {
+  const d = _invById(_inv.docs, id);
+  const ls = _inv.lineas.filter(l => l.doc_id === id);
+  const manual = INV_MANUALES.includes(d.tipo) && !d.anulado;
+  _inv.form = Object.assign({}, d, { solo: !manual, lineas: ls.map(l => ({ item_id: l.item_id, g: Math.abs(Number(l.cantidad_g)), sign: Number(l.cantidad_g) < 0 ? -1 : 1, costo: l.costo_real_total == null ? '' : l.costo_real_total, tipo: l.item_tipo })) });
+  _inv.tab = 'trx'; invRender();
+}
+function _invHtmlForm() {
+  const f = _inv.form, T = INV_TIPOS_DOC[f.tipo] || { nombre: f.tipo };
+  const dis = f.solo ? 'disabled' : '';
+  const bods = _inv.bodegas.filter(b => b.activo || b.id === f.bodega_id || b.id === f.bodega_destino_id);
+  const bodOk = f.tipo === 'compra' || f.tipo === 'devolucion' ? bods.filter(b => _invTipo(b).comportamiento !== 'terminados') : bods;
+  const bo = [{ v: '', t: '— Elegí —' }].concat(bodOk.map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre })));
+  const bd = [{ v: '', t: '— Elegí —' }].concat(bods.filter(b => b.id !== f.bodega_id).map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre })));
+  let h = `<div class="card"><div class="ctitle">${f.id ? pmEsc(f.numero) + ' · ' : 'Nueva '}${pmEsc(T.nombre)}${f.anulado ? ' (ANULADA)' : ''}</div><div class="row">` +
+    `<div class="col"><label>Fecha</label><input type="date" id="inv-d-fecha" value="${f.fecha}" min="${INV_ARRANQUE}" ${dis}></div>` +
+    `<div class="col"><label>${f.tipo === 'transferencia' ? 'Bodega de origen' : 'Bodega'}</label><select id="inv-d-bod" onchange="invFormBodega(this.value)" ${dis}>${bo.map(o => `<option value="${o.v}" ${o.v === f.bodega_id ? 'selected' : ''}>${pmEsc(o.t)}</option>`).join('')}</select></div>` +
+    (f.tipo === 'transferencia' ? `<div class="col"><label>Bodega de destino</label><select id="inv-d-dest" onchange="invFormDest(this.value)" ${dis}>${bd.map(o => `<option value="${o.v}" ${o.v === f.bodega_destino_id ? 'selected' : ''}>${pmEsc(o.t)}</option>`).join('')}</select></div>` : '') +
+    `</div>`;
+  if (f.tipo === 'compra' || f.tipo === 'devolucion') {
+    h += `<div class="row"><div class="col"><label>Proveedor</label><input type="text" id="inv-d-prov" value="${pmEsc(f.proveedor)}" ${dis}></div>` +
+      `<div class="col"><label>Factura</label><input type="text" id="inv-d-fac" value="${pmEsc(f.factura)}" ${dis}></div>` +
+      `<div class="col"><label>Orden de compra</label><input type="text" id="inv-d-oc" value="${pmEsc(f.orden_compra)}" placeholder="(módulo futuro)" ${dis}></div></div>`;
+  }
+  h += `<div class="row"><div class="col" style="flex:2"><label>Concepto${f.tipo === 'ajuste' ? ' (obligatorio)' : ''}</label><input type="text" id="inv-d-conc" value="${pmEsc(f.concepto)}" ${dis}></div>` +
+    `<div class="col" style="flex:2"><label>Notas</label><input type="text" id="inv-d-notas" value="${pmEsc(f.notas)}" ${dis}></div></div></div>`;
+  h += `<div class="card"><div class="ctitle">Ítems (en gramos)</div><div id="inv-d-lineas"></div>` +
+    (f.solo ? '' : `<button class="btn btn-sm btn-out" onclick="invFormAgregar()">+ Agregar ítem</button>`) + `</div>`;
+  h += `<div style="margin:6px 0 14px">${f.solo ? '' : '<button class="btn btn-gold" onclick="invGuardar()">Guardar</button> '}<button class="btn btn-out" onclick="_inv.form=null;invRender()">${f.solo ? 'Volver' : 'Cancelar'}</button></div>`;
+  return h;
+}
+function _invLeerCabecera() {
+  const f = _inv.form, g = id => { const e = document.getElementById(id); return e ? e.value : null; };
+  if (f.solo) return;
+  const v = { fecha: g('inv-d-fecha'), proveedor: g('inv-d-prov'), factura: g('inv-d-fac'), orden_compra: g('inv-d-oc'), concepto: g('inv-d-conc'), notas: g('inv-d-notas') };
+  Object.keys(v).forEach(k => { if (v[k] !== null) f[k] = v[k]; });
+}
+function invFormBodega(v) { _invLeerCabecera(); _inv.form.bodega_id = v; _inv.form.lineas.forEach(l => { l.item_id = ''; }); if (_inv.form.bodega_destino_id === v) _inv.form.bodega_destino_id = ''; invRender(); }
+function invFormDest(v) {
+  _invLeerCabecera(); const f = _inv.form;
+  if (v && _invEsPT(v) !== _invEsPT(f.bodega_id)) { pmToast('Una transferencia solo puede ser entre bodegas de la misma clase (materiales con materiales, terminados con terminados)', 'err'); f.bodega_destino_id = ''; invRender(); return; }
+  f.bodega_destino_id = v;
+}
+function invFormAgregar() { _invLeerCabecera(); _inv.form.lineas.push({ item_id: '', g: '', sign: 1, costo: '' }); invRender(); }
+function invFormQuitar(i) { _invLeerCabecera(); _inv.form.lineas.splice(i, 1); if (!_inv.form.lineas.length) _inv.form.lineas.push({ item_id: '', g: '', sign: 1, costo: '' }); invRender(); }
+function _invPintarLineas() {
+  const f = _inv.form, el = document.getElementById('inv-d-lineas');
+  if (!el) return;
+  const items = _invItemsDe(f.bodega_id).filter(i => i.activo || f.lineas.some(l => l.item_id === i.id))
+    .map(i => ({ v: i.id, label: (i.cod ? i.cod + ' · ' : '') + i.nombre, orden: _inv.orden === 'nom' ? i.nombre : i.cod }));
+  const dis = f.solo;
+  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (g)</th>' + (f.tipo === 'compra' ? '<th>Costo real total (solo dato)</th>' : '') + '<th></th></tr></thead><tbody>';
+  f.lineas.forEach((l, i) => {
+    h += `<tr><td class="l">${dis ? pmEsc((items.find(x => x.v === l.item_id) || {}).label || '') : pmPickHTML({ id: 'inv-d-it' + i, items, value: l.item_id, ph: _invEsPT(f.bodega_id) ? 'Buscar pan o galleta…' : 'Buscar ingrediente…', cb: v => { _inv.form.lineas[i].item_id = v; } })}</td>` +
+      (f.tipo === 'ajuste' ? `<td><select ${dis ? 'disabled' : ''} onchange="_inv.form.lineas[${i}].sign=Number(this.value)"><option value="1" ${l.sign > 0 ? 'selected' : ''}>+ Suma</option><option value="-1" ${l.sign < 0 ? 'selected' : ''}>− Resta</option></select></td>` : '') +
+      `<td><input type="number" min="0" step="any" value="${l.g}" style="width:120px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].g=this.value"></td>` +
+      (f.tipo === 'compra' ? `<td><input type="number" min="0" step="any" value="${l.costo}" style="width:130px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].costo=this.value"></td>` : '') +
+      `<td>${dis ? '' : `<button class="btn btn-sm btn-out" onclick="invFormQuitar(${i})">✕</button>`}</td></tr>`;
+  });
+  el.innerHTML = h + '</tbody></table></div>';
+}
+
+async function invGuardar() {
+  _invLeerCabecera();
+  const f = _inv.form;
+  const lin = f.lineas.filter(l => l.item_id || Number(l.g));
+  if (!f.fecha || f.fecha < INV_ARRANQUE) { pmToast('La fecha no puede ser anterior al arranque (' + INV_ARRANQUE + ')', 'err'); return; }
+  if (!f.bodega_id) { pmToast('Elegí la bodega', 'err'); return; }
+  if (f.tipo === 'transferencia' && (!f.bodega_destino_id || f.bodega_destino_id === f.bodega_id)) { pmToast('Elegí una bodega de destino distinta', 'err'); return; }
+  if (f.tipo === 'ajuste' && !String(f.concepto || '').trim()) { pmToast('El ajuste necesita un concepto', 'err'); return; }
+  if (!lin.length) { pmToast('Agregá al menos un ítem', 'err'); return; }
+  const vistos = new Set();
+  for (const l of lin) {
+    if (!l.item_id) { pmToast('Hay una línea sin ítem', 'err'); return; }
+    if (!(Number(l.g) > 0)) { pmToast('Todas las cantidades deben ser mayores que 0', 'err'); return; }
+    if (vistos.has(l.item_id)) { pmToast('Un ítem está repetido: sumá las cantidades en una sola línea', 'err'); return; }
+    vistos.add(l.item_id);
+  }
+  const itemTipo = _invEsPT(f.bodega_id) ? 'producto' : 'ingrediente';
+  const cab = { fecha: f.fecha, bodega_id: f.bodega_id, bodega_destino_id: f.tipo === 'transferencia' ? f.bodega_destino_id : null,
+    proveedor: (f.proveedor || '').trim() || null, factura: (f.factura || '').trim() || null, orden_compra: (f.orden_compra || '').trim() || null,
+    concepto: (f.concepto || '').trim() || null, notas: (f.notas || '').trim() || null };
+  const filas = d => lin.map(l => ({ doc_id: d, item_tipo: itemTipo, item_id: l.item_id,
+    cantidad_g: f.tipo === 'ajuste' ? (l.sign < 0 ? -1 : 1) * Number(l.g) : Number(l.g), costo_real_total: f.tipo === 'compra' && l.costo !== '' ? Number(l.costo) : null }));
+  try {
+    if (f.id) {
+      await pmDB.update('inv_docs', f.id, Object.assign({}, cab, { updated_at: new Date().toISOString() }));
+      const viejas = _inv.lineas.filter(l => l.doc_id === f.id).map(l => l.id);
+      if (viejas.length) await pmDB.hardDeleteMany('inv_lineas', viejas);
+      await pmDB.insert('inv_lineas', filas(f.id), false);
+    } else {
+      const T = INV_TIPOS_DOC[f.tipo];
+      const n = await _corrSiguiente('inv_' + f.tipo);
+      if (!n) { pmToast('No pude asignar el número del documento', 'err'); return; }
+      const d = await pmDB.insert('inv_docs', Object.assign({ numero: _corrFmt(n, T.pref), tipo: f.tipo }, cab));
+      const id = Array.isArray(d) ? d[0].id : d.id;
+      await pmDB.insert('inv_lineas', filas(id), false);
+      pmToast('Guardada ' + _corrFmt(n, T.pref));
+    }
+    _inv.form = null; await invInit();
+  } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function invAnular(id) {
+  const d = _invById(_inv.docs, id);
+  const m = prompt(`Anular ${d.numero}. Motivo (obligatorio). El documento se conserva con su número:`);
+  if (m === null) return;
+  if (!m.trim()) { pmToast('Hace falta el motivo', 'err'); return; }
+  try { await pmDB.update('inv_docs', id, { anulado: true, anulado_motivo: m.trim(), anulado_at: new Date().toISOString(), updated_at: new Date().toISOString() }); pmToast('Anulada ' + d.numero); await invInit(); }
+  catch (e) { pmToast('No se anuló: ' + e.message, 'err'); }
+}
+
+// ── Existencias ─────────────────────────────────────────────
+function invEx(k, v) { _inv.ex[k] = v; invRender(); }
+function _invBodSel(id, val, on) { return _invSel(id, _inv.bodegas.map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre + (b.activo ? '' : ' (inactiva)') })), val, on); }
+function _invHtmlEx() {
+  const e = _inv.ex, esPT = _invEsPT(e.bodega);
+  const movs = _invMovs().filter(m => m.bodega === e.bodega && m.fecha <= e.corte);
+  const sal = {}; movs.forEach(m => { sal[m.key] = sal[m.key] || { itemTipo: m.itemTipo, item: m.item, g: 0 }; sal[m.key].g += m.g; });
+  const q = _invNorm(e.q);
+  let filas = Object.values(sal).map(s => Object.assign({}, s, _invNombreItem(s.itemTipo, s.item))).filter(s => (!e.soloSaldo || Math.abs(s.g) > 0.0001) && (!q || _invNorm(s.cod + ' ' + s.nombre).includes(q)));
+  let h = `<div class="card"><div class="ctitle">Existencias al corte</div><div class="row">` +
+    `<div class="col"><label>Bodega</label>${_invBodSel('inv-e-b', e.bodega, "invEx('bodega',this.value)")}</div>` +
+    `<div class="col"><label>Corte (hasta)</label><input type="date" value="${e.corte}" onchange="invEx('corte',this.value)"></div>` +
+    `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(e.q)}" placeholder="Nombre o código…" onchange="invEx('q',this.value)"></div>${_invOrdenBtns()}` +
+    `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${e.soloSaldo ? 'checked' : ''} onchange="invEx('soloSaldo',this.checked)"> Solo con existencia</label></div></div></div>`;
+  let total = 0;
+  const filaHtml = s => {
+    const val = esPT ? null : s.g * s.cpg; if (val) total += val;
+    return `<tr><td class="l">${pmEsc(s.cod)}</td><td class="l">${pmEsc(s.nombre)}</td><td class="${s.g < -0.0001 ? 'inv-neg' : ''}">${_invG(s.g)}</td><td>${esPT || !s.cpg ? '—' : cstMoney(s.cpg * 1000, 2) + ' /kg'}</td><td>${val === null || !s.cpg ? '—' : cstMoney(val, 0)}</td></tr>`;
+  };
+  let body = '';
+  if (esPT) {
+    const grupos = {};
+    filas.forEach(s => { const c = _inv.prodCat[s.item] || ''; (grupos[c] = grupos[c] || []).push(s); });
+    const orden = _inv.cats.map(c => c.id).concat(['']);
+    orden.forEach(cid => {
+      if (!grupos[cid]) return;
+      const cat = _invById(_inv.cats, cid);
+      body += `<tr class="inv-grp"><td colspan="5">${pmEsc(cat ? cat.nombre : 'Sin categoría de mercadeo')}</td></tr>` + grupos[cid].sort(_invCmp).map(filaHtml).join('');
+    });
+  } else body = filas.sort(_invCmp).map(filaHtml).join('');
+  h += `<div class="card"><div class="ctitle">${filas.length} ítems${esPT ? ' · productos terminados por categoría de mercadeo' : ''}${!esPT && total ? ' · valor a costo estándar ' + cstMoney(total, 0) : ''}</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Existencia</th><th>Costo estándar</th><th>Valor</th></tr></thead><tbody>` +
+    (body || '<tr><td colspan="5" style="text-align:center;opacity:.6;padding:14px">Sin existencias al corte (todo arranca en cero el ' + INV_ARRANQUE + ')</td></tr>') + '</tbody></table></div>' +
+    (esPT ? '<div style="font-size:11px;color:var(--cream2);margin-top:6px">El valor de productos terminados a costo estándar llega con el paso 3.</div>' : '') + '</div>';
+  return h;
+}
+
+// ── Kardex ──────────────────────────────────────────────────
+function invKx(k, v) { _inv.kx[k] = v; if (k === 'bodega') _inv.kx.item = ''; invRender(); }
+function _invHtmlKx() {
+  const k = _inv.kx, esPT = _invEsPT(k.bodega);
+  const todos = _invMovs().filter(m => m.bodega === k.bodega && m.fecha <= k.hasta);
+  const r = {};
+  todos.forEach(m => {
+    const x = r[m.key] = r[m.key] || { itemTipo: m.itemTipo, item: m.item, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, ajuste: 0, transf: 0, fin: 0 };
+    if (m.fecha < k.desde) x.ini += m.g; else x[m.mov] += m.g;
+    x.fin += m.g;
+  });
+  const q = _invNorm(k.q);
+  const filas = Object.entries(r).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
+  const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
+    [['compra', 'Compras'], ['devolucion', 'Devoluciones'], ['consumo', 'Consumo OP'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']];
+  const c = (v, neg) => `<td class="${neg && v < -0.0001 ? 'inv-neg' : ''}">${Math.abs(v) < 0.0001 ? '—' : _invN(v)}</td>`;
+  let h = `<div class="card"><div class="ctitle">Kardex por bodega (gramos)</div><div class="row">` +
+    `<div class="col"><label>Bodega</label>${_invBodSel('inv-k-b', k.bodega, "invKx('bodega',this.value)")}</div>` +
+    `<div class="col"><label>Desde</label><input type="date" value="${k.desde}" min="${INV_ARRANQUE}" onchange="invKx('desde',this.value)"></div>` +
+    `<div class="col"><label>Hasta</label><input type="date" value="${k.hasta}" onchange="invKx('hasta',this.value)"></div>` +
+    `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(k.q)}" placeholder="Nombre o código…" onchange="invKx('q',this.value)"></div>${_invOrdenBtns()}</div></div>`;
+  h += `<div class="card"><div class="ctitle">Inicial ${esPT ? '+ OP cerradas − vendidos' : '+ compras − devoluciones − consumo'} ± ajustes ± transferencias = final</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Inicial</th>${col.map(x => `<th>${x[1]}</th>`).join('')}<th>Final</th></tr></thead><tbody>`;
+  if (!filas.length) h += `<tr><td colspan="${col.length + 4}" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en esta bodega hasta ${pmEsc(k.hasta)}</td></tr>`;
+  filas.forEach(x => {
+    h += `<tr style="cursor:pointer" onclick="invKx('item','${x.key}')"><td class="l">${pmEsc(x.cod)}</td><td class="l">${pmEsc(x.nombre)}</td>${c(x.ini)}${col.map(cc => c(x[cc[0]])).join('')}${c(x.fin, true)}</tr>`;
+  });
+  h += '</tbody></table></div><div style="font-size:11px;color:var(--cream2);margin-top:6px">Tocá una fila para ver sus movimientos uno a uno.</div></div>';
+  if (k.item) {
+    const mv = _invMovs().filter(m => m.bodega === k.bodega && m.key === k.item && m.fecha <= k.hasta).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.num.localeCompare(b.num));
+    let acum = 0; const ini = mv.filter(m => m.fecha < k.desde).reduce((a, m) => a + m.g, 0); acum = ini;
+    const it = _invNombreItem(k.item.split(':')[0], k.item.split(':')[1]);
+    h += `<div class="card"><div class="ctitle">Movimientos de ${pmEsc(it.cod)} · ${pmEsc(it.nombre)}</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Detalle</th><th>Entra / sale</th><th>Saldo</th></tr></thead><tbody>` +
+      `<tr><td class="l" colspan="3">Saldo inicial al ${pmEsc(k.desde)}</td><td></td><td>${_invG(ini)}</td></tr>`;
+    mv.filter(m => m.fecha >= k.desde).forEach(m => {
+      acum += m.g;
+      h += `<tr><td class="l">${pmEsc(m.fecha)}</td><td class="l">${pmEsc(m.num)}</td><td class="l">${pmEsc((INV_TIPOS_DOC[m.doc] || {}).nombre || m.doc)} ${pmEsc(m.nota)}</td><td>${m.g > 0 ? '+' : ''}${_invN(m.g)}</td><td class="${acum < -0.0001 ? 'inv-neg' : ''}">${_invG(acum)}</td></tr>`;
+    });
+    h += '</tbody></table></div></div>';
+  }
+  return h;
+}
