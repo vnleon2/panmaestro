@@ -175,7 +175,49 @@ function hjpCalcular() {
       avisos: b.avisos.filter(a => !/^sin costo/i.test(a))   // esta hoja no maneja costos
     });
   });
+  hjpCompartirMezclas(out);
   return { grupos: out, problemas };
+}
+
+// MEZCLA COMPARTIDA. Si una receta de la hoja (R-0148) lleva como subfórmula a otra receta que TAMBIÉN se pide en la hoja
+// (R-0130), esa masa es una sola: el panadero hace UNA mezcla de R-0130 con la suma de lo que pide el pan de R-0130 más lo que
+// lleva por dentro R-0148 (cantidades exactas, sin merma propia: la merma ya está arriba, en R-0148). Marca:
+//  · B (R-0130): g.aportes = [{ rec, g }], g.masaPropiaG (lo suyo) y g.masaMezclarG = el total; sus documentos pasan a la masa total.
+//  · A (R-0148): g.fuente = { rec, sufijo, g } y sus documentos de esa subfórmula quedan marcados (d.compartido) para no contar dos veces el levain.
+// Solo se comparte si B no lleva rellenos ni coberturas (escalar la masa los escalaría también).
+function hjpCompartirMezclas(grupos) {
+  grupos.forEach(a => {
+    if (a.fuente || (a.aportes && a.aportes.length)) return;
+    const principal = a.docs.find(d => d.tipo === 'principal');
+    if (!principal) return;
+    for (const l of principal.lineas) {
+      if (!l.es_sub || !l.nota) continue;
+      const sub = a.docs.find(d => d.sufijo === l.nota && d.tipo === 'subreceta');
+      if (!sub) continue;
+      const cod = String(sub.receta || '').split(' · ')[0];
+      const b = grupos.find(x => x.recCode === cod && x !== a);
+      if (!b || b.fuente || b.docs.some(d => d.tipo === 'relleno' || d.tipo === 'cobertura')) continue;
+      const marcar = [sub];
+      for (let i = 0; i < marcar.length; i++) {
+        (marcar[i].lineas || []).forEach(x => {
+          const h = x.es_sub && x.nota ? a.docs.find(d => d.sufijo === x.nota) : null;
+          if (h && marcar.indexOf(h) < 0) marcar.push(h);
+        });
+      }
+      marcar.forEach(d => { d.compartido = true; });
+      a.fuente = { rec: b.recCode, recNombre: b.recNombre, sufijo: sub.sufijo, g: sub.cantidad_g };
+      (b.aportes = b.aportes || []).push({ rec: a.recCode, recNombre: a.recNombre, g: sub.cantidad_g });
+      break;
+    }
+  });
+  grupos.forEach(b => {
+    if (!b.aportes || !b.aportes.length) return;
+    const propia = b.masaMezclarG, total = opgR2(propia + b.aportes.reduce((x, y) => x + y.g, 0));
+    b.masaPropiaG = propia;
+    b.docs = hjpEscalarDocs(b.docs, propia > 0 ? total / propia : 1);
+    b.masaMezclarG = total;
+  });
+  return grupos;
 }
 
 // Para la Orden de Producción: el último cálculo hecho en pantalla.
@@ -316,9 +358,29 @@ function hjpLoteInfo(g, loteG, rel) {
 }
 
 // Estado de los lotes de una receta: lotes definidos, si cuadran con la masa total y si tienen visto bueno.
+// Lotes por defecto: los más parejos y los menos que quepan en la batidora (harina de cada lote ≤ máximo). Solo mientras la receta
+// no tenga visto bueno ni OP: lo ya aprobado o emitido se queda como estaba (un solo lote si no se tocó).
+function hjpLotesAuto(g) {
+  const st = _hjpSt(g.recCode);
+  if (st.ok != null || (st.ops && st.ops.length) || !(g.masaMezclarG > 0)) return [g.masaMezclarG];
+  const h = hjpHarinaDocs(g.docs), max = hjpHarinaMax();
+  const n = h > 0 ? Math.min(20, Math.max(1, Math.ceil(h / max - 1e-9))) : 1;
+  if (n === 1) return [g.masaMezclarG];
+  const base = Math.floor(g.masaMezclarG / n);
+  const lotes = Array.from({ length: n }, () => base);
+  lotes[n - 1] = Math.round(g.masaMezclarG - base * (n - 1));
+  return lotes;
+}
+
 function hjpEstado(g) {
   const st = _hjpSt(g.recCode);
-  const lotes = st.lotes ? st.lotes.map(x => parseFloat(x) || 0) : [g.masaMezclarG];
+  if (g.fuente) {   // su masa de la subfórmula se mezcla en el lote de la otra receta: lotes y levain son los de esa
+    const gb = _hjpGrupo(g.fuente.rec), eb = gb ? hjpEstado(gb) : null;
+    const mm = g.docs.find(d => d.tipo === 'masa_madre' && hjpPartesMM(d)) || null;
+    return { st, lotes: [g.masaMezclarG], suma: g.masaMezclarG, dif: 0, cuadra: true, mm, relForm: mm ? hjpRelacion(mm) : null,
+      rel: mm && eb ? eb.rel : null, aprobado: !!(eb && eb.aprobado), hayLevain: g.docs.some(d => d.tipo === 'masa_madre'), compartida: true };
+  }
+  const lotes = st.lotes ? st.lotes.map(x => parseFloat(x) || 0) : hjpLotesAuto(g);
   const suma = lotes.reduce((a, b) => a + b, 0);
   const dif = opgR2(suma - g.masaMezclarG);
   const cuadra = lotes.length > 0 && Math.abs(dif) <= 1 && lotes.every(x => x > 0);
@@ -394,7 +456,8 @@ function hjpOPsPlan(g) {
     if (!filas.length || !(tot > 0)) { avisos.push('El lote ' + (j + 1) + ' no recibió ningún pan: no genera OP (revisa los gramos de los lotes)'); return; }
     const inf = hjpLoteInfo(g, lg, e.rel);
     filas.forEach(x => {
-      const share = x.gramos / tot;
+      // En una mezcla compartida el lote lleva también la masa de otra receta: a este pan le toca solo su parte
+      const share = g.masaPropiaG > 0 && g.masaVendidaG > 0 && lg > 0 ? x.gramos * (g.masaPropiaG / g.masaVendidaG) / lg : x.gramos / tot;
       const docs = hjpEscalarDocs(inf.docs, share);
       let ajuste = '';
       docs.forEach(d => {
@@ -820,7 +883,8 @@ function _hjpHojaHTML(plan) {
       ${plan.grupos.map(g => {
         const e = hjpEstado(g);
         const lotesTxt = e.aprobado ? e.lotes.map(x => opgF(x)).join(' + ') + ' g' : '<span class="ref">sin visto bueno</span>';
-        return `<tr><td>${pmEsc(g.recCode)} · ${pmEsc(g.recNombre)}</td><td class="n">${opgF(g.masaVendidaG)}</td><td class="n">${g.mermaPct > 0 ? opgF(g.mermaPct) + ' %' : '—'}</td><td class="n"><b>${opgF(g.masaMezclarG)} g</b> (${_hjpKg(g.masaMezclarG)})</td><td>${lotesTxt}</td></tr>`;
+        const nota = g.fuente ? `<br><span class="ref">de la mezcla de ${pmEsc(g.fuente.rec)}</span>` : (g.aportes || []).length ? `<br><span class="ref">incluye ${g.aportes.map(a => opgF(a.g) + ' g para ' + pmEsc(a.rec)).join(' + ')}</span>` : '';
+        return `<tr><td>${pmEsc(g.recCode)} · ${pmEsc(g.recNombre)}</td><td class="n">${opgF(g.masaVendidaG)}</td><td class="n">${g.mermaPct > 0 ? opgF(g.mermaPct) + ' %' : '—'}</td><td class="n"><b>${opgF(g.masaMezclarG)} g</b> (${_hjpKg(g.masaMezclarG)})${nota}</td><td>${g.fuente ? '<span class="ref">con ' + pmEsc(g.fuente.rec) + '</span>' : lotesTxt}</td></tr>`;
       }).join('')}
     </tbody></table>
   </section>`;
@@ -830,7 +894,11 @@ function _hjpHojaHTML(plan) {
   // Documentos de la receta con la masa total y, si se cambió, la relación del levain de esta hoja
   const docsTotal = g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel);
   // Con UN solo lote aprobado, la página TOTAL sería idéntica a «LOTE 1 DE 1»: se imprime solo la del lote.
-  const unSoloLote = g => { const e = hjpEstado(g); return e.aprobado && e.lotes.length === 1; };
+  const unSoloLote = g => { const e = hjpEstado(g); return !g.fuente && e.aprobado && e.lotes.length === 1; };
+  const avisoMezcla = g => g.fuente
+    ? `<div class="hjp-aj" style="font-size:14px;font-weight:700;padding:6px 8px;border:2px solid #000;margin:6px 0">LA MASA DE ${pmEsc(g.fuente.rec)} (${opgF(g.fuente.g)} g) NO SE MEZCLA AQUÍ: SE TOMA DE LA MEZCLA DE ${pmEsc(g.fuente.rec)} ${pmEsc(g.fuente.recNombre).toUpperCase()}. Aquí solo se arman los rellenos y los panes.</div>`
+    : (g.aportes || []).length
+      ? `<div class="hjp-aj" style="font-size:14px;font-weight:700;padding:6px 8px;border:2px solid #000;margin:6px 0">PREPARE ${pmEsc(g.recCode)} ${pmEsc(g.recNombre).toUpperCase()}: ${opgF(g.masaMezclarG)} g EN TOTAL = ${opgF(g.masaPropiaG)} g PARA SUS PANES + ${g.aportes.map(a => opgF(a.g) + ' g PARA ' + pmEsc(a.rec) + ' ' + pmEsc(a.recNombre).toUpperCase()).join(' + ')}. UNA SOLA MASA, DIVIDIDA EN LOTES QUE CABEN EN LA BATIDORA.</div>` : '';
   const porReceta = plan.grupos.map(g => unSoloLote(g) ? _hjpLotesHTML(g, tituloRec) : `<section class="hjp-rec">
     ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado ? 'TOTAL' : '')}
     <div class="hjp-meta">
@@ -840,9 +908,10 @@ function _hjpHojaHTML(plan) {
       <div><small>Masa a mezclar</small><b>${opgF(g.masaMezclarG)} g · ${_hjpKg(g.masaMezclarG)}</b></div>
     </div>
     ${g.errores.length ? `<div class="hjp-err">⚠ La fórmula no cuadró, no la uses sin revisar: ${pmEsc(g.errores.join('; '))}</div>` : ''}
+    ${avisoMezcla(g)}
     ${_hjpDocsHTML(docsTotal(g))}
     <div class="hjp-obs">Observaciones</div>
-  </section>${_hjpLotesHTML(g, tituloRec)}`).join('');
+  </section>${g.fuente ? '' : _hjpLotesHTML(g, tituloRec)}`).join('');
 
   return resumen + _hjpLevainPaginasHTML(plan, encabezado, fecha) + porReceta;
 }
@@ -856,7 +925,7 @@ function hjpLevainsRequeridos(plan) {
   const mapa = new Map();
   ((plan && plan.grupos) || []).forEach(g => {
     const docs = hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel);
-    docs.filter(d => d.tipo === 'masa_madre').forEach(d => {
+    docs.filter(d => d.tipo === 'masa_madre' && !d.compartido).forEach(d => {
       const nombre = String(d.titulo || '').replace(/^[^·]*· ?/, '').trim() || 'Levain';
       const lineas = d.lineas || [];
       const key = _hjpNorm(nombre) + '|' + lineas.map(l => _hjpNorm(l.ingrediente)).sort().join('|');
@@ -868,7 +937,7 @@ function hjpLevainsRequeridos(plan) {
         if (x) x.g += q;
         lv.totalG += q;
       });
-      if (!lv.recetas.includes(g.recCode)) lv.recetas.push(g.recCode);
+      [g.recCode].concat((g.aportes || []).map(x => x.rec)).forEach(rc => { if (!lv.recetas.includes(rc)) lv.recetas.push(rc); });
     });
   });
   return [...mapa.values()];
@@ -925,6 +994,7 @@ function _hjpLotesHTML(g, tituloRec) {
       <div><small>Harina del lote (con la del levain)</small><b>${opgF(inf.harinaG)} g</b></div>
       <div><small>Levain · masa madre : harina : agua</small><b>${pmEsc(lev)}</b></div>
     </div>
+    ${(g.aportes || []).length ? `<div class="hjp-aj" style="font-weight:700">Este lote incluye masa para: ${pmEsc(g.recCode)} y ${g.aportes.map(a => pmEsc(a.rec)).join(', ')}.</div>` : ''}
     ${panes.length ? `<div class="hjp-h3">PANES DE ESTE LOTE${ops.length ? ' · ORDEN DE PRODUCCIÓN' : ''}</div><div style="font-size:12px;line-height:1.6">${panes.join('<br>')}</div>` : ''}
     ${_hjpDocsHTML(inf.docs)}
     <div class="hjp-obs">Observaciones</div>
@@ -1183,6 +1253,15 @@ function _hjpPanelHTML(plan) {
     const e = hjpEstado(g);
     const rc = pmEsc(g.recCode);
     const max = hjpHarinaMax();
+    if (g.fuente) {
+      return `<div class="card hjp-lt">
+      <div style="font-weight:700">${rc} ${pmEsc(g.recNombre)}</div>
+      <div class="hjp-mu">Los <b>${opgF(g.fuente.g)} g</b> de <b>${pmEsc(g.fuente.rec)} ${pmEsc(g.fuente.recNombre)}</b> que lleva esta receta NO se mezclan aparte: salen de la mezcla de ${pmEsc(g.fuente.rec)} (lotes y levain se definen allá).</div>
+      ${e.aprobado ? _hjpOPsHTML(g, e, rc) : `<div class="hjp-mu" style="margin-top:6px">Da el visto bueno de los lotes de ${pmEsc(g.fuente.rec)} para poder emitir las OP de esta receta.</div>`}
+    </div>`;
+    }
+    const aporteTxt = (g.aportes || []).length
+      ? `<div class="hjp-mu"><b>Mezcla compartida:</b> ${opgF(g.masaPropiaG)} g de esta receta + ${g.aportes.map(a => opgF(a.g) + ' g para ' + pmEsc(a.rec) + ' ' + pmEsc(a.recNombre)).join(' + ')} = <b>${opgF(g.masaMezclarG)} g</b>. Una sola masa: cada lote cabe en la batidora.</div>` : '';
     const filas = e.lotes.map((x, i) => {
       const inf = hjpLoteInfo(g, x, e.rel);
       const pasa = inf.harinaG > max;
@@ -1218,6 +1297,7 @@ function _hjpPanelHTML(plan) {
 
     return `<div class="card hjp-lt">
       <div style="font-weight:700">Lotes de mezcla · ${rc} ${pmEsc(g.recNombre)}</div>
+      ${aporteTxt}
       <div class="hjp-mu">Masa a mezclar de esta receta: <b>${opgF(g.masaMezclarG)} g</b> (${_hjpKg(g.masaMezclarG)}) — define cuántos lotes mezclas y de cuántos gramos. Con dos lotes, el otro se ajusta solo.</div>
       ${filas}
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
@@ -1265,7 +1345,7 @@ function _hjpOPsHTML(g, e, rc) {
   return `<div class="hjp-ops"><div style="font-weight:600;margin-bottom:4px">Órdenes de producción por lote</div>
     <div class="hjp-mu" style="margin-bottom:4px">Los panes del pedido se reparten entre los lotes y cada pan de cada lote es una OP (un lote con dos panes = dos OP). Las unidades suman lo pedido, así tu reporte de producción no se altera.</div>
     ${filas}${avisos}
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">${accion}</div>${bloqueHC}</div>`;
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">${accion}</div>${g.fuente ? '' : bloqueHC}</div>`;
 }
 
 function _hjpGrupo(rc) { return ((_hjpPlan || hjpCalcular()).grupos || []).find(x => x.recCode === rc) || null; }
@@ -1275,7 +1355,7 @@ function hjpLoteSet(rc, i, v) {
   if (_hjpBloq(rc)) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const st = _hjpSt(rc);
-  const lotes = st.lotes ? st.lotes.slice() : [String(g.masaMezclarG)];
+  const lotes = st.lotes ? st.lotes.slice() : hjpEstado(g).lotes.map(String);
   lotes[i] = v;
   // con dos lotes, el otro absorbe la diferencia
   if (lotes.length === 2) {
@@ -1307,7 +1387,7 @@ function hjpLoteQuitar(rc, i) {
   const st = _hjpSt(rc), e = hjpEstado(g);
   if (e.lotes.length < 2) return;
   const lotes = e.lotes.slice(); lotes.splice(i, 1);
-  st.lotes = lotes.length === 1 ? null : lotes.map(String);   // un solo lote = toda la masa
+  st.lotes = lotes.map(String);
   _hjpCambio(rc);
 }
 
@@ -1319,7 +1399,7 @@ function hjpDividir(rc) {
   const base = Math.floor(g.masaMezclarG / n);
   const lotes = Array.from({ length: n }, () => base);
   lotes[n - 1] = Math.round(g.masaMezclarG - base * (n - 1));   // el último lleva el resto
-  _hjpSt(rc).lotes = n === 1 ? null : lotes.map(String);
+  _hjpSt(rc).lotes = lotes.map(String);
   _hjpCambio(rc);
 }
 
@@ -1348,6 +1428,7 @@ function hjpVistoBueno(rc) {
   const pasan = e.lotes.map((x, i) => ({ i: i + 1, h: hjpLoteInfo(g, x, e.rel).harinaG })).filter(l => l.h > max);
   if (pasan.length && !confirm('El lote ' + pasan.map(l => l.i + ' (' + opgF(l.h) + ' g de harina)').join(', ') +
     ' pasa del máximo de ' + opgF(max) + ' g de harina de tu batidora. ¿Dar el visto bueno de todas formas?')) return;
+  _hjpSt(rc).lotes = e.lotes.map(String);   // lo aprobado queda fijo aunque cambie el reparto automático
   _hjpSt(rc).ok = g.masaMezclarG;
   _hjpGuardar();
   hjpPintarRes();
