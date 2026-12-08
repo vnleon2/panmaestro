@@ -127,6 +127,7 @@
         <button class="ntab" data-tab="pg-costos-reportes" onclick="showTab('pg-costos-reportes');pmCloseNav()">📊 Reportes de costo</button>
         <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
         <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
+        <button class="ntab" data-tab="pg-inventario" onclick="showTab('pg-inventario');pmCloseNav()">🏬 Inventario por bodegas</button>
         <div class="drop-sep"></div>
         <button class="ntab" data-tab="pg-costos-config" onclick="showTab('pg-costos-config');pmCloseNav()">⚙️ Parámetros</button>
       </div>
@@ -2600,6 +2601,13 @@
   <div id="csteq-tabla"></div>
 </div>
 
+<!-- ═══ 💲 Costos · Inventario por bodegas ═══ -->
+<div class="page" id="pg-inventario">
+  <div class="pg-title">🏬 Inventario por bodegas</div>
+  <div class="pg-sub">Bodegas, compras, devoluciones, ajustes y transferencias, existencias y kardex — todo en gramos y a costo estándar. Los nombres salen de los maestros de Ingredientes, Panes y Galletas. Arranca en cero el 8 de diciembre de 2026</div>
+  <div id="inv-root"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Consulta de productos (costo estándar) ═══ -->
 <div class="page" id="pg-costos-consulta">
   <div class="pg-title">🔎 Consulta de productos</div>
@@ -2741,6 +2749,7 @@
 <script src="presupuesto_maestro.js?v=20261129a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
+<script src="inventario.js?v=20261208a"></script>
 <script src="ing_subpasos.js?v=20261205a"></script>
 <script src="costos_hoja.js?v=20261205a"></script>
 <script src="ing_horno.js?v=20261129a"></script>
