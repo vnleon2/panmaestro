@@ -1222,6 +1222,8 @@ function hjpPintarLista() {
       <button class="btn btn-out btn-sm" onclick="hjpLimpiar()">Limpiar lista</button>
       <span style="flex:1"></span>
       <button class="btn btn-out btn-sm" onclick="hjpAOrdenes()">🧾 Generar órdenes con esta lista</button>
+      <button class="btn btn-out btn-sm" onclick="hjpImprimirSolicitud()">🖨 Solicitud a bodega</button>
+      <button class="btn btn-out btn-sm" onclick="hjpImprimirTarjetas()">🖨 Tarjetas de lote</button>
       <button class="btn btn-gold btn-sm" onclick="hjpImprimir()">🖨 Imprimir / guardar PDF</button>
     </div>`;
   _hjpFilas.forEach((f, i) => hjpPintarMasa(i));
@@ -1801,4 +1803,95 @@ function hjpAOrdenes() {
   _opgFechaTanda = _hjpFecha || pmHoy();
   showTab('pg-opgen');
   pmToast('Lista pasada a Órdenes de producción ✓');
+}
+
+// ═══════════════════════════════════════════════════════════
+// IMPRESIONES SUELTAS PARA EL PISO DE PRODUCCIÓN (sencillas, solo reporte)
+//   · Solicitud a bodega: cada material una sola vez, con casilla para marcar lo entregado.
+//   · Tarjeta de lote: una por lote — hoja, fecha, cantidad, fórmula, referencia, lote x de x y lo que se agrega a la batidora.
+// Son solo presentación: usan el mismo cálculo de la hoja y no cambian nada.
+// ═══════════════════════════════════════════════════════════
+const _HJP_CSS_PISO = `
+.pz-tj{page-break-after:always;break-after:page;padding:4px 0}
+.pz-tj:last-child{page-break-after:auto;break-after:auto}
+.pz-hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:6px;margin-bottom:10px}
+.pz-hd .a{font-size:22px;font-weight:800}.pz-hd .t{font-size:13px;font-weight:700;letter-spacing:.08em;text-align:right}
+.pz-g{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-bottom:12px}
+.pz-g div{border:1.5px solid #000;padding:5px 8px}.pz-g small{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#333}
+.pz-g b{font-size:19px}.pz-g .gr{grid-column:1/3}
+.pz-t{width:100%;border-collapse:collapse;font-size:17px}
+.pz-t th{font-size:11px;text-align:left;border-bottom:2px solid #000;padding:4px 6px;text-transform:uppercase}
+.pz-t td{padding:8px 6px;border-bottom:1px solid #999}
+.pz-t .n{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}.pz-t .ck{width:46px;text-align:center}
+.pz-t .ck:after{content:'';display:inline-block;width:20px;height:20px;border:2px solid #000}
+.pz-t th.ck:after{display:none}
+.pz-t tr.tot td{font-weight:800;border-top:2px solid #000;border-bottom:none}
+.pz-nota{font-size:12px;margin:8px 0}.pz-obs{margin-top:16px;border:1.5px solid #000;height:90px;padding:4px 8px;font-size:11px}
+.pz-firma{display:flex;gap:30px;margin-top:26px;font-size:12px}.pz-firma div{flex:1;border-top:1.5px solid #000;padding-top:3px}
+`;
+function _hjpVentanaPiso(nombre, cuerpo) {
+  const w = window.open('', '_blank', 'width=900,height=1000');
+  if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${pmEsc(nombre)}</title><style>
+    @page{size:letter;margin:1.2cm}body{margin:0;padding:14px;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#000}
+    .tb{margin-bottom:12px}.tb button{font-size:12px;padding:6px 14px;cursor:pointer}@media print{.tb{display:none}body{padding:0}}
+    ${_HJP_CSS_PISO}</style></head><body><div class="tb"><button onclick="window.print()">🖨 Imprimir / guardar PDF</button></div>${cuerpo}</body></html>`);
+  w.document.close(); w.focus();
+}
+function _hjpPlanPiso() {
+  const plan = _hjpPlan || hjpCalcular();
+  if (!plan.grupos.length) { pmToast('Elegí un pan y las unidades', 'err'); return null; }
+  return plan;
+}
+const _hjpHdPiso = (titulo, fecha) => `<div class="pz-hd"><div><div class="a">PanMaestro</div><div style="font-size:11px">San Joaquín de Flores, Heredia</div></div><div class="t">${pmEsc(titulo)}<br>${pmEsc(_hjpNube.numero || '')} · ${pmEsc(fecha)}</div></div>`;
+
+function hjpImprimirSolicitud() {
+  const plan = _hjpPlanPiso(); if (!plan) return;
+  const { mats, levains } = hjpMaterialesHoja(plan);
+  if (!mats.length && !levains.length) { pmToast('La hoja no tiene materiales que pedir', 'err'); return; }
+  const fecha = opgFechaTxt(_hjpFecha || pmHoy());
+  const total = mats.reduce((a, x) => a + x.g, 0);
+  const cuerpo = `<section class="pz-tj">${_hjpHdPiso('SOLICITUD A BODEGA', fecha)}
+    <div class="pz-nota">Hoja del panadero <b>${pmEsc(_hjpNube.numero || '—')}</b> · ${pmEsc(fecha)} · Producción: ${plan.grupos.map(g => pmEsc(g.recCode + ' ' + g.recNombre)).join(' · ')}</div>
+    <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
+      ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`).join('')}
+      ${levains.map(lv => `<tr><td>LEVAIN ${pmEsc(lv.nombre)} <small>(ya preparado)</small></td><td class="n">${opgF(lv.totalG)}</td><td class="ck"></td></tr>`).join('')}
+      <tr class="tot"><td>Total de materiales</td><td class="n">${opgF(total)}</td><td></td></tr>
+    </tbody></table>
+    <div class="pz-firma"><div>Solicita (panadero)</div><div>Entrega (bodega)</div><div>Recibe</div></div></section>`;
+  _hjpVentanaPiso('Solicitud a bodega ' + (_hjpNube.numero || ''), cuerpo);
+}
+
+function hjpImprimirTarjetas() {
+  const plan = _hjpPlanPiso(); if (!plan) return;
+  const fecha = opgFechaTxt(_hjpFecha || pmHoy());
+  let tarjetas = '';
+  plan.grupos.forEach(g => {
+    if (g.fuente) return;   // su masa se mezcla en el lote de otra receta (sale en esa tarjeta)
+    const e = hjpEstado(g), n = e.lotes.length, rep = hjpRepartoLotes(g, e.lotes);
+    e.lotes.forEach((x, i) => {
+      const docs = hjpLoteInfo(g, x, e.rel).docs.filter(d => !d.compartido);
+      const mats = opgConsolidado(docs.filter(d => d.tipo !== 'masa_madre'));
+      const levains = docs.filter(d => d.tipo === 'masa_madre').map(d => ({ n: String(d.titulo || '').replace(/^[^·]*· ?/, '').trim() || 'Levain', g: opgSumG(d.lineas || []) }));
+      const total = mats.reduce((a, m) => a + m.g, 0) + levains.reduce((a, l) => a + l.g, 0);
+      const panes = (rep[i] || []).map(r => pmEsc(r.p.nombre) + ': ' + opgF(r.uds) + ' ud' + (r.uds === 1 ? '' : 's')).join(' · ');
+      tarjetas += `<section class="pz-tj">${_hjpHdPiso('TARJETA DE LOTE', fecha)}
+        <div class="pz-g">
+          <div><small>Hoja N.º</small><b>${pmEsc(_hjpNube.numero || '—')}</b></div><div><small>Fecha</small><b>${pmEsc(fecha)}</b></div>
+          <div class="gr"><small>Fórmula</small><b>${pmEsc(g.recCode)} · ${pmEsc(g.recNombre)}</b></div>
+          <div><small>Cantidad del lote</small><b>${opgF(x)} g</b></div><div><small>Lote</small><b>${i + 1} de ${n}</b></div>
+          <div class="gr"><small>Referencia</small><b>${pmEsc(_hjpNube.numero || '—')} · lote ${i + 1} de ${n} · ${pmEsc(g.recCode)}</b></div>
+        </div>
+        ${panes ? `<div class="pz-nota"><b>Panes de este lote:</b> ${panes}</div>` : ''}
+        <div class="pz-nota" style="font-size:15px;font-weight:800">AGREGAR A LA BATIDORA${e.aprobado ? '' : ' <span style="font-weight:400;font-size:11px">(lote sin visto bueno)</span>'}</div>
+        <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
+          ${mats.map(m => `<tr><td>${pmEsc(m.n)}</td><td class="n">${opgF(m.g)}</td><td class="ck"></td></tr>`).join('')}
+          ${levains.map(l => `<tr><td>LEVAIN ${pmEsc(l.n)}${e.rel ? ' <small>(' + pmEsc(_hjpRelTxt(e.rel)) + ')</small>' : ''}</td><td class="n">${opgF(l.g)}</td><td class="ck"></td></tr>`).join('')}
+          <tr class="tot"><td>Total del lote</td><td class="n">${opgF(total)}</td><td></td></tr>
+        </tbody></table>
+        <div class="pz-obs">Observaciones</div></section>`;
+    });
+  });
+  if (!tarjetas) { pmToast('No hay lotes que imprimir', 'err'); return; }
+  _hjpVentanaPiso('Tarjetas de lote ' + (_hjpNube.numero || ''), tarjetas);
 }
