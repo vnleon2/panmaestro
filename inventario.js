@@ -4,7 +4,7 @@
 // y costos_core.js (cstMoney).
 //
 // Maestros que se leen (nunca se duplican): ingredientes (materiales) y productos_terminados (panes y galletas).
-// Tablas propias: inv_tipos_bodega, inv_bodegas, inv_docs, inv_lineas (todas con RLS).
+// Tablas propias: inv_tipos_bodega, inv_bodegas, inv_docs, inv_lineas, inv_ubicaciones (todas con RLS).
 //
 // Ecuación por bodega:
 //   materiales / otras: inicial + compras − devoluciones − consumo ± ajustes ± transferencias = final
@@ -22,22 +22,27 @@ const INV_TIPOS_DOC = {
   consumo:       { nombre: 'Consumo de OP',          pref: 'CON-', signo: -1 },
   produccion:    { nombre: 'OP cerrada',             pref: 'PRD-', signo: 1 },
   venta:         { nombre: 'Pedido vendido',         pref: 'VTA-', signo: -1 },
+  devventa:      { nombre: 'Devolución de venta',    pref: 'REV-', signo: 1 },
 };
 const INV_MANUALES = ['compra', 'devolucion', 'ajuste', 'transferencia'];
 
 let _inv = {
   cargado: false, tab: 'bod', orden: 'cod',
-  tipos: [], bodegas: [], docs: [], lineas: [],
+  tipos: [], bodegas: [], docs: [], lineas: [], ubis: [],
   ings: [], prods: [], cats: [], prodCat: {},
   f: { desde: '', hasta: '', tipo: '', bodega: '', q: '' },          // filtros de transacciones
   ex: { bodega: '', corte: '', q: '', soloSaldo: true },             // existencias
   kx: { bodega: '', desde: '', hasta: '', q: '', item: '' },         // kardex
   form: null,                                                         // documento en edición
+  modo: 'full',                                                       // full = pantalla completa · pt = consulta de Ventas · prod = consulta de Producción
+  auto: { movs: [] }, ptCosto: {},                                    // movimientos automáticos de producto terminado (paso 3)
 };
 
 // ── Utilidades ──────────────────────────────────────────────
 const _invN = (n, d = 1) => (Number(n) || 0).toLocaleString('es-CR', { maximumFractionDigits: d });
 const _invG = n => _invN(n, 1) + ' g';
+// En bodegas de productos terminados la cantidad son UNIDADES (panes y galletas); en las demás, gramos.
+const _invQ = (bodegaId, n) => _invEsPT(bodegaId) ? _invN(n, 2) + ' uds' : _invG(n);
 const _invNorm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const _invById = (arr, id) => arr.find(x => x.id === id);
 function _invEstilo() {
@@ -50,10 +55,10 @@ function _invEstilo() {
   document.head.appendChild(s);
 }
 
-async function _invTodo(tabla) {
+async function _invTodo(tabla, orden) {
   let out = [], off = 0;
   for (;;) {
-    const r = await pmDB.get(tabla, {}, `*&order=created_at.asc&limit=1000&offset=${off}`);
+    const r = await pmDB.get(tabla, {}, `*&order=${orden || 'created_at'}.asc&limit=1000&offset=${off}`);
     out = out.concat(r || []);
     if (!r || r.length < 1000) break;
     off += 1000;
@@ -62,24 +67,29 @@ async function _invTodo(tabla) {
 }
 
 // ── Carga ───────────────────────────────────────────────────
-async function invInit() {
+async function invInit(modo) {
   _invEstilo();
-  const root = document.getElementById('inv-root');
+  modo = modo || 'full';
+  if (_inv.modo !== modo) { _inv.modo = modo; _inv.tab = modo === 'full' ? 'bod' : 'ex'; _inv.form = null; }
+  const root = document.getElementById(_invRootId());
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   if (root && !_inv.cargado) root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
   try {
-    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel] = await Promise.all([
+    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel, ubis] = await Promise.all([
       pmDB.get('inv_tipos_bodega'), pmDB.get('inv_bodegas'), _invTodo('inv_docs'), _invTodo('inv_lineas'),
       pmDB.get('ingredientes'), pmDB.get('productos_terminados'), pmDB.get('categorias'), pmDB.get('producto_categoria'),
+      pmDB.get('inv_ubicaciones').catch(() => []),   // maestro de ubicaciones (previsión, aún sin uso)
     ]);
+    _inv.ubis = ubis || [];
     _inv.tipos = tipos || []; _inv.bodegas = bodegas || []; _inv.docs = docs || []; _inv.lineas = lineas || [];
     _inv.ings = (ings || []).map(i => ({ id: i.id, cod: i.codigo || '', nombre: i.nombre || '', activo: i.activo !== false,
       cpg: i.qty_base > 0 && i.precio_ref > 0 ? i.precio_ref / i.qty_base : 0 }));
     _inv.prods = (prods || []).map(p => ({ id: p.id, cod: p.codigo || '', tipo: p.tipo, activo: p.activo !== false,
-      nombre: pmNombreTienePeso(p.nombre) ? (p.nombre || '') : pmNombreProd(p.nombre, p.peso_g) }));
+      peso: Number(p.peso_g) || 0, nombre: pmNombreTienePeso(p.nombre) ? (p.nombre || '') : pmNombreProd(p.nombre, p.peso_g) }));
     _inv.cats = (cats || []).sort((a, b) => (a.orden || 0) - (b.orden || 0));
     _inv.prodCat = {}; (rel || []).forEach(r => { _inv.prodCat[r.producto_id] = r.categoria_id; });
     _inv.cargado = true;
+    if (typeof invCargarAuto === 'function') { try { await invCargarAuto(); } catch (ea) { console.warn('[invCargarAuto]', ea.message); pmToast('No pude calcular los movimientos automáticos de producto terminado: ' + ea.message, 'err', 6000); } }
   } catch (e) {
     console.warn('[invInit]', e.message);
     if (root) root.innerHTML = '<div class="ph">⚠️ No pude cargar el inventario: ' + pmEsc(e.message) + '</div>';
@@ -88,12 +98,14 @@ async function invInit() {
   if (!_inv.ex.corte) _inv.ex.corte = pmHoy();
   if (!_inv.kx.hasta) _inv.kx.hasta = pmHoy();
   if (!_inv.kx.desde) _inv.kx.desde = INV_ARRANQUE;
-  const bm = _inv.bodegas.find(b => b.activo && _invTipo(b).comportamiento !== 'terminados');
-  if (!_inv.ex.bodega && bm) _inv.ex.bodega = bm.id;
-  if (!_inv.kx.bodega && bm) _inv.kx.bodega = bm.id;
+  const bm = _inv.bodegas.find(b => b.activo && (modo === 'pt' ? _invTipo(b).comportamiento === 'terminados' : _invTipo(b).comportamiento !== 'terminados'));
+  const bOk = id => { const b = _invById(_inv.bodegas, id); return !!b && (modo !== 'pt' || _invTipo(b).comportamiento === 'terminados'); };
+  if ((!_inv.ex.bodega || !bOk(_inv.ex.bodega)) && bm) _inv.ex.bodega = bm.id;
+  if ((!_inv.kx.bodega || !bOk(_inv.kx.bodega)) && bm) _inv.kx.bodega = bm.id;
   invRender();
 }
 
+function _invRootId() { return _inv.modo === 'pt' ? 'invpt-root' : _inv.modo === 'prod' ? 'invprod-root' : 'inv-root'; }
 function invTab(t) { _inv.tab = t; _inv.form = null; invRender(); }
 function _invTipo(b) { return _invById(_inv.tipos, b.tipo_id) || { comportamiento: 'otra', nombre: '?' }; }
 function _invEsPT(bodegaId) { const b = _invById(_inv.bodegas, bodegaId); return !!b && _invTipo(b).comportamiento === 'terminados'; }
@@ -102,7 +114,7 @@ function _invItemsDe(bodegaId) {
 }
 function _invNombreItem(tipo, id) {
   const it = tipo === 'producto' ? _invById(_inv.prods, id) : _invById(_inv.ings, id);
-  return it ? { cod: it.cod, nombre: it.nombre, cpg: it.cpg || 0 } : { cod: '', nombre: '(maestro sin ese ítem)', cpg: 0 };
+  return it ? { cod: it.cod, nombre: it.nombre, cpg: tipo === 'producto' ? ((_inv.ptCosto || {})[id] || 0) : (it.cpg || 0) } : { cod: '', nombre: '(maestro sin ese ítem)', cpg: 0 };
 }
 
 // ── Movimientos (puro): todo documento no anulado ───────────
@@ -124,21 +136,24 @@ function _invMovs() {
       out.push({ ...base, bodega: d.bodega_id, mov: d.tipo, g: s * g, nota: d.proveedor || d.origen_ref || '' });
     }
   });
-  return out;
+  return out.concat(_inv.auto.movs || []);
 }
 function _invNomBod(id) { const b = _invById(_inv.bodegas, id); return b ? b.codigo + ' ' + b.nombre : '?'; }
 function _invSaldoBodega(bodegaId) { return _invMovs().filter(m => m.bodega === bodegaId).reduce((a, m) => a + m.g, 0); }
 
 // ── Render general ──────────────────────────────────────────
 function invRender() {
-  const root = document.getElementById('inv-root');
+  const root = document.getElementById(_invRootId());
   if (!root) return;
   const pill = (t, txt) => `<button class="pill ${_inv.tab === t ? 'on' : ''}" onclick="invTab('${t}')">${txt}</button>`;
-  root.innerHTML = `<div class="pills">${pill('bod', '🏬 Bodegas')}${pill('trx', '🧾 Transacciones')}${pill('ex', '📦 Existencias')}${pill('kx', '📒 Kardex')}</div>` +
+  const pills = _inv.modo === 'full' ? pill('bod', '🏬 Bodegas') + pill('trx', '🧾 Transacciones') + pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') + pill('ubi', '📍 Ubicaciones') :
+    _inv.modo === 'prod' ? pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') : '';
+  root.innerHTML = (pills ? `<div class="pills">${pills}</div>` : '') +
     `<div id="inv-cuerpo"></div>`;
   const c = document.getElementById('inv-cuerpo');
   if (_inv.tab === 'bod') c.innerHTML = _invHtmlBodegas();
   else if (_inv.tab === 'trx') c.innerHTML = _inv.form ? _invHtmlForm() : _invHtmlTrx();
+  else if (_inv.tab === 'ubi') c.innerHTML = _invHtmlUbi();
   else if (_inv.tab === 'ex') c.innerHTML = _invHtmlEx();
   else c.innerHTML = _invHtmlKx();
   if (_inv.tab === 'trx' && _inv.form) _invPintarLineas();
@@ -156,7 +171,7 @@ function _invHtmlBodegas() {
     const t = _invTipo(b);
     const sal = _invSaldoBodega(b.id);
     h += `<tr class="${b.activo ? '' : 'inv-anu'}"><td class="l">${pmEsc(b.codigo)}</td><td class="l">${pmEsc(b.nombre)}${b.es_consumo ? ' <span title="Las OP descargan de aquí">⚙️ consumo de OP</span>' : ''}</td><td class="l">${pmEsc(t.nombre)}</td>` +
-      `<td>${_invG(sal)}</td><td>${b.activo ? 'Activa' : 'Inactiva'}</td><td>` +
+      `<td>${_invQ(b.id, sal)}</td><td>${b.activo ? 'Activa' : 'Inactiva'}</td><td>` +
       `<button class="btn btn-sm btn-out" onclick="invBodEditar('${b.id}')">Editar</button> ` +
       `<button class="btn btn-sm btn-out" onclick="invBodActivar('${b.id}')">${b.activo ? 'Desactivar' : 'Activar'}</button></td></tr>`;
   });
@@ -207,7 +222,7 @@ async function invBodActivar(id) {
   if (b.activo) {
     const sal = _invSaldoBodega(id);
     if (b.es_consumo) { pmToast('Es la bodega de consumo: designá otra antes de desactivarla', 'err'); return; }
-    if (Math.abs(sal) > 0.0001 && !confirm(`La bodega ${b.codigo} todavía tiene ${_invG(sal)} de existencia. ¿Desactivarla igual?`)) return;
+    if (Math.abs(sal) > 0.0001 && !confirm(`La bodega ${b.codigo} todavía tiene ${_invQ(id, sal)} de existencia. ¿Desactivarla igual?`)) return;
   }
   try { await pmDB.update('inv_bodegas', id, { activo: !b.activo, updated_at: new Date().toISOString() }); await invInit(); }
   catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
@@ -224,6 +239,37 @@ async function invTipoActivar(id) {
   const t = _invById(_inv.tipos, id);
   if (t.activo && _inv.bodegas.some(b => b.activo && b.tipo_id === id)) { pmToast('Hay bodegas activas de este tipo', 'err'); return; }
   try { await pmDB.update('inv_tipos_bodega', id, { activo: !t.activo }); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+
+// ── Ubicaciones (previsión): pasillo · rack · piso · nicho ───
+// Hoy nada se ubica: todo está en «00000» (sin ubicación). El maestro queda listo para cuando se use;
+// inv_lineas.ubicacion_id (vacío = 00000) permitirá ubicar cada ítem en cualquier lado.
+function _invHtmlUbi() {
+  let h = `<div class="card"><div class="ctitle">📍 Ubicaciones</div><div style="font-size:12px;color:var(--cream2);margin-bottom:8px">Por previsión: hoy no se usan, todo el inventario está en la ubicación por defecto <b>00000</b>. Más adelante cada ítem podrá ubicarse por pasillo · rack · piso · nicho.</div>` +
+    `<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th>Pasillo</th><th>Rack</th><th>Piso</th><th>Nicho</th><th class="l">Descripción</th><th>Estado</th><th></th></tr></thead><tbody>`;
+  [..._inv.ubis].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'es', { numeric: true })).forEach(u => {
+    h += `<tr class="${u.activo ? '' : 'inv-anu'}"><td class="l">${pmEsc(u.codigo)}</td><td>${pmEsc(u.pasillo) || '—'}</td><td>${pmEsc(u.rack) || '—'}</td><td>${pmEsc(u.piso) || '—'}</td><td>${pmEsc(u.nicho) || '—'}</td><td class="l">${pmEsc(u.descripcion)}</td><td>${u.activo ? 'Activa' : 'Inactiva'}</td>` +
+      `<td>${u.codigo === '00000' ? '' : `<button class="btn btn-sm btn-out" onclick="invUbiActivar('${u.id}')">${u.activo ? 'Desactivar' : 'Activar'}</button>`}</td></tr>`;
+  });
+  h += `</tbody></table></div><div class="row" style="margin-top:10px"><div class="col"><label>Pasillo</label><input type="text" id="inv-u-pas" placeholder="A"></div><div class="col"><label>Rack</label><input type="text" id="inv-u-rack" placeholder="01"></div>` +
+    `<div class="col"><label>Piso</label><input type="text" id="inv-u-piso" placeholder="2"></div><div class="col"><label>Nicho</label><input type="text" id="inv-u-nicho" placeholder="03"></div>` +
+    `<div class="col" style="flex:2"><label>Descripción (opcional)</label><input type="text" id="inv-u-desc"></div></div>` +
+    `<div style="margin-top:8px"><button class="btn btn-gold" onclick="invUbiCrear()">Crear ubicación</button></div></div>`;
+  return h;
+}
+async function invUbiCrear() {
+  const v = id => (document.getElementById(id).value || '').trim();
+  const pasillo = v('inv-u-pas'), rack = v('inv-u-rack'), piso = v('inv-u-piso'), nicho = v('inv-u-nicho');
+  if (!pasillo && !rack && !piso && !nicho) { pmToast('Indicá al menos pasillo, rack, piso o nicho', 'err'); return; }
+  const codigo = [pasillo, rack, piso, nicho].map(x => x || '0').join('-').toUpperCase();
+  if (_inv.ubis.some(u => u.codigo === codigo)) { pmToast('Ya existe la ubicación ' + codigo, 'err'); return; }
+  try { await pmDB.insert('inv_ubicaciones', { codigo, pasillo, rack, piso, nicho, descripcion: v('inv-u-desc') }, false); pmToast('Ubicación ' + codigo + ' creada'); await invInit(); }
+  catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function invUbiActivar(id) {
+  const u = _invById(_inv.ubis, id); if (!u) return;
+  try { await pmDB.update('inv_ubicaciones', id, { activo: !u.activo }); await invInit(); }
   catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
 
@@ -293,7 +339,7 @@ function _invHtmlForm() {
   }
   h += `<div class="row"><div class="col" style="flex:2"><label>Concepto${f.tipo === 'ajuste' ? ' (obligatorio)' : ''}</label><input type="text" id="inv-d-conc" value="${pmEsc(f.concepto)}" ${dis}></div>` +
     `<div class="col" style="flex:2"><label>Notas</label><input type="text" id="inv-d-notas" value="${pmEsc(f.notas)}" ${dis}></div></div></div>`;
-  h += `<div class="card"><div class="ctitle">Ítems (en gramos)</div><div id="inv-d-lineas"></div>` +
+  h += `<div class="card"><div class="ctitle">Ítems (en ${_invEsPT(f.bodega_id) ? 'unidades' : 'gramos'})</div><div id="inv-d-lineas"></div>` +
     (f.solo ? '' : `<button class="btn btn-sm btn-out" onclick="invFormAgregar()">+ Agregar ítem</button>`) + `</div>`;
   h += `<div style="margin:6px 0 14px">${f.solo ? '' : '<button class="btn btn-gold" onclick="invGuardar()">Guardar</button> '}<button class="btn btn-out" onclick="_inv.form=null;invRender()">${f.solo ? 'Volver' : 'Cancelar'}</button></div>`;
   return h;
@@ -318,7 +364,7 @@ function _invPintarLineas() {
   const items = _invItemsDe(f.bodega_id).filter(i => i.activo || f.lineas.some(l => l.item_id === i.id))
     .map(i => ({ v: i.id, label: (i.cod ? i.cod + ' · ' : '') + i.nombre, orden: _inv.orden === 'nom' ? i.nombre : i.cod }));
   const dis = f.solo;
-  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (g)</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Costo real total (solo dato)</th>' : '') + '<th></th></tr></thead><tbody>';
+  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (' + (_invEsPT(f.bodega_id) ? 'uds' : 'g') + ')</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Costo real total (solo dato)</th>' : '') + '<th></th></tr></thead><tbody>';
   f.lineas.forEach((l, i) => {
     h += `<tr><td class="l">${dis ? pmEsc((items.find(x => x.v === l.item_id) || {}).label || '') : pmPickHTML({ id: 'inv-d-it' + i, items, value: l.item_id, ph: _invEsPT(f.bodega_id) ? 'Buscar pan o galleta…' : 'Buscar ingrediente…', cb: v => { _inv.form.lineas[i].item_id = v; } })}</td>` +
       (f.tipo === 'ajuste' ? `<td><select ${dis ? 'disabled' : ''} onchange="_inv.form.lineas[${i}].sign=Number(this.value)"><option value="1" ${l.sign > 0 ? 'selected' : ''}>+ Suma</option><option value="-1" ${l.sign < 0 ? 'selected' : ''}>− Resta</option></select></td>` : '') +
@@ -381,7 +427,7 @@ async function invAnular(id) {
 
 // ── Existencias ─────────────────────────────────────────────
 function invEx(k, v) { _inv.ex[k] = v; invRender(); }
-function _invBodSel(id, val, on) { return _invSel(id, _inv.bodegas.map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre + (b.activo ? '' : ' (inactiva)') })), val, on); }
+function _invBodSel(id, val, on) { return _invSel(id, _inv.bodegas.filter(b => _inv.modo !== 'pt' || _invTipo(b).comportamiento === 'terminados').map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre + (b.activo ? '' : ' (inactiva)') })), val, on); }
 function _invHtmlEx() {
   const e = _inv.ex, esPT = _invEsPT(e.bodega);
   const movs = _invMovs().filter(m => m.bodega === e.bodega && m.fecha <= e.corte);
@@ -393,10 +439,13 @@ function _invHtmlEx() {
     `<div class="col"><label>Corte (hasta)</label><input type="date" value="${e.corte}" onchange="invEx('corte',this.value)"></div>` +
     `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(e.q)}" placeholder="Nombre o código…" onchange="invEx('q',this.value)"></div>${_invOrdenBtns()}` +
     `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${e.soloSaldo ? 'checked' : ''} onchange="invEx('soloSaldo',this.checked)"> Solo con existencia</label></div></div></div>`;
+  const conCosto = _inv.modo !== 'pt';   // la consulta de Ventas no muestra costos
+  const nCol = conCosto ? 5 : 3;
   let total = 0;
   const filaHtml = s => {
-    const val = esPT ? null : s.g * s.cpg; if (val) total += val;
-    return `<tr><td class="l">${pmEsc(s.cod)}</td><td class="l">${pmEsc(s.nombre)}</td><td class="${s.g < -0.0001 ? 'inv-neg' : ''}">${_invG(s.g)}</td><td>${esPT || !s.cpg ? '—' : cstMoney(s.cpg * 1000, 2) + ' /kg'}</td><td>${val === null || !s.cpg ? '—' : cstMoney(val, 0)}</td></tr>`;
+    const val = s.g * s.cpg; if (val) total += val;
+    const cC = esPT ? (s.cpg ? cstMoney(s.cpg, 2) + ' /ud' : '—') : (s.cpg ? cstMoney(s.cpg * 1000, 2) + ' /kg' : '—');
+    return `<tr><td class="l">${pmEsc(s.cod)}</td><td class="l">${pmEsc(s.nombre)}</td><td class="${s.g < -0.0001 ? 'inv-neg' : ''}">${_invQ(e.bodega, s.g)}</td>${conCosto ? `<td>${cC}</td><td>${s.cpg ? cstMoney(val, 0) : '—'}</td>` : ''}</tr>`;
   };
   let body = '';
   if (esPT) {
@@ -406,12 +455,12 @@ function _invHtmlEx() {
     orden.forEach(cid => {
       if (!grupos[cid]) return;
       const cat = _invById(_inv.cats, cid);
-      body += `<tr class="inv-grp"><td colspan="5">${pmEsc(cat ? cat.nombre : 'Sin categoría de mercadeo')}</td></tr>` + grupos[cid].sort(_invCmp).map(filaHtml).join('');
+      body += `<tr class="inv-grp"><td colspan="${nCol}">${pmEsc(cat ? cat.nombre : 'Sin categoría de mercadeo')}</td></tr>` + grupos[cid].sort(_invCmp).map(filaHtml).join('');
     });
   } else body = filas.sort(_invCmp).map(filaHtml).join('');
-  h += `<div class="card"><div class="ctitle">${filas.length} ítems${esPT ? ' · productos terminados por categoría de mercadeo' : ''}${!esPT && total ? ' · valor a costo estándar ' + cstMoney(total, 0) : ''}</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Existencia</th><th>Costo estándar</th><th>Valor</th></tr></thead><tbody>` +
-    (body || '<tr><td colspan="5" style="text-align:center;opacity:.6;padding:14px">Sin existencias al corte (todo arranca en cero el ' + INV_ARRANQUE + ')</td></tr>') + '</tbody></table></div>' +
-    (esPT ? '<div style="font-size:11px;color:var(--cream2);margin-top:6px">El valor de productos terminados a costo estándar llega con el paso 3.</div>' : '') + '</div>';
+  h += `<div class="card"><div class="ctitle">${filas.length} ítems${esPT ? ' · productos terminados por categoría de mercadeo' : ''}${conCosto && total ? ' · valor a costo estándar ' + cstMoney(total, 0) : ''}</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Existencia</th>${conCosto ? '<th>Costo estándar</th><th>Valor</th>' : ''}</tr></thead><tbody>` +
+    (body || '<tr><td colspan="' + nCol + '" style="text-align:center;opacity:.6;padding:14px">Sin existencias al corte (todo arranca en cero el ' + INV_ARRANQUE + ')</td></tr>') + '</tbody></table></div>' +
+    (esPT ? '<div style="font-size:11px;color:var(--cream2);margin-top:6px">Existencia en unidades: OP terminadas − pedidos vendidos ± ajustes ± transferencias, calculada al instante.' + (conCosto ? ' El costo estándar por unidad es el de materiales de la última OP del producto.' : '') + '</div>' : '') + '</div>';
   return h;
 }
 
@@ -422,21 +471,21 @@ function _invHtmlKx() {
   const todos = _invMovs().filter(m => m.bodega === k.bodega && m.fecha <= k.hasta);
   const r = {};
   todos.forEach(m => {
-    const x = r[m.key] = r[m.key] || { itemTipo: m.itemTipo, item: m.item, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, ajuste: 0, transf: 0, fin: 0 };
+    const x = r[m.key] = r[m.key] || { itemTipo: m.itemTipo, item: m.item, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, devventa: 0, ajuste: 0, transf: 0, fin: 0 };
     if (m.fecha < k.desde) x.ini += m.g; else x[m.mov] += m.g;
     x.fin += m.g;
   });
   const q = _invNorm(k.q);
   const filas = Object.entries(r).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
-  const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
+  const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['devventa', 'Devoluciones de venta'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
     [['compra', 'Compras'], ['devolucion', 'Devoluciones'], ['consumo', 'Consumo OP'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']];
   const c = (v, neg) => `<td class="${neg && v < -0.0001 ? 'inv-neg' : ''}">${Math.abs(v) < 0.0001 ? '—' : _invN(v)}</td>`;
-  let h = `<div class="card"><div class="ctitle">Kardex por bodega (gramos)</div><div class="row">` +
+  let h = `<div class="card"><div class="ctitle">Kardex por bodega (${esPT ? 'unidades' : 'gramos'})</div><div class="row">` +
     `<div class="col"><label>Bodega</label>${_invBodSel('inv-k-b', k.bodega, "invKx('bodega',this.value)")}</div>` +
     `<div class="col"><label>Desde</label><input type="date" value="${k.desde}" min="${INV_ARRANQUE}" onchange="invKx('desde',this.value)"></div>` +
     `<div class="col"><label>Hasta</label><input type="date" value="${k.hasta}" onchange="invKx('hasta',this.value)"></div>` +
     `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(k.q)}" placeholder="Nombre o código…" onchange="invKx('q',this.value)"></div>${_invOrdenBtns()}</div></div>`;
-  h += `<div class="card"><div class="ctitle">Inicial ${esPT ? '+ OP cerradas − vendidos' : '+ compras − devoluciones − consumo'} ± ajustes ± transferencias = final</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Inicial</th>${col.map(x => `<th>${x[1]}</th>`).join('')}<th>Final</th></tr></thead><tbody>`;
+  h += `<div class="card"><div class="ctitle">Inicial ${esPT ? '+ OP cerradas − vendidos + devoluciones' : '+ compras − devoluciones − consumo'} ± ajustes ± transferencias = final</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Inicial</th>${col.map(x => `<th>${x[1]}</th>`).join('')}<th>Final</th></tr></thead><tbody>`;
   if (!filas.length) h += `<tr><td colspan="${col.length + 4}" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en esta bodega hasta ${pmEsc(k.hasta)}</td></tr>`;
   filas.forEach(x => {
     h += `<tr style="cursor:pointer" onclick="invKx('item','${x.key}')"><td class="l">${pmEsc(x.cod)}</td><td class="l">${pmEsc(x.nombre)}</td>${c(x.ini)}${col.map(cc => c(x[cc[0]])).join('')}${c(x.fin, true)}</tr>`;
@@ -447,10 +496,10 @@ function _invHtmlKx() {
     let acum = 0; const ini = mv.filter(m => m.fecha < k.desde).reduce((a, m) => a + m.g, 0); acum = ini;
     const it = _invNombreItem(k.item.split(':')[0], k.item.split(':')[1]);
     h += `<div class="card"><div class="ctitle">Movimientos de ${pmEsc(it.cod)} · ${pmEsc(it.nombre)}</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Detalle</th><th>Entra / sale</th><th>Saldo</th></tr></thead><tbody>` +
-      `<tr><td class="l" colspan="3">Saldo inicial al ${pmEsc(k.desde)}</td><td></td><td>${_invG(ini)}</td></tr>`;
+      `<tr><td class="l" colspan="3">Saldo inicial al ${pmEsc(k.desde)}</td><td></td><td>${_invQ(k.bodega, ini)}</td></tr>`;
     mv.filter(m => m.fecha >= k.desde).forEach(m => {
       acum += m.g;
-      h += `<tr><td class="l">${pmEsc(m.fecha)}</td><td class="l">${pmEsc(m.num)}</td><td class="l">${pmEsc((INV_TIPOS_DOC[m.doc] || {}).nombre || m.doc)} ${pmEsc(m.nota)}</td><td>${m.g > 0 ? '+' : ''}${_invN(m.g)}</td><td class="${acum < -0.0001 ? 'inv-neg' : ''}">${_invG(acum)}</td></tr>`;
+      h += `<tr><td class="l">${pmEsc(m.fecha)}</td><td class="l">${pmEsc(m.num)}</td><td class="l">${pmEsc((INV_TIPOS_DOC[m.doc] || {}).nombre || m.doc)} ${pmEsc(m.nota)}</td><td>${m.g > 0 ? '+' : ''}${_invN(m.g)}</td><td class="${acum < -0.0001 ? 'inv-neg' : ''}">${_invQ(k.bodega, acum)}</td></tr>`;
     });
     h += '</tbody></table></div></div>';
   }

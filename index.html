@@ -71,6 +71,7 @@
         <button class="ntab" data-tab="pg-com" onclick="showTab('pg-com');pmCloseNav()">🏪 Comercial</button>
         <button class="ntab" data-tab="pg-promo" onclick="showTab('pg-promo');pmCloseNav()">🎁 Promocional</button>
         <button class="ntab" data-tab="pg-reversos" onclick="showTab('pg-reversos');pmCloseNav()">↩️ Reversar venta</button>
+        <button class="ntab" data-tab="pg-inv-pt" onclick="showTab('pg-inv-pt');pmCloseNav()">📦 Producto terminado disponible</button>
       </div>
     </div>
 
@@ -86,6 +87,7 @@
         <button class="ntab" data-tab="pg-hoja" onclick="showTab('pg-hoja');pmCloseNav()">📋 Hoja del panadero</button>
         <button class="ntab" data-tab="pg-hoja-control" onclick="showTab('pg-hoja-control');pmCloseNav()">🌡️ Hoja de control de proceso</button>
         <button class="ntab" data-tab="pg-prod" onclick="showTab('pg-prod');pmCloseNav()">🔥 Producción</button>
+        <button class="ntab" data-tab="pg-inv-prod" onclick="showTab('pg-inv-prod');pmCloseNav()">🏬 Consulta de bodegas</button>
       </div>
     </div>
 
@@ -2607,6 +2609,20 @@
   <div id="csteq-tabla"></div>
 </div>
 
+<!-- ═══ Ventas · Producto terminado disponible (consulta) ═══ -->
+<div class="page" id="pg-inv-pt">
+  <div class="pg-title">📦 Producto terminado disponible</div>
+  <div class="pg-sub">Existencia de panes y galletas en la bodega de productos terminados, en unidades: OP terminadas − pedidos vendidos ± ajustes y transferencias — solo lectura</div>
+  <div id="invpt-root"></div>
+</div>
+
+<!-- ═══ Producción · Consulta de bodegas ═══ -->
+<div class="page" id="pg-inv-prod">
+  <div class="pg-title">🏬 Consulta de bodegas</div>
+  <div class="pg-sub">Existencias y kardex de cualquier bodega — solo lectura. Las transacciones se hacen en Inventarios</div>
+  <div id="invprod-root"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Inventario por bodegas ═══ -->
 <div class="page" id="pg-inventario">
   <div class="pg-title">🏬 Inventario por bodegas</div>
@@ -2755,8 +2771,9 @@
 <script src="presupuesto_maestro.js?v=20261129a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
-<script src="inventario.js?v=20261208b"></script>
+<script src="inventario.js?v=20261208e"></script>
 <script src="inventario_consumo.js?v=20261208a"></script>
+<script src="inventario_pt.js?v=20261208c"></script>
 <script src="ing_subpasos.js?v=20261205a"></script>
 <script src="costos_hoja.js?v=20261205a"></script>
 <script src="ing_horno.js?v=20261129a"></script>
@@ -2777,7 +2794,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261208b"></script>
+<script src="pm_app.js?v=20261208c"></script>
 
 </body>
 </html>
