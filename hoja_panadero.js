@@ -798,7 +798,8 @@ function _hjpIndentadaHTML(docs) {
       const ino = l.es_sub ? null : _hjpAbrirIno(l.ingrediente, l.cant_std_g);
       if (ino) {
         fila(nivel, l.ingrediente, pct, l.cant_std_g, ` <span class="ref">· masa madre al ${opgF(ino.hid)} %${ino.supuesto ? ' (el nombre no lo dice: se supone 100 %)' : ''}</span>`);
-        ino.filas.forEach(x => { fila(nivel + 1, x.n, opgF(x.pct), x.g); hojas.push({ n: x.n, g: x.g }); });
+        // La masa madre es un ingrediente (su cultivo): no se le inventa receta en pantalla. Su harina y su agua solo cuentan en los totales.
+        ino.filas.forEach(x => { hojas.push({ n: x.n, g: x.g }); });
         return;
       }
       fila(nivel, l.ingrediente, pct, l.cant_std_g);
@@ -826,7 +827,7 @@ function _hjpIndentadaHTML(docs) {
     const ino = l.es_sub ? null : _hjpAbrirIno(l.ingrediente, l.cant_std_g);
     if (ino) {
       fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· masa madre al ${opgF(ino.hid)} %</span>`);
-      ino.filas.forEach(x => { fila(2, x.n, opgF(x.pct), x.g); hojas.push({ n: x.n, g: x.g }); });
+      ino.filas.forEach(x => { hojas.push({ n: x.n, g: x.g }); });
       return;
     }
     fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g);
