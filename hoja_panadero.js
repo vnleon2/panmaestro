@@ -693,6 +693,7 @@ function _hjpIndentadaHTML(docs) {
   if (!principal) return (docs || []).map(d => _hjpDocHTML(d, docs)).join('');
   const rells = docs.filter(d => d.tipo === 'relleno' || d.tipo === 'cobertura');
   const pad = n => 8 + 18 * (n - 1);
+  const _etq = d => _hjpEtiquetaDoc(d).toLowerCase() + (d.receta ? ' ' + String(d.receta).split(' · ')[0] : '');   // «subreceta R-0130»
   const filas = [];
   const hojas = [];                 // ingredientes finales { n, g } para los totales de la fórmula completa
   const vistos = new Set();
@@ -722,7 +723,7 @@ function _hjpIndentadaHTML(docs) {
       const pct = den > 0 ? opgF(Math.round(l.cant_std_g / den * 1000) / 10) : '—';
       const ref = l.es_sub && l.nota ? docs.find(d => d.sufijo === l.nota) : null;
       if (ref) {
-        fila(nivel, l.ingrediente, pct, l.cant_std_g, ` <span class="ref">· ${_hjpEtiquetaDoc(ref).toLowerCase()} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
+        fila(nivel, l.ingrediente, pct, l.cant_std_g, ` <span class="ref">· ${_etq(ref)} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
         detalle(ref, nivel + 1);
         return;
       }
@@ -741,7 +742,7 @@ function _hjpIndentadaHTML(docs) {
   principal.lineas.forEach(l => {
     const ref = l.es_sub && l.nota ? docs.find(d => d.sufijo === l.nota) : null;
     if (ref) {
-      fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· ${_hjpEtiquetaDoc(ref).toLowerCase()} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
+      fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· ${_etq(ref)} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
       detalle(ref, 2);
       return;
     }
@@ -755,7 +756,7 @@ function _hjpIndentadaHTML(docs) {
     if (!l.es_sub) hojas.push({ n: l.ingrediente, g: l.cant_std_g });
   });
   rells.forEach(d => {
-    fila(1, _hjpNombreDoc(d), pct1(d.cantidad_g), d.cantidad_g, ` <span class="ref">· ${_hjpEtiquetaDoc(d).toLowerCase()} (abajo)</span>`);
+    fila(1, _hjpNombreDoc(d), pct1(d.cantidad_g), d.cantidad_g, ` <span class="ref">· ${_etq(d)} (abajo)</span>`);
     detalle(d, 2);
   });
   filas.push(`<tr class="tot"><td>Total de la receta de primer nivel (masa + rellenos)</td><td class="n"></td><td class="n">${opgF(totalN1)}</td><td></td></tr>`);
