@@ -58,3 +58,8 @@ insert into public.inv_bodegas (codigo, nombre, tipo_id, es_consumo)
   select '01','Bodega principal de materiales', id, true from public.inv_tipos_bodega where codigo='MP' on conflict (codigo) do nothing;
 insert into public.inv_bodegas (codigo, nombre, tipo_id, es_consumo)
   select '02','Bodega de productos terminados', id, false from public.inv_tipos_bodega where codigo='PT' on conflict (codigo) do nothing;
+
+-- Paso 2 (YA APLICADO el 2026-12-08, migración inventario_paso2_consumo_op): el consumo de una OP guarda lo aprobado junto a lo real.
+alter table public.inv_lineas add column if not exists cant_aprobada_g numeric;
+alter table public.inv_lineas add column if not exists nota text;
+create index if not exists inv_docs_origen_idx on public.inv_docs(origen_ref);

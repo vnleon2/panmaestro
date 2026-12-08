@@ -747,6 +747,7 @@ function opgPintarTabla() {
       <td><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></td>
       <td style="white-space:nowrap">
         <button class="btn btn-out btn-sm" onclick="opgImprimirUna('${o.id}')">🖨</button>
+        ${anul || typeof opgConsumoReal !== 'function' ? '' : `<button class="btn btn-out btn-sm" title="Materiales realmente consumidos" onclick="opgConsumoReal('${o.id}')">⚖️ Consumo</button>`}
         ${(OPG_SIGUE[o.estado] || []).map(e => `<button class="btn btn-out btn-sm" onclick="opgCambiarEstado('${o.id}','${e}')">${OPG_BTN[e](o)}</button>`).join(' ')}
       </td></tr>`;
   }).join('')}</tbody></table></div>`;
@@ -815,9 +816,16 @@ async function opgCambiarEstado(id, nuevo) {
   } else if (nuevo === 'emitida') {
     if (!confirm('¿Devolver la orden ' + o.numero + ' a Emitida? Vuelve al estado anterior a «' + OPG_ESTADOS[o.estado] + '».')) return;
   }
+  const estAntes = o.estado;
   try {
     await pmDB.update('op_ordenes', id, cambios);
     Object.assign(o, cambios);
+    // Inventario: terminar descuenta los materiales de la bodega de consumo; reabrir una terminada anula ese consumo.
+    // Si el inventario falla, la OP igual cambia de estatus y se avisa.
+    try {
+      if (nuevo === 'terminada' && typeof invConsumoOP === 'function') await invConsumoOP(o);
+      else if (estAntes === 'terminada' && typeof invConsumoReversar === 'function') await invConsumoReversar(o);
+    } catch (ei) { pmToast('⚠️ ' + o.numero + ' cambió de estatus, pero el inventario no se actualizó: ' + ei.message, 'err', 9000); }
     if (typeof hjpOPCambio === 'function') { try { hjpOPCambio(o); } catch (_) { /* la hoja se pone al día sola al abrirla */ } }
     opgPintarTabla();
     pmToast(o.numero + ' → ' + OPG_ESTADOS[nuevo]);
@@ -917,7 +925,7 @@ function opgDocHTML(orden, doc, todosDocs) {
        <div class="w2"><small>${esPrincipal ? '' : 'Detalle'}</small><b>${pmEsc(String(doc.titulo || '').replace(/^[^·]*· ?/, ''))}</b></div>
        <div><small>Inicio de producción de la orden</small><b>${pmEsc(opgFechaTxt(orden.fecha_inicio))}</b></div>`;
 
-  const filas = lineas.map(l => {
+  const filas = lineas.filter(l => !l.es_extra).map(l => {
     const sub = l.es_sub && l.nota ? ` <span class="sub">· ver ${pmEsc(orden.numero + '-' + l.nota)}</span>` : '';
     const pct = l.pct_panadero === null || l.pct_panadero === undefined ? '—' : opgF(l.pct_panadero);
     return `<tr><td>${pmEsc(l.ingrediente)}${sub}</td><td class="n">${pct}</td><td class="n"><b>${opgF(l.cant_std_g)}</b></td><td></td></tr>`;

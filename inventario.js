@@ -271,7 +271,7 @@ function invAbrir(id) {
   const d = _invById(_inv.docs, id);
   const ls = _inv.lineas.filter(l => l.doc_id === id);
   const manual = INV_MANUALES.includes(d.tipo) && !d.anulado;
-  _inv.form = Object.assign({}, d, { solo: !manual, lineas: ls.map(l => ({ item_id: l.item_id, g: Math.abs(Number(l.cantidad_g)), sign: Number(l.cantidad_g) < 0 ? -1 : 1, costo: l.costo_real_total == null ? '' : l.costo_real_total, tipo: l.item_tipo })) });
+  _inv.form = Object.assign({}, d, { solo: !manual, lineas: ls.map(l => ({ item_id: l.item_id, g: Math.abs(Number(l.cantidad_g)), sign: Number(l.cantidad_g) < 0 ? -1 : 1, costo: l.costo_real_total == null ? '' : l.costo_real_total, tipo: l.item_tipo, apr: l.cant_aprobada_g })) });
   _inv.tab = 'trx'; invRender();
 }
 function _invHtmlForm() {
@@ -318,11 +318,12 @@ function _invPintarLineas() {
   const items = _invItemsDe(f.bodega_id).filter(i => i.activo || f.lineas.some(l => l.item_id === i.id))
     .map(i => ({ v: i.id, label: (i.cod ? i.cod + ' · ' : '') + i.nombre, orden: _inv.orden === 'nom' ? i.nombre : i.cod }));
   const dis = f.solo;
-  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (g)</th>' + (f.tipo === 'compra' ? '<th>Costo real total (solo dato)</th>' : '') + '<th></th></tr></thead><tbody>';
+  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (g)</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Costo real total (solo dato)</th>' : '') + '<th></th></tr></thead><tbody>';
   f.lineas.forEach((l, i) => {
     h += `<tr><td class="l">${dis ? pmEsc((items.find(x => x.v === l.item_id) || {}).label || '') : pmPickHTML({ id: 'inv-d-it' + i, items, value: l.item_id, ph: _invEsPT(f.bodega_id) ? 'Buscar pan o galleta…' : 'Buscar ingrediente…', cb: v => { _inv.form.lineas[i].item_id = v; } })}</td>` +
       (f.tipo === 'ajuste' ? `<td><select ${dis ? 'disabled' : ''} onchange="_inv.form.lineas[${i}].sign=Number(this.value)"><option value="1" ${l.sign > 0 ? 'selected' : ''}>+ Suma</option><option value="-1" ${l.sign < 0 ? 'selected' : ''}>− Resta</option></select></td>` : '') +
       `<td><input type="number" min="0" step="any" value="${l.g}" style="width:120px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].g=this.value"></td>` +
+      (f.tipo === 'consumo' ? `<td>${l.apr == null ? '—' : _invN(l.apr)}</td>` : '') +
       (f.tipo === 'compra' ? `<td><input type="number" min="0" step="any" value="${l.costo}" style="width:130px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].costo=this.value"></td>` : '') +
       `<td>${dis ? '' : `<button class="btn btn-sm btn-out" onclick="invFormQuitar(${i})">✕</button>`}</td></tr>`;
   });
