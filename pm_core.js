@@ -731,6 +731,17 @@ function pmSubtotalCom(ped) {
   }, 0);
 }
 
+// ── MERMA ESTÁNDAR ───────────────────────────────────────────
+// La merma es un % de lo que ENTRA al horno, no de lo que se vende:
+//   masa a mezclar = masa vendida ÷ (1 − merma)      (12 % → 1 000 g vendidos = 1 136,4 g)
+// Antes se usaba × (1 + merma), que se queda corto (1 000 × 1,12 = 1 120 g → pan de 985,6 g).
+// Esta es la ÚNICA fórmula de merma del sistema: todo lugar que mezcla o costea la llama.
+function pmFactorMerma(mermaPct) {
+  const m = Number(mermaPct) || 0;
+  if (m <= 0) return 1;
+  return 1 / (1 - Math.min(m, 99) / 100);
+}
+
 function pmCostoReceta(r, targetMass, _visited, _cache) {
   // SESIÓN 11 — optimización: cachear por código+masa dentro de un mismo
   // repintado (cvMaestroRender/recRender llaman esto para cada receta, y
@@ -873,7 +884,7 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
   // Only masa ingredients (flour+other+subrecs, acumulados en `total`) get
   // merma aplicada; los addons ya están a su peso final y se suman después,
   // sin merma adicional.
-  const totalMerma = total * (1 + merma / 100) + addonCostTotal;
+  const totalMerma = total * pmFactorMerma(merma) + addonCostTotal;
   const units      = r.units || 1;
   const perUnit    = units > 0 ? totalMerma / units : 0;
 

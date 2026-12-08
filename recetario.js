@@ -174,10 +174,10 @@ async function recetarioEscalar() {
   const units      = Math.round(factor * baseUnits * 100) / 100;
 
   // Masa real a mezclar = masa objetivo + merma
-  const masaTotal  = masaObj * (1 + merma / 100);
+  const masaTotal  = masaObj * pmFactorMerma(merma);
 
   // Calcular receta base (1× factor) para costo unitario de referencia
-  const cBase = pmCostoReceta(r, baseMasaR * (1 + merma/100));
+  const cBase = pmCostoReceta(r, baseMasaR * pmFactorMerma(merma));
 
   // Escalar: pmCostoReceta a masaTotal
   const c    = pmCostoReceta(r, masaTotal);
@@ -210,7 +210,7 @@ async function recetarioEscalar() {
 
   const costIng    = ingLines.reduce((s,l)=>s+l.cost,0);
   const costSubs   = subLines.reduce((s,l)=>s+l.cost,0);
-  const costMasa   = (costIng + costSubs) * (1 + merma/100);
+  const costMasa   = (costIng + costSubs) * pmFactorMerma(merma);
   const costAddons = addonLines.reduce((s,l)=>s+l.cost,0);
   const costTotal  = costMasa + costAddons; // costo de materiales (como antes)
 
@@ -284,7 +284,7 @@ async function recetarioEscalar() {
     tbody += `<tr style="border-top:1px dashed var(--border)">
       <td style="padding:5px 10px;font-size:11px;color:var(--cream2)" colspan="2">Merma ${merma}% (se mezcla pero no se vende)</td>
       <td style="padding:5px 10px;text-align:right;font-size:11px;color:var(--cream2);font-family:'DM Mono',monospace">+${Math.round(masaTotal-masaObj)}g</td>
-      <td style="padding:5px 10px;text-align:right;font-size:11px;color:var(--cream2);font-family:'DM Mono',monospace">+${pmMoney(Math.round((costIng+costSubs)*merma/100))}</td>
+      <td style="padding:5px 10px;text-align:right;font-size:11px;color:var(--cream2);font-family:'DM Mono',monospace">+${pmMoney(Math.round((costIng+costSubs)*(pmFactorMerma(merma)-1)))}</td>
     </tr>`;
   }
 

@@ -56,7 +56,7 @@ function simExpandir(r, targetMass, visited, f) {
   if (r.code) vis.add(r.code);
   const res = pmCostoReceta(r, targetMass);
   const lista = _sbRecLista() || [];
-  const fAqui = f * (1 + (r.merma || 0) / 100);
+  const fAqui = f * pmFactorMerma(r.merma || 0);
   const nodos = [];
 
   (res.lines || []).forEach(l => {
@@ -147,7 +147,7 @@ function simPreparar(item, pesoU, unidades) {
   if (!(masaBase > 0) || !(pesoU > 0) || !(unidades > 0)) return null;
   const gramos = pesoU * unidades;
   const merma = r.merma || 0;
-  const gMezcla = gramos * (1 + merma / 100);
+  const gMezcla = gramos * pmFactorMerma(merma);
   const k = gMezcla / masaBase;
   const kAdd = unidades / (r.units || 1);
   const arbol = simProcesar(simExpandir(r, undefined, [], 1), k, kAdd);
@@ -197,7 +197,7 @@ function simMat(nodos, esc) {
 // Ingredientes agregados de un escenario, como nodos de la masa. Su cantidad
 // es % panadero × harina total original; llevan la merma de la receta.
 function _simAddNodos(esc, Ho, ctx) {
-  const f = 1 + ctx.merma / 100;
+  const f = pmFactorMerma(ctx.merma);
   return esc.adds.map(a => {
     const g = Ho > 0 ? a.pct / 100 * Ho : a.pct;
     return { id: a.id, tipo: 'ing', n: a.nombre, g, cpg: a.cpg, f, c: g * a.cpg * f, added: true };
@@ -226,7 +226,7 @@ function simTotales(mat, ctx) {
   const masa = mat.filter(nd => nd.tipo !== 'addon').reduce((a, nd) => a + nd.g, 0);
   const add = mat.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
   const costo = mat.reduce((a, nd) => a + nd.c, 0);
-  const vendida = masa / (1 + ctx.merma / 100) + add;       // masa vendida + rellenos
+  const vendida = masa / pmFactorMerma(ctx.merma) + add;       // masa vendida + rellenos
   const hid = simHid(mat);
   return {
     masa, add, vendida, costo,
@@ -382,7 +382,7 @@ function _simFilaHTML(par, modo, Ho, keys) {
 function _simFilaAgregada(k, a, E, modo, keys) {
   const Ho = E.Ho;
   const g = Ho > 0 ? a.pct / 100 * Ho : a.pct;
-  const c = g * a.cpg * (1 + _simCtx.merma / 100);
+  const c = g * a.cpg * pmFactorMerma(_simCtx.merma);
   let h = `<tr id="sim-add-${a.id}"><td>➕ ${pmEsc(a.nombre)} <span class="sim-mu">· agregado en el escenario ${k}</span></td>`;
   h += `<td class="n">—</td><td class="n">—</td><td class="n">—</td>`;
   keys.forEach(kk => {

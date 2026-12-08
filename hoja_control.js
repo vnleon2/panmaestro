@@ -330,7 +330,7 @@ function _hcpTotal(campo) {
   return v.length ? v.reduce((a, b) => a + b, 0) : null;
 }
 function _hcpMasaIni(masa, merma) {
-  return masa != null ? Math.round(masa * (1 + (merma || 0) / 100)) : null;
+  return masa != null ? Math.round(masa * pmFactorMerma(merma || 0)) : null;
 }
 
 // Mantiene hcp_hojas al día con los productos (la lista de hojas y otros reportes

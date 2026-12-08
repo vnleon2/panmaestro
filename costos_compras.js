@@ -36,7 +36,7 @@ function _cstComExplotar(r, targetMass, out, factor, visited) {
   const totalPct = baseFlourPct + otherPct + subsPct;
   const refMass = targetMass || r.totalMass || 1000;
   const flourW = totalPct > 0 ? refMass * 100 / totalPct : refMass;
-  const mf = 1 + (r.merma || 0) / 100;
+  const mf = pmFactorMerma(r.merma || 0);
   (r.flour || []).forEach(ing => _cstComSumar(out, ing, flourW * (parseFloat(ing.pct) || 0) / 100, factor * mf, false));
   (r.other || []).forEach(ing => _cstComSumar(out, ing, flourW * (parseFloat(ing.pct) || 0) / 100, factor * mf, false));
   (r.subrecs || []).forEach(sub => {

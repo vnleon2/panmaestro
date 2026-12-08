@@ -541,7 +541,7 @@ async function hjpAbrirHojaControl(rc, j) {
       const op = ops.find(o => o.key === f.key) || {};
       return { orden: i + 1, producto_cod: f.p.cod, producto_nombre: f.p.nombre, cliente_nom: null,
         orden_id: op.id || null, op_numero: op.numero || null, masa_pedida_g: Math.round(f.gramos), merma_pct: merma,
-        masa_inicial_g: Math.round(f.gramos * (1 + merma / 100)) };
+        masa_inicial_g: Math.round(f.gramos * pmFactorMerma(merma)) };
     });
     const nota = 'Lote ' + (j + 1) + ' de ' + e.lotes.length + ' · Receta ' + g.recCode + ' · masa a mezclar ' + opgF(lg) + ' g · Hoja del panadero' + _hjpTxtNumero();
     const ins = await pmDB.insert('hcp_hojas', {
