@@ -866,7 +866,10 @@ function _hjpHojaHTML(plan) {
   const encabezado = (sub, num, fechaIzq) => `<div class="hjp-hd"><div><div class="a">PanMaestro</div><div class="b">San Joaquín de Flores, Heredia${fechaIzq ? ' · ' + pmEsc(fechaIzq) : ''}</div></div>
       <div class="r"><div class="t">${pmEsc(sub + (_hjpNube.numero ? ' · ' + _hjpNube.numero : ''))}</div><div class="nn">${pmEsc(num)}</div></div></div>`;
   // Título de las páginas de receta y de lote: «HOJA DEL PANADERO · Receta R-0001 · 10 000 g»
-  const tituloRec = (g, gramos, lote) => encabezado('HOJA DEL PANADERO' + (lote ? ' · ' + lote : ''), 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha);
+  // Las páginas de cada lote se llaman «Tarjeta de producción de lote» y llevan como referencia el número de la hoja (HP-xxxx).
+  const tituloRec = (g, gramos, lote) => /^LOTE /.test(lote || '')
+    ? encabezado('TARJETA DE PRODUCCIÓN DE LOTE', 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha)
+    : encabezado('HOJA DEL PANADERO' + (lote ? ' · ' + lote : ''), 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha);
 
   // Página 1: qué se produce, agrupado por receta
   const filasProd = plan.grupos.map(g => {
@@ -960,7 +963,7 @@ function _hjpMaterialesHTML(plan, encabezado, fecha) {
   return `<section class="hjp-rec">
     ${encabezado('HOJA DEL PANADERO · MATERIALES', 'Pedido al almacén', fecha)}
     <div class="hjp-h3">MATERIALES PARA TODA ESTA HOJA · CADA INGREDIENTE UNA SOLA VEZ</div>
-    <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla y de cada lote está en las páginas siguientes.</div>
+    <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla está en las páginas siguientes y la de cada lote, en su tarjeta de producción de lote.</div>
     <table class="hjp-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
       ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`).join('')}
       <tr class="tot"><td>Total de materiales</td><td class="n">${opgF(total)}</td><td></td></tr>
@@ -1017,7 +1020,8 @@ function _hjpLotesHTML(g, tituloRec) {
     const lev = e.rel ? _hjpRelTxt(e.rel) + ' (ajustada)' : (e.relForm ? _hjpRelTxt(e.relForm) + ' (de la fórmula)' : '—');
     return `<section class="hjp-rec">
     ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n + (e.aprobado ? '' : ' · SIN VISTO BUENO'))}
-    <div class="hjp-meta">
+    <div class="hjp-meta" style="grid-template-columns:repeat(5,1fr)">
+      <div><small>Referencia</small><b>Hoja del panadero ${pmEsc(_hjpNube.numero || '—')} · Lote ${i + 1} de ${n}${e.aprobado ? '' : ' · sin visto bueno'}</b></div>
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
       <div><small>Masa a mezclar de este lote</small><b>${opgF(x)} g · ${_hjpKg(x)}</b></div>
       <div><small>Harina del lote (con la del levain)</small><b>${opgF(inf.harinaG)} g</b></div>
@@ -1320,7 +1324,7 @@ function _hjpPanelHTML(plan) {
     }
 
     const vb = e.aprobado
-      ? `<span class="hjp-ok">✅ Visto bueno dado: ${e.lotes.length} lote${e.lotes.length > 1 ? 's' : ''} (${e.lotes.map(x => opgF(x)).join(' + ')} g). Abajo están la explosión de cada lote.</span>
+      ? `<span class="hjp-ok">✅ Visto bueno dado: ${e.lotes.length} lote${e.lotes.length > 1 ? 's' : ''} (${e.lotes.map(x => opgF(x)).join(' + ')} g). Abajo está la tarjeta de producción de cada lote.</span>
          <button class="btn btn-out btn-sm" onclick="hjpQuitarVB('${rc}')">Quitar visto bueno</button>`
       : `<button class="btn btn-gold btn-sm" ${e.cuadra ? '' : 'disabled'} onclick="hjpVistoBueno('${rc}')">✅ Dar visto bueno y explotar los lotes</button>`;
 
