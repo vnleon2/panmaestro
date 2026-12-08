@@ -900,7 +900,7 @@ function _hjpHojaHTML(plan) {
     : (g.aportes || []).length
       ? `<div class="hjp-aj" style="font-size:14px;font-weight:700;padding:6px 8px;border:2px solid #000;margin:6px 0">PREPARE ${pmEsc(g.recCode)} ${pmEsc(g.recNombre).toUpperCase()}: ${opgF(g.masaMezclarG)} g EN TOTAL = ${opgF(g.masaPropiaG)} g PARA SUS PANES + ${g.aportes.map(a => opgF(a.g) + ' g PARA ' + pmEsc(a.rec) + ' ' + pmEsc(a.recNombre).toUpperCase()).join(' + ')}. UNA SOLA MASA, DIVIDIDA EN LOTES QUE CABEN EN LA BATIDORA.</div>` : '';
   const porReceta = plan.grupos.map(g => unSoloLote(g) ? _hjpLotesHTML(g, tituloRec) : `<section class="hjp-rec">
-    ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado ? 'TOTAL' : '')}
+    ${tituloRec(g, g.masaMezclarG, hjpEstado(g).aprobado || hjpEstado(g).lotes.length > 1 ? 'TOTAL' : '')}
     <div class="hjp-meta">
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
       <div><small>Masa a vender</small><b>${opgF(g.masaVendidaG)} g</b></div>
@@ -913,7 +913,7 @@ function _hjpHojaHTML(plan) {
     <div class="hjp-obs">Observaciones</div>
   </section>${g.fuente ? '' : _hjpLotesHTML(g, tituloRec)}`).join('');
 
-  return resumen + _hjpLevainPaginasHTML(plan, encabezado, fecha) + porReceta;
+  return resumen + _hjpMaterialesHTML(plan, encabezado, fecha) + _hjpLevainPaginasHTML(plan, encabezado, fecha) + porReceta;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -941,6 +941,29 @@ function hjpLevainsRequeridos(plan) {
     });
   });
   return [...mapa.values()];
+}
+
+// Materiales de TODA la hoja, cada ingrediente una sola vez (incluye el levain y los rellenos): lo que se pide al almacén.
+// No cuenta dos veces la masa compartida (la receta que la toma de otra no la vuelve a pedir).
+function hjpMaterialesHoja(plan) {
+  const docs = [];
+  ((plan && plan.grupos) || []).forEach(g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).forEach(d => { if (!d.compartido) docs.push(d); }));
+  return opgConsolidado(docs);
+}
+
+function _hjpMaterialesHTML(plan, encabezado, fecha) {
+  const mats = hjpMaterialesHoja(plan);
+  if (!mats.length) return '';
+  const total = mats.reduce((a, x) => a + x.g, 0);
+  return `<section class="hjp-rec">
+    ${encabezado('HOJA DEL PANADERO · MATERIALES', 'Pedido al almacén', fecha)}
+    <div class="hjp-h3">MATERIALES PARA TODA ESTA HOJA · CADA INGREDIENTE UNA SOLA VEZ</div>
+    <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla y de cada lote está en las páginas siguientes.</div>
+    <table class="hjp-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
+      ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td class="n">${opgF(total)}</td><td></td></tr>
+    </tbody></table>
+  </section>`;
 }
 
 // Aviso en pantalla, antes de emitir: cuánto levain hay que dejar listo.
@@ -978,7 +1001,10 @@ function _hjpRelTxt(r) { return r ? [r.a, r.b, r.c].map(x => String(Math.round(x
 // Una página por lote (solo con visto bueno): la explosión de ese lote, con el levain que se va a usar.
 function _hjpLotesHTML(g, tituloRec) {
   const e = hjpEstado(g);
-  if (!e.aprobado) return '';
+  if (g.fuente) return '';
+  // Con más de un lote la receta de CADA lote sale siempre (aunque aún no tenga visto bueno): el panadero pide los materiales
+  // del total al almacén y necesita la receta de cada lote a mano. Con un solo lote basta la página del total.
+  if (!e.aprobado && e.lotes.length < 2) return '';
   const n = e.lotes.length;
   const rep = hjpRepartoLotes(g, e.lotes);
   const ops = e.st.ops || [];
@@ -987,7 +1013,7 @@ function _hjpLotesHTML(g, tituloRec) {
     const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + ' × ' + opgF(r.p.pesoU) + ' g' + (h ? ' · <b>' + pmEsc(h.numero) + '</b>' : ''); });
     const lev = e.rel ? _hjpRelTxt(e.rel) + ' (ajustada)' : (e.relForm ? _hjpRelTxt(e.relForm) + ' (de la fórmula)' : '—');
     return `<section class="hjp-rec">
-    ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n)}
+    ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n + (e.aprobado ? '' : ' · SIN VISTO BUENO'))}
     <div class="hjp-meta">
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
       <div><small>Masa a mezclar de este lote</small><b>${opgF(x)} g · ${_hjpKg(x)}</b></div>
