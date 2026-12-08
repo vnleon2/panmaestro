@@ -145,11 +145,11 @@ function simPreparar(item, pesoU, unidades) {
   if (!r) return null;
   const masaBase = _exMasaBase(r);
   if (!(masaBase > 0) || !(pesoU > 0) || !(unidades > 0)) return null;
-  const gramos = pesoU * unidades;
+  const gramos = pesoU * unidades;                        // peso terminado (masa + rellenos), como en explosion.js
   const merma = r.merma || 0;
-  const gMezcla = gramos * pmFactorMerma(merma);
-  const k = gMezcla / masaBase;
-  const kAdd = unidades / (r.units || 1);
+  const k = gramos * pmFactorMerma(merma) / (masaBase + _exAddBase(r));
+  const kAdd = k;
+  const gMezcla = masaBase * k;
   const arbol = simProcesar(simExpandir(r, undefined, [], 1), k, kAdd);
   simAsignarIds(arbol);
   return { r, item, pesoU, unidades, gramos, merma, gMezcla, arbol };
@@ -226,7 +226,7 @@ function simTotales(mat, ctx) {
   const masa = mat.filter(nd => nd.tipo !== 'addon').reduce((a, nd) => a + nd.g, 0);
   const add = mat.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
   const costo = mat.reduce((a, nd) => a + nd.c, 0);
-  const vendida = masa / pmFactorMerma(ctx.merma) + add;       // masa vendida + rellenos
+  const vendida = (masa + add) / pmFactorMerma(ctx.merma);     // peso terminado: (masa + rellenos) − merma
   const hid = simHid(mat);
   return {
     masa, add, vendida, costo,
