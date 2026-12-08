@@ -8,7 +8,7 @@
 //     y se cargan sus unidades a la bodega de producto terminado (aquí). La OP está atada a sus pedidos (op_pedidos): se muestran en el kardex.
 //   · OP terminadas: op_ordenes en estatus «terminada» con fecha de terminación desde el arranque; suman
 //     unidades_producidas (si no se anotaron, las unidades de la orden) del producto cuyo código es producto_cod.
-//   · Pedidos vendidos: pedidos cuyo estatus tiene genera_venta (ej. «Pagado»), no anulados, con su fecha de entrega
+//   · Pedidos vendidos: pedidos en estatus Pagado, En recepción pagado (genera_venta) o Entregado por pagar, no anulados, con su fecha de entrega
 //     (si no tiene, la del pedido). Restan la cantidad de cada línea. Las líneas de cobro (envío: producto de 5 g o menos)
 //     no son pan y no cuentan.
 //   · Las unidades de esta bodega son UNIDADES (panes y galletas), no gramos.
@@ -43,7 +43,9 @@ async function invCargarAuto() {
   });
 
   // Pedidos vendidos → restan
-  const vende = new Set((estados || []).filter(e => e.genera_venta).map(e => e.nombre));
+  // El pan sale de la bodega cuando el pedido se entrega o se paga: genera_venta + «Entregado por pagar» (aunque aún no esté cobrado)
+  const _norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const vende = new Set((estados || []).filter(e => e.genera_venta || _norm(e.nombre) === 'entregado por pagar').map(e => e.nombre));
   const pedidos = {}; (peds || []).filter(p => vende.has(p.status) && !p.anulado).forEach(p => { pedidos[p.id] = p; });
   const prodId = {}; _inv.prods.forEach(p => { prodId[p.id] = p; });
   (lins || []).forEach(l => {
