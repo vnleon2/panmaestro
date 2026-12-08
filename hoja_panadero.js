@@ -673,6 +673,7 @@ const _HJP_CSS = `
 .hjp-t tr.sub td{background:#F3F4F6;font-weight:700}
 .hjp-t td.ck{width:46px;text-align:center}
 .hjp-t .ref{color:#2B3F78;font-size:11px}
+.hjp-t tr.hjp-dc td{color:#888;font-style:italic;font-size:11px}
 .hjp-meta{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #111418;margin-bottom:6px}
 .hjp-meta div{padding:5px 9px;border-right:1px solid #111418}
 .hjp-meta div:last-child{border-right:none}
@@ -776,6 +777,10 @@ function _hjpIndentadaHTML(docs) {
   const fila = (nivel, nombre, pct, g, extra) =>
     filas.push(`<tr><td class="ni" style="padding-left:${pad(nivel)}px">${nivel > 1 ? '↳ ' : ''}${pmEsc(nombre)}${extra || ''}</td><td class="n">${pct}</td><td class="n"><b>${opgF(g)}</b></td><td class="ck"></td></tr>`);
 
+  // Composición del inóculo: "de los cuales", gris, cursiva y más sangrada; no es ingrediente adicional ni suma.
+  const delCual = (nivel, x) =>
+    filas.push(`<tr class="hjp-dc"><td class="ni" style="padding-left:${pad(nivel) + 26}px">de los cuales: ${pmEsc(x.n)}</td><td class="n">${opgF(x.pct)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`);
+
   // Detalle de un documento (subreceta, relleno, cobertura) un nivel más adentro; recursivo.
   const detalle = (doc, nivel) => {
     if (vistos.has(doc.sufijo)) return;   // por si una subreceta se repitiera: no se abre dos veces
@@ -798,8 +803,7 @@ function _hjpIndentadaHTML(docs) {
       const ino = l.es_sub ? null : _hjpAbrirIno(l.ingrediente, l.cant_std_g);
       if (ino) {
         fila(nivel, l.ingrediente, pct, l.cant_std_g, ` <span class="ref">· masa madre al ${opgF(ino.hid)} %${ino.supuesto ? ' (el nombre no lo dice: se supone 100 %)' : ''}</span>`);
-        // La masa madre es un ingrediente (su cultivo): no se le inventa receta en pantalla. Su harina y su agua solo cuentan en los totales.
-        ino.filas.forEach(x => { hojas.push({ n: x.n, g: x.g }); });
+        ino.filas.forEach(x => { delCual(nivel + 1, x); hojas.push({ n: x.n, g: x.g }); });
         return;
       }
       fila(nivel, l.ingrediente, pct, l.cant_std_g);
@@ -827,7 +831,7 @@ function _hjpIndentadaHTML(docs) {
     const ino = l.es_sub ? null : _hjpAbrirIno(l.ingrediente, l.cant_std_g);
     if (ino) {
       fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· masa madre al ${opgF(ino.hid)} %</span>`);
-      ino.filas.forEach(x => { hojas.push({ n: x.n, g: x.g }); });
+      ino.filas.forEach(x => { delCual(2, x); hojas.push({ n: x.n, g: x.g }); });
       return;
     }
     fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g);
