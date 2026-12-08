@@ -832,7 +832,7 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
     const subCost  = pmCostoReceta(ref, subMass, _visited, _cache);
     const subLabel = sub.label || ref.name;
     total += subCost.totalMerma;
-    lines.push({ name: '🔗 ' + subLabel, pct: sub.pct||0, g: subMass, cost: subCost.totalMerma, flour: false, isSub: true });
+    lines.push({ name: '🔗 ' + subLabel, pct: sub.pct||0, g: subMass, cost: subCost.totalMerma, flour: false, isSub: true, recCode: ref.code });
   }
 
   // Addons: rellenos y coberturas — g por unidad × costo/g, NOT baker's %
@@ -875,7 +875,7 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
     lines.push({
       name: label, pct: 0, g: totalG,
       cost: ca.totalMerma, flour: false, isSub: false, isAddon: true,
-      gPorUnidad: addon.gPorUnidad, tipo: addon.tipo
+      gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, recCode: ref.code
     });
   }
 

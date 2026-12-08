@@ -160,6 +160,7 @@ async function recetarioEscalar() {
   }
   const r = _sbGetRec(id) || (G.recetas||[]).find(x => x.id === id);
   if (!r) return;
+  recTjCerrarTodas();   // las tarjetas de subrecetas quedarían con cantidades viejas
 
   const masaObj    = parseFloat(document.getElementById('rec-masa-obj').value) || 1000;
   const merma      = r.merma || 0;
@@ -272,7 +273,7 @@ async function recetarioEscalar() {
   if (subLines.length) {
     tbody += sectionHeader('🔗 Sub-recetas de masa', 'var(--blue)', 'rgba(74,128,192,.06)');
     subLines.forEach(l => {
-      tbody += row(l.name, l.pct, l.g, l.cost);
+      tbody += row(l.name + recTjChk(l.recCode, l.g, ''), l.pct, l.g, l.cost);
     });
     tbody += subtotalRow('Subtotal sub-recetas',
       subLines.reduce((s,l)=>s+l.g,0),
@@ -301,7 +302,7 @@ async function recetarioEscalar() {
     addonLines.forEach(l => {
       const gU = l.gPorUnidad || 0;
       tbody += `<tr style="border-bottom:1px solid var(--border)">
-        <td style="padding:7px 10px;font-weight:500">${l.name}</td>
+        <td style="padding:7px 10px;font-weight:500">${l.name}${recTjChk(l.recCode, l.g, '')}</td>
         <td style="padding:7px 10px;text-align:right;color:var(--cream2);font-size:12px">${gU}g/ud</td>
         <td style="padding:7px 10px;text-align:right;font-family:'DM Mono',monospace;font-size:15px;font-weight:700;color:var(--gold2)">${Math.round(l.g)}g</td>
         <td style="padding:7px 10px;text-align:right;font-family:'DM Mono',monospace;font-size:12px;color:var(--cream2)">${l.cost>0?pmMoney(Math.round(l.cost)):'—'}</td>
@@ -552,3 +553,73 @@ function recetarioImprimirFicha() {
   w.focus();
 }
 
+
+
+// ═══════════════════════════════════════════════════════════
+// TARJETAS FLOTANTES DE SUBRECETAS (solo para mirar; no cambia ningún cálculo)
+// ☐ en una subreceta → tarjeta con sus componentes para esa cantidad; si trae otra subreceta, otra ☐ y otro nivel.
+// En PC la tarjeta se arrastra; en el celular sale como hoja inferior ajustada a la pantalla. La ✕ siempre se ve.
+// ═══════════════════════════════════════════════════════════
+const _recTj = {};      // id → { padre, chk }
+let _recTjN = 0;
+
+function recTjChk(code, g, padre) {
+  if (!code || !(g > 0)) return '';
+  return ` <input type="checkbox" class="rec-tj-chk" title="Ver los componentes de esta subreceta" data-code="${pmEsc(code)}" data-g="${g}" data-padre="${pmEsc(padre || '')}" onchange="recTjToggle(this)" style="margin-left:8px;transform:scale(1.35);cursor:pointer;vertical-align:middle">`;
+}
+
+function recTjCerrar(id) {
+  Object.keys(_recTj).filter(k => _recTj[k].padre === id).forEach(recTjCerrar);   // las de más adentro también
+  const t = _recTj[id]; if (!t) return;
+  if (t.chk) t.chk.checked = false;
+  const el = document.getElementById(id); if (el) el.remove();
+  delete _recTj[id];
+}
+
+function recTjCerrarTodas() {
+  Object.keys(_recTj).filter(k => !_recTj[k].padre).forEach(recTjCerrar);
+  Object.keys(_recTj).forEach(recTjCerrar);
+}
+
+function recTjToggle(chk) {
+  if (!chk.checked) { if (chk.dataset.tj) recTjCerrar(chk.dataset.tj); return; }
+  const code = chk.dataset.code, g = parseFloat(chk.dataset.g) || 0, padre = chk.dataset.padre || '';
+  const ref = (typeof _sbRecLista === 'function' ? _sbRecLista() : []).find(x => x.code === code);
+  if (!ref || !(g > 0)) { chk.checked = false; pmToast('No se encontró esa subreceta', 'err'); return; }
+  const c = pmCostoReceta(ref, g);
+  const ls = c.lines.filter(l => !l.isAddon);
+  const harina = ls.filter(l => l.flour).reduce((a, l) => a + l.g, 0);
+  const id = 'rectj-' + (++_recTjN);
+  chk.dataset.tj = id;
+  _recTj[id] = { padre, chk };
+  const filas = ls.map(l => {
+    const pct = harina > 0 ? (Math.round(l.g / harina * 1000) / 10) + ' %' : '';
+    return `<tr style="border-bottom:1px solid var(--border)"><td style="padding:5px 8px">${pmEsc(l.name)}${l.isSub ? recTjChk(l.recCode, l.g, id) : ''}</td><td style="padding:5px 8px;text-align:right;color:var(--cream2);font-size:12px">${pct}</td><td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold2)">${Math.round(l.g * 10) / 10} g</td></tr>`;
+  }).join('');
+  const movil = window.innerWidth <= 700;
+  const n = Object.keys(_recTj).length - 1;
+  const pos = movil
+    ? `left:6px;right:6px;bottom:${6 + n * 6}px;max-height:60vh`
+    : `left:${Math.min(window.innerWidth - 380, 60 + n * 30)}px;top:${90 + n * 30}px;width:360px;max-height:70vh`;
+  const el = document.createElement('div');
+  el.id = id;
+  el.style.cssText = `position:fixed;${pos};z-index:${9000 + n};background:var(--bg2,#1d1a17);color:var(--cream,#f1e9dc);border:2px solid var(--gold,#c8922a);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);display:flex;flex-direction:column;overflow:hidden`;
+  el.innerHTML = `<div class="rec-tj-h" style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(200,146,42,.18);${movil ? '' : 'cursor:move;'}touch-action:none">
+      <div style="flex:1;font-weight:700;font-size:13px">🔗 ${pmEsc(ref.name)} · ${Math.round(g)} g</div>
+      <button type="button" onclick="recTjCerrar('${id}')" title="Cerrar" style="flex:none;min-width:34px;height:34px;border:0;border-radius:6px;background:#a33;color:#fff;font-size:18px;font-weight:700;cursor:pointer">✕</button>
+    </div>
+    <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tbody>${filas}
+      <tr style="font-weight:800;background:rgba(200,146,42,.1)"><td style="padding:6px 8px">Total</td><td></td><td style="padding:6px 8px;text-align:right;font-family:'DM Mono',monospace">${Math.round(ls.reduce((a, l) => a + l.g, 0) * 10) / 10} g</td></tr>
+    </tbody></table></div>`;
+  document.body.appendChild(el);
+  if (!movil) {
+    const h = el.querySelector('.rec-tj-h');
+    h.addEventListener('pointerdown', ev => {
+      if (ev.target.closest('button')) return;
+      const r0 = el.getBoundingClientRect(), dx = ev.clientX - r0.left, dy = ev.clientY - r0.top;
+      const mv = e2 => { el.style.left = Math.max(0, Math.min(window.innerWidth - 60, e2.clientX - dx)) + 'px'; el.style.top = Math.max(0, Math.min(window.innerHeight - 40, e2.clientY - dy)) + 'px'; };
+      const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+    });
+  }
+}
