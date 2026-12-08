@@ -127,9 +127,15 @@
         <button class="ntab" data-tab="pg-costos-reportes" onclick="showTab('pg-costos-reportes');pmCloseNav()">📊 Reportes de costo</button>
         <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
         <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
-        <button class="ntab" data-tab="pg-inventario" onclick="showTab('pg-inventario');pmCloseNav()">🏬 Inventario por bodegas</button>
         <div class="drop-sep"></div>
         <button class="ntab" data-tab="pg-costos-config" onclick="showTab('pg-costos-config');pmCloseNav()">⚙️ Parámetros</button>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">📦 Inventarios ▾</button>
+      <div class="group-drop">
+        <button class="ntab" data-tab="pg-inventario" onclick="showTab('pg-inventario');pmCloseNav()">🏬 Bodegas, transacciones y kardex</button>
       </div>
     </div>
 
@@ -2770,7 +2776,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261208a"></script>
+<script src="pm_app.js?v=20261208b"></script>
 
 </body>
 </html>
