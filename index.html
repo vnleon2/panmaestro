@@ -107,6 +107,9 @@
       <div class="group-drop">
         <div class="drop-h">Caja</div>
         <button class="ntab" data-tab="pg-caja" onclick="showTab('pg-caja');pmCloseNav()">💵 Movimiento de caja</button>
+        <div class="drop-h">Contabilidad</div>
+        <button class="ntab" data-tab="pg-cont-plan" onclick="showTab('pg-cont-plan');pmCloseNav()">📚 Plan de cuentas</button>
+        <button class="ntab" data-tab="pg-cont-bal" onclick="showTab('pg-cont-bal');pmCloseNav()">⚖️ Balance de comprobación</button>
         <div class="drop-h">Módulo de presupuesto (consulta)</div>
         <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()">🗂 Presupuesto maestro</button>
         <button class="ntab" data-tab="pg-costos-compras" onclick="showTab('pg-costos-compras');pmCloseNav()">🛒 Compras de materiales</button>
@@ -2427,6 +2430,20 @@
   <div id="cstbud-tabla"></div>
 </div>
 
+<!-- ═══ 💲 Contabilidad · Plan de cuentas ═══ -->
+<div class="page" id="pg-cont-plan">
+  <div class="pg-title">📚 Plan de cuentas</div>
+  <div class="pg-sub">Maestro de cuentas contables (activo, pasivo, patrimonio, ingreso, costo y gasto)</div>
+  <div id="contplan-root"></div>
+</div>
+
+<!-- ═══ 💲 Contabilidad · Balance de comprobación ═══ -->
+<div class="page" id="pg-cont-bal">
+  <div class="pg-title">⚖️ Balance de comprobación</div>
+  <div class="pg-sub">Débitos, créditos y saldos por cuenta, con los asientos de ventas, compras de inventario y pago de servicios — solo lectura</div>
+  <div id="contbal-root"></div>
+</div>
+
 <!-- ═══ 💲 Finanzas · Movimiento de caja ═══ -->
 <div class="page" id="pg-caja">
   <div class="pg-title">💵 Movimiento de caja</div>
@@ -2767,7 +2784,8 @@
 <script src="cierre_mes.js?v=20261201a"></script>
 <script src="listado_produccion.js?v=20261205a"></script>
 <script src="costos_compras.js?v=20261207m"></script>
-<script src="caja.js?v=20261208a"></script>
+<script src="caja.js?v=20261208b"></script>
+<script src="contabilidad.js?v=20261208a"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
 <script src="costos_resbud.js?v=20261114c"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
@@ -2804,7 +2822,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261208e"></script>
+<script src="pm_app.js?v=20261208f"></script>
 
 </body>
 </html>
