@@ -39,13 +39,14 @@ const OPG_TITULO = { principal: 'Orden principal', masa_madre: 'Masa madre', sub
 const OPG_ESTADOS = { emitida: 'Emitida', en_proceso: 'En proceso', cuarentena: 'Cuarentena', terminada: 'Terminada', anulada: 'Anulada' };
 const OPG_SIGUE = {
   emitida: ['en_proceso', 'terminada', 'anulada'],
-  en_proceso: ['cuarentena', 'terminada', 'anulada'],
+  en_proceso: ['emitida', 'cuarentena', 'terminada', 'anulada'],   // «emitida»: devolverla si se puso en proceso por error
   cuarentena: ['en_proceso', 'terminada', 'anulada'],
   terminada: ['en_proceso'],      // reabrir (corregir un error)
   anulada: []
 };
 const OPG_BTN = {
   en_proceso: (o) => o.estado === 'emitida' ? '▶ En proceso' : (o.estado === 'terminada' ? '↩ Reabrir' : '✔ Liberar (en proceso)'),
+  emitida: () => '↩ Devolver a emitida',
   cuarentena: () => '⏸ Cuarentena', terminada: () => '✔ Terminada', anulada: () => 'Anular'
 };
 const OPG_CHIP   = { principal: 'p', masa_madre: 'm', subreceta: 's', relleno: 'r', cobertura: 'c' };
@@ -805,6 +806,8 @@ async function opgCambiarEstado(id, nuevo) {
     const u = Number(uTxt);
     if (!isFinite(u) || u < 0) { pmToast('Unidades no válidas', 'err'); return; }
     cambios.unidades_producidas = u;
+  } else if (nuevo === 'emitida') {
+    if (!confirm('¿Devolver la orden ' + o.numero + ' a Emitida? Vuelve al estado anterior a «En proceso».')) return;
   } else if (o.estado === 'terminada') {
     if (!confirm('¿Reabrir la orden ' + o.numero + '? Deja de contar como producción terminada.')) return;
     cambios.fecha_terminacion = null; cambios.unidades_producidas = null;
