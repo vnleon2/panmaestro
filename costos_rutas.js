@@ -60,7 +60,7 @@ function cstMermaProd(prod) {
 // Masa cruda por pieza y de dónde sale. Las bases de kg de masa (amasado, formado, fermentación)
 // y la tasa de gasto trabajan con la masa que entra a la batidora, no con el pan horneado:
 //   1) la que se escribió a mano en la ruta (manda siempre),
-//   2) de la receta: (peso del producto terminado − relleno/cobertura por pieza) × (1 + merma ÷ 100),
+//   2) de la receta: (peso del producto terminado − relleno/cobertura por pieza) ÷ (1 − merma ÷ 100),
 //      igual que la Guía de Amasado (la merma es de la masa; el relleno ya está a su peso final),
 //   3) el peso del producto (receta sin merma ni relleno, sin receta o sin cargar).
 function cstMasaPiezaInfo(prod, ruta) {
@@ -71,7 +71,7 @@ function cstMasaPiezaInfo(prod, ruta) {
   const merma = cstMermaProd(prod);
   let relleno = rec ? (rec.addons || []).reduce((a, x) => a + (Number(x.gPorUnidad) > 0 ? Number(x.gPorUnidad) : 0), 0) : 0;
   if (!(relleno > 0) || relleno >= peso) relleno = 0;
-  if (peso > 0 && (merma > 0 || relleno > 0)) return { g: (peso - relleno) * (1 + merma / 100), origen: 'receta', peso, merma, relleno };
+  if (peso > 0 && (merma > 0 || relleno > 0)) return { g: (peso - relleno) * pmFactorMerma(merma), origen: 'receta', peso, merma, relleno };
   return { g: peso, origen: peso > 0 ? 'peso' : 'ninguna', peso, merma: 0, relleno: 0 };
 }
 

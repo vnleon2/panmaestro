@@ -201,7 +201,7 @@ async function amasRender() {
 
   const masaObj   = parseFloat(document.getElementById('rec-masa-obj').value) || 1000;
   const merma     = r.merma || 0;
-  const masaTotal = masaObj * (1 + merma / 100);
+  const masaTotal = masaObj * pmFactorMerma(merma);
   const c         = pmCostoReceta(r, masaTotal);
 
   const params  = amasadoParams(r, c);

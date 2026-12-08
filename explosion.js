@@ -191,7 +191,7 @@ function exCalcular(item, pesoU, unidades) {
   const pesoDeReceta = !(item.peso > 0) && _exPeso === null;
   const gramos = pesoU * unidades;                        // masa que se vende
   const merma = r.merma || 0;
-  const gMezcla = gramos * (1 + merma / 100);             // masa que se mezcla (igual que Recetario)
+  const gMezcla = gramos * pmFactorMerma(merma);          // masa que se mezcla = vendida ÷ (1 − merma)
 
   const k = gMezcla / masaBase;                // masa y subrecetas
   const kAdd = unidades / (r.units || 1);      // rellenos: g/ud × unidades (sin merma)

@@ -117,7 +117,7 @@ function recCard(r, _sharedCache) {
   // Sesión 2) aunque el motor de cálculo ya estaba arreglado. Ahora la
   // merma se aplica solo a masa (ingredientes+subrecetas); los addons
   // se suman después, sin merma adicional — igual que en pmCostoReceta().
-  const costMatTotal = (costIng + costSubs) * (1 + merma/100) + costAddons;
+  const costMatTotal = (costIng + costSubs) * pmFactorMerma(merma) + costAddons;
   const modPct = r.modPct !== undefined ? r.modPct : 80;
   const ggPct  = r.ggPct  !== undefined ? r.ggPct  : 45;
   const costMOD = costMatTotal * modPct / 100;
@@ -175,7 +175,7 @@ function recCard(r, _sharedCache) {
   const mermaRow = merma > 0 ? `
     <tr style="border-top:1px solid var(--border)">
       <td style="padding:5px 8px;font-size:11px;color:var(--cream2)" colspan="3">Merma ${merma}% (solo sobre masa, no sobre rellenos/coberturas)</td>
-      <td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;font-size:11px;color:var(--cream2)">+${pmMoney(Math.round((costIng+costSubs)*merma/100))}</td>
+      <td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;font-size:11px;color:var(--cream2)">+${pmMoney(Math.round((costIng+costSubs)*(pmFactorMerma(merma)-1)))}</td>
     </tr>` : '';
 
   return `<div class="rec-card">

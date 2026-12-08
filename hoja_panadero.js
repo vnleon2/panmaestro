@@ -541,7 +541,7 @@ async function hjpAbrirHojaControl(rc, j) {
       const op = ops.find(o => o.key === f.key) || {};
       return { orden: i + 1, producto_cod: f.p.cod, producto_nombre: f.p.nombre, cliente_nom: null,
         orden_id: op.id || null, op_numero: op.numero || null, masa_pedida_g: Math.round(f.gramos), merma_pct: merma,
-        masa_inicial_g: Math.round(f.gramos * (1 + merma / 100)) };
+        masa_inicial_g: Math.round(f.gramos * pmFactorMerma(merma)) };
     });
     const nota = 'Lote ' + (j + 1) + ' de ' + e.lotes.length + ' · Receta ' + g.recCode + ' · masa a mezclar ' + opgF(lg) + ' g · Hoja del panadero' + _hjpTxtNumero();
     const ins = await pmDB.insert('hcp_hojas', {
@@ -622,6 +622,9 @@ const _HJP_CSS = `
 .hjp-lvt tr.tot td{background:#E9EAEC}
 .hjp-lvu{font-size:13px;color:#4A5058;margin-top:12px}
 .hjp-obs{border:1px solid #111418;margin-top:14px;min-height:70px;padding:6px 9px;font-size:10px;color:#4A5058}
+.hjp-t tr.subh td{background:#F3F4F6;font-weight:700;font-size:12px}
+.hjp-t tr.ito td{font-weight:700;border-top:2px solid #111418}
+.hjp-t td.ni{font-size:12px;color:#2B2F36}
 @media (max-width:640px){.hjp-meta{grid-template-columns:repeat(2,1fr)}.hjp-meta div:nth-child(2){border-right:none}.hjp-meta div{border-bottom:1px solid #111418}}
 `;
 
@@ -647,6 +650,146 @@ function _hjpDocHTML(doc, docs) {
       ${filas}
       <tr class="tot"><td>Total</td><td class="n"></td><td class="n">${opgF(opgSumG(lineas))}</td><td></td></tr>
     </tbody></table></div>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// VISTA INDENTADA (padre → hijos, sin límite de niveles)
+//
+// Una sola tabla: la receta de primer nivel (con sus subrecetas, rellenos y coberturas como renglones),
+// y debajo de cada renglón su detalle, un nivel más adentro. Cada subreceta lleva su PROPIO 100 % de harina;
+// al final, los totales de la fórmula completa (harina, agua, sal, hidratación real).
+// Es solo presentación: los documentos (docs) que usan las órdenes de producción, los lotes y el levain
+// no se tocan. Si algo falla al armarla, la hoja vuelve sola a la lista por documentos de antes.
+// ═══════════════════════════════════════════════════════════
+let _hjpIndentada = true;
+function hjpVistaIndentada(on) { _hjpIndentada = !!on; hjpPintarRes(); }
+
+function _hjpNombreDoc(doc) { return String(doc.titulo || '').replace(/^[^·]*· ?/, ''); }
+
+// El tipo del documento viene del nombre (OP): «Pan del Dia MM 800» cae como masa madre por llevar «MM».
+// En la hoja se rotula como masa madre solo lo que lo es: nombre claro, o una mezcla sin sal.
+function _hjpEtiquetaDoc(doc) {
+  if (doc.tipo === 'relleno') return 'Relleno';
+  if (doc.tipo === 'cobertura') return 'Cobertura';
+  if (doc.tipo === 'masa_madre') {
+    const sinSal = !(doc.lineas || []).some(l => /^sal\b/i.test(l.ingrediente));
+    if (/masa madre|levain|starter|cultivo/i.test(_hjpNombreDoc(doc)) || sinSal) return 'Masa madre';
+  }
+  return 'Subreceta';
+}
+
+// Inóculo (masa madre) en harina + agua, con la hidratación que trae el nombre (igual que explosion.js).
+function _hjpAbrirIno(nombre, g) {
+  if (!EX_INOCULO_RE.test(nombre)) return null;
+  const m = String(nombre).match(/(\d{2,3})\s*%?\s*$/);
+  const hid = m ? parseFloat(m[1]) : 100;
+  return { hid, supuesto: !m, filas: [
+    { n: /centeno/i.test(nombre) ? 'Harina de centeno' : 'Harina', g: g * 100 / (100 + hid), pct: 100 },
+    { n: 'Agua', g: g * hid / (100 + hid), pct: hid } ] };
+}
+
+function _hjpIndentadaHTML(docs) {
+  const principal = (docs || []).find(d => d.tipo === 'principal');
+  if (!principal) return (docs || []).map(d => _hjpDocHTML(d, docs)).join('');
+  const rells = docs.filter(d => d.tipo === 'relleno' || d.tipo === 'cobertura');
+  const pad = n => 8 + 18 * (n - 1);
+  const filas = [];
+  const hojas = [];                 // ingredientes finales { n, g } para los totales de la fórmula completa
+  const vistos = new Set();
+
+  // % del primer nivel: sobre su harina directa o, si no tiene, sobre el total (rellenos incluidos)
+  const harinaN1 = principal.lineas.filter(l => !l.es_sub && EX_HARINA_RE.test(l.ingrediente)).reduce((a, l) => a + (l.cant_std_g || 0), 0);
+  const totalN1 = opgSumG(principal.lineas) + rells.reduce((a, d) => a + (d.cantidad_g || 0), 0);
+  const base1 = opgBaseDe(principal.lineas);
+  const den1 = base1 === 'harina' ? harinaN1 : totalN1;
+  const pct1 = g => den1 > 0 ? opgF(Math.round(g / den1 * 1000) / 10) : '—';
+
+  const fila = (nivel, nombre, pct, g, extra) =>
+    filas.push(`<tr><td class="ni" style="padding-left:${pad(nivel)}px">${nivel > 1 ? '↳ ' : ''}${pmEsc(nombre)}${extra || ''}</td><td class="n">${pct}</td><td class="n"><b>${opgF(g)}</b></td><td class="ck"></td></tr>`);
+
+  // Detalle de un documento (subreceta, relleno, cobertura) un nivel más adentro; recursivo.
+  const detalle = (doc, nivel) => {
+    if (vistos.has(doc.sufijo)) return;   // por si una subreceta se repitiera: no se abre dos veces
+    vistos.add(doc.sufijo);
+    if (doc.ajuste) filas.push(`<tr><td colspan="4" class="hjp-aj">Prepara el levain en relación <b>${pmEsc(_hjpRelTxt(doc.ajuste.rel))}</b> (masa madre : harina : agua), como indican los gramos de abajo.</td></tr>`);
+    lineas(doc.lineas || [], nivel, opgBaseDe(doc.lineas || []));
+    filas.push(`<tr class="ito"><td style="padding-left:${pad(nivel)}px">Total ${pmEsc(_hjpNombreDoc(doc))}</td><td class="n"></td><td class="n">${opgF(opgSumG(doc.lineas))}</td><td></td></tr>`);
+  };
+  const lineas = (ls, nivel, base) => {
+    const harina = ls.filter(l => !l.es_sub && EX_HARINA_RE.test(l.ingrediente)).reduce((a, l) => a + (l.cant_std_g || 0), 0);
+    const den = base === 'harina' ? harina : opgSumG(ls);
+    ls.forEach(l => {
+      const pct = den > 0 ? opgF(Math.round(l.cant_std_g / den * 1000) / 10) : '—';
+      const ref = l.es_sub && l.nota ? docs.find(d => d.sufijo === l.nota) : null;
+      if (ref) {
+        fila(nivel, l.ingrediente, pct, l.cant_std_g, ` <span class="ref">· ${_hjpEtiquetaDoc(ref).toLowerCase()} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
+        detalle(ref, nivel + 1);
+        return;
+      }
+      const ino = l.es_sub ? null : _hjpAbrirIno(l.ingrediente, l.cant_std_g);
+      if (ino) {
+        fila(nivel, l.ingrediente, pct, l.cant_std_g, ` <span class="ref">· masa madre al ${opgF(ino.hid)} %${ino.supuesto ? ' (el nombre no lo dice: se supone 100 %)' : ''}</span>`);
+        ino.filas.forEach(x => { fila(nivel + 1, x.n, opgF(x.pct), x.g); hojas.push({ n: x.n, g: x.g }); });
+        return;
+      }
+      fila(nivel, l.ingrediente, pct, l.cant_std_g);
+      if (!l.es_sub) hojas.push({ n: l.ingrediente, g: l.cant_std_g });
+    });
+  };
+
+  // Nivel 1: la receta y, como renglones suyos, los rellenos y coberturas
+  principal.lineas.forEach(l => {
+    const ref = l.es_sub && l.nota ? docs.find(d => d.sufijo === l.nota) : null;
+    if (ref) {
+      fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· ${_hjpEtiquetaDoc(ref).toLowerCase()} (abajo, % sobre ${opgBaseDe(ref.lineas) === 'harina' ? 'su harina' : 'su total'})</span>`);
+      detalle(ref, 2);
+      return;
+    }
+    const ino = l.es_sub ? null : _hjpAbrirIno(l.ingrediente, l.cant_std_g);
+    if (ino) {
+      fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g, ` <span class="ref">· masa madre al ${opgF(ino.hid)} %</span>`);
+      ino.filas.forEach(x => { fila(2, x.n, opgF(x.pct), x.g); hojas.push({ n: x.n, g: x.g }); });
+      return;
+    }
+    fila(1, l.ingrediente, pct1(l.cant_std_g), l.cant_std_g);
+    if (!l.es_sub) hojas.push({ n: l.ingrediente, g: l.cant_std_g });
+  });
+  rells.forEach(d => {
+    fila(1, _hjpNombreDoc(d), pct1(d.cantidad_g), d.cantidad_g, ` <span class="ref">· ${_hjpEtiquetaDoc(d).toLowerCase()} (abajo)</span>`);
+    detalle(d, 2);
+  });
+  filas.push(`<tr class="tot"><td>Total de la receta de primer nivel (masa + rellenos)</td><td class="n"></td><td class="n">${opgF(totalN1)}</td><td></td></tr>`);
+
+  // Totales de la fórmula completa
+  let H = 0, Aagua = 0, Aaporte = 0, sal = 0;
+  hojas.forEach(h => {
+    if (EX_HARINA_RE.test(h.n)) { H += h.g; return; }
+    if (/^sal\b/i.test(h.n)) sal += h.g;
+    const a = _exAguaDe(h.n);
+    if (!a) return;
+    if (a.k === 'agua') Aagua += a.w * h.g; else Aaporte += a.w * h.g;
+  });
+  if (H > 0) {
+    const p = x => opgF(Math.round(x / H * 1000) / 10);
+    filas.push(`<tr class="subh"><td colspan="4">TOTALES DE LA FÓRMULA COMPLETA (% sobre la harina total)</td></tr>
+      <tr><td>Harina total</td><td class="n">100</td><td class="n"><b>${opgF(H)}</b></td><td></td></tr>
+      <tr><td>Agua</td><td class="n">${p(Aagua)}</td><td class="n"><b>${opgF(Aagua)}</b></td><td></td></tr>
+      ${sal > 0 ? `<tr><td>Sal</td><td class="n">${p(sal)}</td><td class="n"><b>${opgF(sal)}</b></td><td></td></tr>` : ''}
+      <tr><td>Hidratación real (agua + lo que aportan leche, huevo y masa madre)</td><td class="n"><b>${p(Aagua + Aaporte)}</b></td><td class="n"></td><td></td></tr>`);
+  }
+  return `<div class="hjp-doc"><div class="hjp-h3">RECETA DE PRIMER NIVEL Y SUS SUBRECETAS · FÓRMULA PANADERA</div>
+    <table class="hjp-t"><thead><tr><th>Ingrediente</th><th class="n">${base1 === 'harina' ? '% panadero' : '% del total'}</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
+      ${filas.join('')}
+    </tbody></table></div>`;
+}
+
+// Punto único para las dos páginas (total y por lote). Si la indentada falla, sale la lista de siempre.
+function _hjpDocsHTML(docs) {
+  if (_hjpIndentada) {
+    try { return _hjpIndentadaHTML(docs); }
+    catch (e) { console.error('Hoja del panadero: la vista indentada falló, se usa la lista por documentos', e); }
+  }
+  return (docs || []).map(doc => _hjpDocHTML(doc, docs)).join('');
 }
 
 function _hjpHojaHTML(plan) {
@@ -691,7 +834,7 @@ function _hjpHojaHTML(plan) {
       <div><small>Masa a mezclar</small><b>${opgF(g.masaMezclarG)} g · ${_hjpKg(g.masaMezclarG)}</b></div>
     </div>
     ${g.errores.length ? `<div class="hjp-err">⚠ La fórmula no cuadró, no la uses sin revisar: ${pmEsc(g.errores.join('; '))}</div>` : ''}
-    ${docsTotal(g).map((doc, i, arr) => _hjpDocHTML(doc, arr)).join('')}
+    ${_hjpDocsHTML(docsTotal(g))}
     <div class="hjp-obs">Observaciones</div>
   </section>${_hjpLotesHTML(g, tituloRec)}`).join('');
 
@@ -777,7 +920,7 @@ function _hjpLotesHTML(g, tituloRec) {
       <div><small>Levain · masa madre : harina : agua</small><b>${pmEsc(lev)}</b></div>
     </div>
     ${panes.length ? `<div class="hjp-h3">PANES DE ESTE LOTE${ops.length ? ' · ORDEN DE PRODUCCIÓN' : ''}</div><div style="font-size:12px;line-height:1.6">${panes.join('<br>')}</div>` : ''}
-    ${inf.docs.map(doc => _hjpDocHTML(doc, inf.docs)).join('')}
+    ${_hjpDocsHTML(inf.docs)}
     <div class="hjp-obs">Observaciones</div>
   </section>`;
   }).join('');
@@ -970,6 +1113,9 @@ function hjpPintarRes() {
     (avisos.length ? `<div class="card hjp-mu">ℹ️ ${avisos.map(pmEsc).join('<br>ℹ️ ')}</div>` : '') +
     _hjpLevainResumenHTML(plan) +
     _hjpPanelHTML(plan) +
+    `<div class="card hjp-mu" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Vista de la receta en la hoja:
+      <button class="btn ${_hjpIndentada ? '' : 'btn-out '}btn-sm" onclick="hjpVistaIndentada(true)">Indentada</button>
+      <button class="btn ${_hjpIndentada ? 'btn-out ' : ''}btn-sm" onclick="hjpVistaIndentada(false)">Por documentos</button></div>` +
     `<div class="hjp-hoja">${_hjpHojaHTML(plan)}</div>`;
   _hjpSincOPs(plan);
 }
