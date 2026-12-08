@@ -38,7 +38,7 @@ function contAsientos(movs, manuales) {
   const out = [];
   (manuales || []).forEach(a => { if (a.anulado) return; const m = Number(a.monto) || 0; if (m > 0) out.push({ f: a.fecha, det: a.concepto, tipo: 'manual', debe: a.debe_codigo, haber: a.haber_codigo, monto: m, id: a.id }); });
   (movs || []).forEach(m => {
-    if (m.f < CONT_ARRANQUE) return;
+    if (m.f < CONT_ARRANQUE || m.manual) return;   // los manuales entran por cont_asientos (no duplicar)
     const mp = CONT_MAP[m.rec ? 'cobro' : m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte

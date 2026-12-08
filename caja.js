@@ -20,14 +20,15 @@ async function cajInit() {
   cajRender();
 }
 // Movimientos de caja (ventas, pago de servicios y compras de inventario) — también los usa Contabilidad.
+const CAJ_ARRANQUE = '2026-12-01'; // el libro de Caja arranca este día, con su asiento de apertura (lo anterior no era un saldo real)
 async function cajCargarMovs() { return (await cajCargarTodo()).movs; }
 // Devuelve { movs, aplic }.
 //  · movs  = movimientos que mueven la Caja (ventas cobradas, cobros por recibo, servicios, compras).
 //  · aplic = parte de una venta que ya se había cobrado por recibos (abono/prepago): reconoce la venta pero NO mueve Caja.
 // Un recibo vigente entra a Caja el día que se recibió; la venta del pedido solo suma lo NO cubierto por sus recibos (sin contar doble).
 async function cajCargarTodo() {
-  const [vtas, gas, docs, lins, recs] = await Promise.all([
-    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('recibo', 'created_at'),
+  const [vtas, gas, docs, lins, recs, asis, ctas] = await Promise.all([
+    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('recibo', 'created_at'), _cajTodo('cont_asientos', 'created_at'), _cajTodo('cont_cuentas', 'created_at'),
   ]);
   const m = [], aplic = [], rem = {};
   recs.filter(r => r.estado !== 'anulado').forEach(r => {
@@ -51,7 +52,16 @@ async function cajCargarTodo() {
   docs.filter(d => d.tipo === 'compra' && !d.anulado && String(d.fecha) >= inicio).forEach(d => {
     m.push({ f: String(d.fecha).slice(0, 10), tipo: 'compra', det: d.numero + ' · ' + [d.proveedor, d.factura ? 'fact. ' + d.factura : ''].filter(Boolean).join(' · '), monto: -(pagado[d.id] || 0) });
   });
-  return { movs: m.sort((a, b) => a.f.localeCompare(b.f)), aplic: aplic.sort((a, b) => a.f.localeCompare(b.f)) };
+  // Asientos manuales que tocan la Caja (apertura, remuneración del propietario, aportes…): la otra cuenta decide cómo se clasifica
+  const cta = {}; ctas.forEach(c => { cta[c.codigo] = c; });
+  asis.filter(a => !a.anulado && (a.debe_codigo === '1101') !== (a.haber_codigo === '1101')).forEach(a => {
+    const entra = a.debe_codigo === '1101', otra = cta[entra ? a.haber_codigo : a.debe_codigo] || { codigo: entra ? a.haber_codigo : a.debe_codigo, nombre: '', tipo: '' };
+    const t = Number(a.monto) || 0; if (!(t > 0)) return;
+    const tipo = !entra && otra.tipo === 'gasto' ? 'gasto' : !entra && otra.tipo === 'costo' ? 'compra' : 'otro';
+    m.push({ f: String(a.fecha).slice(0, 10), tipo, manual: true, cta: otra.codigo + ' ' + otra.nombre, det: a.concepto, monto: entra ? t : -t });
+  });
+  const desde = x => x.f >= CAJ_ARRANQUE;
+  return { movs: m.filter(desde).sort((a, b) => a.f.localeCompare(b.f)), aplic: aplic.sort((a, b) => a.f.localeCompare(b.f)) };
 }
 async function _cajTodo(tabla, orden) {
   let out = [], off = 0;
@@ -69,13 +79,13 @@ function cajRender() {
   const ant = _caj.movs.filter(x => x.f < _caj.desde).reduce((a, x) => a + x.monto, 0);   // saldo inicial: todo lo anterior al período
   const per = _caj.movs.filter(x => x.f >= _caj.desde && x.f <= _caj.hasta);
   const suma = t => per.filter(x => x.tipo === t).reduce((a, x) => a + x.monto, 0);
-  const ven = suma('venta'), gas = -suma('gasto'), com = -suma('compra');
+  const ven = suma('venta'), gas = -suma('gasto'), com = -suma('compra'), otr = suma('otro');
   const lista = per.filter(x => (!_caj.tipo || x.tipo === _caj.tipo) && (!q || (x.det + ' ' + x.tipo).toLowerCase().includes(q)));
-  const nom = { venta: '🟢 Ventas cobradas', gasto: '🔴 Pago de servicios', compra: '🔴 Compra de inventario' };
+  const nom = { venta: '🟢 Ventas cobradas', gasto: '🔴 Pago de servicios', compra: '🔴 Compra de inventario', otro: '🟣 Apertura y otros' };
   const cta = { venta: 'Ventas', gasto: 'Gastos', compra: 'Compras' };   // cuenta contra la que se mueve la Caja
   let acum = ant;
   const filas = lista.map(x => { acum += x.monto;
-    return `<tr><td class="l">${_cajEsc(x.f)}</td><td class="l">${nom[x.tipo]}</td><td class="l">${_cajEsc(x.det)}</td><td class="l">${cta[x.tipo]}</td><td>${x.monto > 0 ? _cajM(x.monto) : ''}</td><td class="caj-neg">${x.monto < 0 ? _cajM(-x.monto) : ''}</td><td>${_cajM(acum)}</td></tr>`; }).join('');
+    return `<tr><td class="l">${_cajEsc(x.f)}</td><td class="l">${nom[x.tipo]}</td><td class="l">${_cajEsc(x.det)}</td><td class="l">${_cajEsc(x.cta || cta[x.tipo])}</td><td>${x.monto > 0 ? _cajM(x.monto) : ''}</td><td class="caj-neg">${x.monto < 0 ? _cajM(-x.monto) : ''}</td><td>${_cajM(acum)}</td></tr>`; }).join('');
   const opt = (v, t) => `<option value="${v}" ${_caj.tipo === v ? 'selected' : ''}>${t}</option>`;
   root.innerHTML = `<style>.caj-t{border-collapse:collapse;width:100%;font-size:12px}.caj-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr)}.caj-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.caj-t th.l,.caj-t td.l{text-align:left}.caj-neg{color:var(--red,#c0392b)}.caj-k{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}.caj-k div{flex:1 1 150px;border:1px solid var(--bdr);border-radius:8px;padding:8px 10px}.caj-k small{display:block;font-size:10px;opacity:.7;text-transform:uppercase}.caj-k b{font-size:16px}</style>
     <div class="card"><div class="ctitle">Período</div><div class="row">
@@ -83,7 +93,7 @@ function cajRender() {
       <div class="col"><label>Hasta</label><input type="date" value="${_caj.hasta}" onchange="cajSet('hasta',this.value)"></div>
       <div class="col"><label>Movimiento</label><select onchange="cajSet('tipo',this.value)">${opt('', 'Todos')}${opt('venta', 'Ventas cobradas')}${opt('gasto', 'Pago de servicios')}${opt('compra', 'Compras de inventario')}</select></div>
       <div class="col"><label>Buscar</label><input type="text" value="${_cajEsc(_caj.q)}" placeholder="Cliente, proveedor, factura…" onchange="cajSet('q',this.value)"></div></div>
-      <div class="caj-k"><div><small>Saldo inicial</small><b>${_cajM(ant)}</b></div><div><small>+ Ventas cobradas</small><b>${_cajM(ven)}</b></div><div><small>− Pago de servicios y gastos</small><b class="caj-neg">${_cajM(gas)}</b></div><div><small>− Compras de inventario</small><b class="caj-neg">${_cajM(com)}</b></div><div><small>= Throughput del período (liquidez)</small><b>${_cajM(ven - gas - com)}</b></div><div><small>Saldo final</small><b>${_cajM(ant + ven - gas - com)}</b></div></div></div>
+      <div class="caj-k"><div><small>Saldo inicial</small><b>${_cajM(ant)}</b></div><div><small>+ Ventas cobradas</small><b>${_cajM(ven)}</b></div><div><small>− Pago de servicios y gastos</small><b class="caj-neg">${_cajM(gas)}</b></div><div><small>− Compras de inventario</small><b class="caj-neg">${_cajM(com)}</b></div><div><small>= Throughput del período (liquidez)</small><b>${_cajM(ven - gas - com)}</b></div><div><small>± Apertura y otros</small><b>${_cajM(otr)}</b></div><div><small>Saldo final</small><b>${_cajM(ant + ven - gas - com + otr)}</b></div></div></div>
     <div class="card"><div class="ctitle">${lista.length} movimientos</div><div style="overflow-x:auto"><table class="caj-t"><thead><tr><th class="l">Fecha</th><th class="l">Tipo</th><th class="l">Detalle</th><th class="l">Cuenta contra</th><th>Debe (entra)</th><th>Haber (sale)</th><th>Saldo de caja</th></tr></thead><tbody>${filas || '<tr><td colspan="7" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en el período</td></tr>'}</tbody></table></div>
       <div style="font-size:11px;opacity:.7;margin-top:6px">Libro de Caja, todo al contado: venta = cargo a Caja / abono a Ventas · gasto = cargo a Gastos / abono a Caja · compra de inventario = cargo a Compras / abono a Caja. Las compras salen de Inventario (con lo realmente pagado) y ya no se anotan también en Gastos.</div></div>`;
 }
