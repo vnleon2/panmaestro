@@ -9,8 +9,15 @@
 //      tiene precio usa el último fijado antes, y si no hay ninguno, el precio actual del maestro de ingredientes.
 //   3) Políticas del presupuesto: días de cobro y de pago, efectivo mínimo, días de inventario por materia prima.
 //
-// Tablas: sql_presupuesto_parametros.sql (pres_revision, pres_review_prog, pres_precio_mp, pres_politica, pres_politica_mp).
-// Esta entrega NO copia ni congela las matrices del presupuesto: eso va en la siguiente (versiones de cada componente).
+// Tablas: sql_presupuesto_parametros.sql (pres_revision, pres_review_prog, pres_precio_mp, pres_politica, pres_politica_mp)
+// y sql_presupuesto_corridas.sql (pres_corrida, pres_corrida_mes, pres_corrida_venta).
+//
+// Entrega 2 · Corrida de presupuesto por versión
+//   Al registrar una versión se guarda su CORRIDA: una foto del presupuesto de ese año (Budget de ventas por producto y el cuadro
+//   de resultados presupuestarios mes a mes, con los materiales de Compras). En una budget review los meses ANTERIORES al
+//   «rige desde» se copian de la versión anterior (congelados); solo los meses desde esa fecha se calculan con las cifras de hoy.
+//   Los meses ya cerrados no se pueden revisar. La pestaña «Comparar versiones» pone dos corridas lado a lado.
+//   Las cifras salen de los mismos cálculos de Costos (cstRbCalcular, cstComCalcular): aquí no se inventa nada.
 
 const PPP_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const PPP_COMPONENTES = ['Ventas', 'Nómina', 'Gastos de fábrica', 'Gastos de venta', 'Gastos de mercadeo', 'Gastos administrativos', 'Precios de materias primas', 'Políticas'];
@@ -21,6 +28,25 @@ const PPP_POLITICAS = [
   { k: 'efectivo_min', t: 'Efectivo mínimo a mantener', u: '₡', ayuda: 'Colchón de caja que el flujo de caja presupuestado debe respetar.' },
   { k: 'inv_mp_dias', t: 'Inventario de materias primas por defecto', u: 'días', ayuda: 'Se aplica a las materias primas que no tengan su propia política abajo.' }
 ];
+// Conceptos de la corrida (todo se suma por mes; los totales del año son la suma de los 12 meses)
+const PPP_CONCEPTOS = [
+  { k: 'unidades', t: 'Unidades del Budget de ventas', f: 'n' },
+  { k: 'kg', t: 'Producción prevista (kg de masa)', f: 'n1' },
+  { k: 'ingresos', t: 'Ingresos por ventas (precio actual sin IVA)', f: 'c', sub: true },
+  { k: 'materiales', t: 'Materiales (Compras de materiales)', f: 'c' },
+  { k: 'mod', t: 'Mano de obra directa', f: 'c' },
+  { k: 'mo_fija', t: 'Mano de obra fija', f: 'c' },
+  { k: 'gf_var', t: 'Gastos de fábrica variables', f: 'c' },
+  { k: 'gf_fijo', t: 'Gastos de fábrica fijos (con depreciación)', f: 'c' },
+  { k: 'costo_prod', t: 'Subtotal costos de producción (sin materiales)', f: 'c', sub: true },
+  { k: 'g_venta', t: 'Gastos de venta', f: 'c' },
+  { k: 'g_mercadeo', t: 'Gastos de mercadeo', f: 'c' },
+  { k: 'g_admin', t: 'Gastos administrativos', f: 'c' },
+  { k: 'gastos', t: 'Total gastos (venta, mercadeo y administración)', f: 'c', sub: true },
+  { k: 'total', t: 'Total costos y gastos (sin materiales)', f: 'c', sub: true },
+  { k: 'utilidad', t: 'Utilidad del cuadro de resultados (sin materiales)', f: 'c', sub: true },
+  { k: 'utilidad_mat', t: 'Utilidad después de materiales', f: 'c', sub: true }
+];
 const _PPP_INP = 'padding:5px 8px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:12px';
 const _PPP_CEL = 'padding:4px 8px;border-bottom:1px solid #E2E8F0;font-size:12px';
 
@@ -29,7 +55,11 @@ let _pppAnio = new Date().getFullYear();
 let _pppTri = Math.ceil((new Date().getMonth() + 1) / 3);
 let _pppRev = [], _pppProg = [], _pppPrecios = [], _pppPol = [], _pppPolMp = [];
 let _pppSinTabla = false;
+let _pppSinCorrida = false;     // falta correr sql_presupuesto_corridas.sql
 let _pppNuevaRev = false;
+let _pppCorridas = [];          // encabezados de pres_corrida
+let _pppCmp = { a: '', b: '', conc: 'total', datos: {}, cargando: false };
+let _pppGenerando = false;
 
 // ═══════════════════════════════════════════════════════════
 // FUNCIONES PURAS (se prueban sin pantalla)
@@ -87,6 +117,72 @@ function pppProxima(prog, hoy) {
   return { fila: pend[0], dias: d };
 }
 
+// ── Corrida de presupuesto (puras) ───────────────────────────
+
+function pppFechaMes(ym) { return ym + '-01'; }
+
+function pppSumarMes(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + n, 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+
+// Cifras de un mes de la corrida: c = columna de cstRbCalcular(); unidades del Budget; materiales de Compras
+function pppConceptosMes(c, unidades, materiales) {
+  const m = Number(materiales) || 0;
+  const n = v => Number(v) || 0;
+  return {
+    unidades: n(unidades), kg: n(c.kg), ingresos: n(c.ingresos), materiales: m,
+    mod: n(c.mod), mo_fija: n(c.moFija), gf_var: n(c.g && c.g.fab && c.g.fab.v), gf_fijo: n(c.g && c.g.fab && c.g.fab.f), costo_prod: n(c.costoProd),
+    g_venta: n(c.subVen), g_mercadeo: n(c.subMer), g_admin: n(c.subAdm), gastos: n(c.gastos), total: n(c.total),
+    utilidad: n(c.utilidad), utilidad_mat: n(c.utilidad) - m
+  };
+}
+
+// Filas de pres_corrida_mes de los meses indicados
+function pppFilasMes(corridaId, meses, valoresPorMes) {
+  const out = [];
+  (meses || []).forEach(ym => {
+    const v = valoresPorMes[ym] || {};
+    PPP_CONCEPTOS.forEach(c => out.push({ corrida_id: corridaId, mes: pppFechaMes(ym), concepto: c.k, monto: Number(v[c.k]) || 0, congelado: false }));
+  });
+  return out;
+}
+
+// Meses que se congelan en una review: los anteriores a «rige desde» que la corrida anterior sí tiene
+function pppMesesCongelar(mesesPrev, rigeYm) {
+  return Array.from(new Set(mesesPrev || [])).filter(ym => ym < rigeYm).sort();
+}
+
+// Primer mes que una review puede regir: el siguiente al último mes cerrado del año (null si no hay cerrados)
+function pppMinRige(cerrados, anio) {
+  const ys = Array.from(cerrados || []).filter(ym => ym.startsWith(anio + '-')).sort();
+  return ys.length ? pppSumarMes(ys[ys.length - 1], 1) : null;
+}
+
+// Total del año por concepto
+function pppTotales(filas) {
+  const t = {};
+  PPP_CONCEPTOS.forEach(c => { t[c.k] = 0; });
+  (filas || []).forEach(f => { if (t[f.concepto] !== undefined) t[f.concepto] += Number(f.monto) || 0; });
+  return t;
+}
+
+// { 'AAAA-MM': { monto, congelado } } de un concepto
+function pppPorMes(filas, concepto) {
+  const o = {};
+  (filas || []).filter(f => f.concepto === concepto).forEach(f => { o[String(f.mes).slice(0, 7)] = { monto: Number(f.monto) || 0, congelado: !!f.congelado }; });
+  return o;
+}
+
+function pppDif(a, b) { const d = b - a; return { d, pct: Math.abs(a) > 0.0001 ? d / Math.abs(a) * 100 : null }; }
+
+function _pppFmt(x, f) {
+  const n = Number(x) || 0;
+  if (f === 'c') return (n < 0 ? '−₡' : '₡') + Math.abs(Math.round(n)).toLocaleString('es-CR');
+  return n.toLocaleString('es-CR', { maximumFractionDigits: f === 'n1' ? 1 : 0 });
+}
+
 // ═══════════════════════════════════════════════════════════
 // CARGA
 // ═══════════════════════════════════════════════════════════
@@ -120,6 +216,96 @@ async function pppCargarTodo() {
   ]);
   _pppRev = rev; _pppProg = prog; _pppPrecios = pre; _pppPol = pol; _pppPolMp = polmp;
   _pppIdxPrecios = pppIndexarPrecios(pre);
+  // Corridas: si falta su SQL, el resto de la pantalla sigue funcionando
+  _pppSinCorrida = false;
+  try { _pppCorridas = (await pmDB.get('pres_corrida', {}, '*&order=anio.desc,version.desc&limit=500')) || []; }
+  catch (e) {
+    _pppCorridas = [];
+    if (/42P01|does not exist|relation|schema cache/i.test(e.message || '')) _pppSinCorrida = true; else console.warn('[ppp] pres_corrida', e.message);
+  }
+  _pppCerr = await pppCerrados();
+  _pppCmp.datos = {};
+}
+
+let _pppCerr = new Set();     // meses cerrados ('AAAA-MM')
+async function pppCerrados() {
+  try { const c = await pmDB.get('cierre_mes', {}, 'mes'); return new Set((c || []).map(x => String(x.mes).slice(0, 7))); }
+  catch (e) { return new Set(); }   // sin la tabla de cierre no hay meses cerrados
+}
+
+// ── Generar la corrida de una versión ────────────────────────
+// Deja cargado lo que hace falta de Costos. Devuelve '' si todo bien, o el motivo.
+async function pppAsegurarCostos() {
+  if (typeof cstRbCalcular !== 'function' || typeof cstComCalcular !== 'function') return 'Faltan los módulos de Costos';
+  try {
+    if (!(await _cstGbAsegurar())) return 'No se pudo cargar el presupuesto de gastos de Costos';
+    if (!(await cstBudAsegurarCostos())) return 'No se pudo cargar Costos (período, tarifas y rutas)';
+    await cstBudCargarDatos(); await cstGbCargarDatos(); await pppCargarPrecios();
+  } catch (e) { return e.message || 'Error al cargar Costos'; }
+  return '';
+}
+
+// Presupuesto de un año (enero a diciembre) con las cifras de hoy. Devuelve { meses, valores, ventas, periodo } o { error }
+function pppCalcularAnio(anio) {
+  const ini = _cstBudInicio, pr = _cstRbPrecio;
+  _cstBudInicio = anio + '-01'; _cstRbPrecio = 'actual';
+  try {
+    const r = cstRbCalcular();
+    if (!r) return { error: 'Costos no tiene un período con nómina y tarifas: elige uno en Costo laboral.' };
+    const com = cstComCalcular();
+    const valores = {}, ventas = [];
+    r.meses.forEach((ym, i) => {
+      let un = 0;
+      _cstRutProd.forEach(p => {
+        const u = _cstBudUn(p.id, ym);
+        if (u > 0) { un += u; ventas.push({ ym, producto_id: p.id, codigo: p.codigo || '', nombre: p.nombre || '', unidades: u }); }
+      });
+      valores[ym] = pppConceptosMes(r.cols[i], un, com.costoMes[i]);
+    });
+    return { meses: r.meses, valores, ventas, periodo: r.per && typeof _cstPerTxt === 'function' ? _cstPerTxt(r.per) : '' };
+  } finally { _cstBudInicio = ini; _cstRbPrecio = pr; }
+}
+
+async function _pppInsertarLotes(tabla, filas) {
+  for (let i = 0; i < filas.length; i += 400) await pmDB.insert(tabla, filas.slice(i, i + 400), false);
+}
+
+// Guarda la corrida de una versión. Los meses anteriores a «rige desde» se copian (congelados) de la corrida de la versión
+// anterior; los demás se calculan con las cifras de hoy. Si algo falla a medias, se borra la corrida incompleta.
+async function pppGenerarCorrida(rev) {
+  if (_pppSinCorrida) return { error: 'Falta correr sql_presupuesto_corridas.sql en Supabase' };
+  if (_pppCorridas.some(c => c.revision_id === rev.id)) return { error: 'Esa versión ya tiene su corrida: es una foto y no se rehace' };
+  const e0 = await pppAsegurarCostos();
+  if (e0) return { error: e0 };
+  const calc = pppCalcularAnio(rev.anio);
+  if (calc.error) return calc;
+  const prevRev = _pppRev.filter(r => Number(r.anio) === Number(rev.anio) && !r.anulada && r.version < rev.version && _pppCorridas.some(c => c.revision_id === r.id))
+    .sort((a, b) => b.version - a.version)[0];
+  const prevCor = prevRev ? _pppCorridas.find(c => c.revision_id === prevRev.id) : null;
+  const rigeYm = String(rev.rige_desde).slice(0, 7);
+  let congelar = [];
+  if (prevCor && rev.tipo === 'revision') {
+    try {
+      const f = await pmDB.get('pres_corrida_mes', { corrida_id: prevCor.id }, 'mes&concepto=eq.unidades&limit=100');
+      congelar = pppMesesCongelar((f || []).map(x => String(x.mes).slice(0, 7)), rigeYm);
+    } catch (e) { return { error: 'No se pudo leer la corrida anterior: ' + e.message }; }
+  }
+  const calcular = calc.meses.filter(ym => !congelar.includes(ym));
+  let cabId = null;
+  try {
+    const cab = await pmDB.insert('pres_corrida', { revision_id: rev.id, anio: rev.anio, version: rev.version, periodo: calc.periodo || null, meses_congelados: congelar.length });
+    const fila = Array.isArray(cab) ? cab[0] : cab;
+    cabId = fila && fila.id;
+    if (!cabId) throw new Error('No se pudo crear la corrida');
+    if (congelar.length) await pmDB.rpc('pres_corrida_congelar', { p_origen: prevCor.id, p_destino: cabId, p_meses: congelar.map(pppFechaMes) });
+    await _pppInsertarLotes('pres_corrida_mes', pppFilasMes(cabId, calcular, calc.valores));
+    await _pppInsertarLotes('pres_corrida_venta', calc.ventas.filter(v => !congelar.includes(v.ym)).map(v => ({
+      corrida_id: cabId, mes: pppFechaMes(v.ym), producto_id: v.producto_id, codigo: v.codigo, nombre: v.nombre, unidades: v.unidades, congelado: false })));
+    return { ok: true, congelados: congelar.length, calculados: calcular.length, sinPrevia: rev.tipo === 'revision' && !prevCor };
+  } catch (e) {
+    if (cabId) { try { await pmDB.hardDelete('pres_corrida', cabId); } catch (e2) { console.warn('[ppp] limpiar corrida incompleta', e2.message); } }
+    return { error: e.message };
+  }
 }
 
 function _pppIngs() {
@@ -153,9 +339,9 @@ function pppRender() {
   }
   const tab = (k, t) => `<button class="btn btn-sm ${_pppTab === k ? 'btn-gold' : 'btn-out'}" onclick="pppSetTab('${k}')">${t}</button>`;
   const anio = `<label style="font-size:12px">Año <input type="number" value="${_pppAnio}" min="2000" max="2100" style="width:80px;${_PPP_INP}" onchange="pppSetAnio(this.value)"></label>`;
-  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
+  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
   el.innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      ${tab('rev', '📅 Budget review')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
+      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
       <span style="flex:1"></span>${_pppTab === 'pol' ? '' : anio}
     </div>${cuerpo}`;
 }
@@ -184,21 +370,25 @@ function _pppHtmlRev() {
         <div style="font-size:11px;color:var(--cream2)">${(r.componentes || []).length ? pmEsc((r.componentes || []).join(' · ')) : 'Presupuesto completo'}</div>
         ${r.nota ? `<div style="font-size:12px;margin-top:2px">${pmEsc(r.nota)}</div>` : ''}
         ${r.anulada && r.motivo_anulacion ? `<div style="font-size:11px;color:#B91C1C">Motivo: ${pmEsc(r.motivo_anulacion)}</div>` : ''}
+        ${_pppEstadoCorrida(r)}
       </div>
+      ${r.anulada || _pppSinCorrida || _pppCorridas.some(c => c.revision_id === r.id) ? '' : `<button class="btn btn-gold btn-sm" ${_pppGenerando ? 'disabled' : ''} onclick="pppGuardarCorridaDe('${r.id}')">Guardar corrida</button>`}
       ${r.anulada ? '' : `<button class="btn btn-out btn-sm" onclick="pppAnularRev('${r.id}')">Anular</button>`}
     </div>`;
   }).join('') : `<div style="color:var(--cream2);font-size:12px;padding:8px">Todavía no hay versiones de ${_pppAnio}. Registra el presupuesto original (V1) cuando quede listo.</div>`;
 
   const sigV = pppSiguienteVersion(_pppRev, _pppAnio);
   const orig = sigV === 1;
-  const mesIni = orig ? _pppAnio + '-01' : (hoy.slice(0, 4) === String(_pppAnio) ? hoy.slice(0, 7) : _pppAnio + '-01');
+  let mesIni = orig ? _pppAnio + '-01' : (hoy.slice(0, 4) === String(_pppAnio) ? hoy.slice(0, 7) : _pppAnio + '-01');
+  const minRige = orig ? null : pppMinRige(_pppCerr, _pppAnio);   // los meses cerrados no se revisan
+  if (minRige && mesIni < minRige) mesIni = minRige;
   const form = _pppNuevaRev ? `<div class="card" style="border-color:var(--gold)">
       <div style="font-weight:600;margin-bottom:6px">${orig ? 'Registrar presupuesto original (V1)' : 'Registrar budget review (V' + sigV + ')'}</div>
-      <div style="font-size:11px;color:var(--cream2);margin-bottom:6px">Es una constancia: la decisión es gerencial y el sistema no valida cifras. Los meses ya cerrados no se tocan.</div>
+      <div style="font-size:11px;color:var(--cream2);margin-bottom:6px">La decisión es gerencial y el sistema no valida cifras. Al guardar se toma la corrida (foto) del presupuesto: los meses antes de «rige desde» quedan congelados con lo de la versión anterior y los demás se calculan con las cifras de hoy.${minRige ? ' Meses cerrados hasta ' + pppSumarMes(minRige, -1) + ': no se pueden revisar.' : ''}</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">${PPP_COMPONENTES.map((c, i) => `<label style="font-size:12px"><input type="checkbox" id="ppp-c-${i}" ${orig ? 'checked' : ''}> ${pmEsc(c)}</label>`).join('')}</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
         <label style="font-size:12px">Fecha <input type="date" id="ppp-r-fecha" value="${hoy}" style="${_PPP_INP}"></label>
-        <label style="font-size:12px">Rige desde <input type="month" id="ppp-r-rige" value="${mesIni}" style="${_PPP_INP}"></label>
+        <label style="font-size:12px">Rige desde <input type="month" id="ppp-r-rige" value="${mesIni}" ${minRige ? `min="${minRige}"` : ''} style="${_PPP_INP}"></label>
         <input type="text" id="ppp-r-nota" placeholder="Nota (motivo de la revisión)" style="flex:1;min-width:200px;${_PPP_INP}">
       </div>
       <button class="btn btn-gold btn-sm" onclick="pppGuardarRev()">Guardar V${sigV}</button>
@@ -234,13 +424,46 @@ async function pppGuardarRev() {
   if (!fecha || !/^\d{4}-\d{2}$/.test(rige || '')) { pmToast('Indica la fecha y el mes desde el que rige', 'err'); return; }
   const comps = PPP_COMPONENTES.filter((c, i) => (document.getElementById('ppp-c-' + i) || {}).checked);
   if (!comps.length) { pmToast('Marca al menos un componente revisado', 'err'); return; }
+  if (_pppGenerando) return;
   const ver = pppSiguienteVersion(_pppRev, _pppAnio);
+  if (ver > 1) {
+    const min = pppMinRige(await pppCerrados(), _pppAnio);
+    if (min && rige < min) { pmToast('Los meses cerrados no se revisan: esta review puede regir desde ' + min + ' en adelante', 'err'); return; }
+  }
+  _pppGenerando = true;
   try {
-    await pmDB.insert('pres_revision', { anio: _pppAnio, version: ver, tipo: ver === 1 ? 'original' : 'revision', componentes: comps, rige_desde: rige + '-01', fecha, nota: nota || null });
-    pmToast('V' + ver + ' registrada ✓');
+    const ins = await pmDB.insert('pres_revision', { anio: _pppAnio, version: ver, tipo: ver === 1 ? 'original' : 'revision', componentes: comps, rige_desde: rige + '-01', fecha, nota: nota || null });
     _pppNuevaRev = false;
-    await pppCargarTodo(); pppRender();
+    await pppCargarTodo();
+    const rev = _pppRev.find(r => Number(r.anio) === _pppAnio && Number(r.version) === ver) || (Array.isArray(ins) ? ins[0] : ins);
+    pmToast('V' + ver + ' registrada. Tomando la corrida del presupuesto…');
+    pppRender();
+    const r = await pppGenerarCorrida(rev);
+    pppAvisoCorrida(ver, r);
   } catch (e) { pmToast('No se pudo guardar: ' + e.message, 'err'); }
+  finally { _pppGenerando = false; await pppCargarTodo(); pppRender(); }
+}
+
+function pppAvisoCorrida(ver, r) {
+  if (r && r.ok) pmToast('V' + ver + ' guardada con su corrida ✓ (' + r.calculados + ' mes' + (r.calculados === 1 ? '' : 'es') + ' calculados' + (r.congelados ? ', ' + r.congelados + ' congelados' : '') + ')' + (r.sinPrevia ? '. No había corrida de la versión anterior: los meses previos salieron con las cifras de hoy' : ''), 'ok', 6000);
+  else pmToast('V' + ver + ' quedó registrada, pero sin corrida: ' + ((r && r.error) || 'error desconocido') + '. Puedes guardarla luego con «Guardar corrida».', 'err', 8000);
+}
+
+// Corrida de una versión ya registrada que quedó sin ella
+async function pppGuardarCorridaDe(id) {
+  const rev = _pppRev.find(x => x.id === id);
+  if (!rev || _pppGenerando) return;
+  _pppGenerando = true; pppRender();
+  try { pppAvisoCorrida(rev.version, await pppGenerarCorrida(rev)); }
+  catch (e) { pmToast('No se pudo guardar la corrida: ' + e.message, 'err'); }
+  finally { _pppGenerando = false; await pppCargarTodo(); pppRender(); }
+}
+
+function _pppEstadoCorrida(r) {
+  if (_pppSinCorrida) return '';
+  const c = _pppCorridas.find(x => x.revision_id === r.id);
+  if (c) return `<div style="font-size:11px;color:var(--green,#22A06B)">✓ Corrida guardada${Number(c.meses_congelados) ? ' · ' + c.meses_congelados + ' mes' + (Number(c.meses_congelados) === 1 ? '' : 'es') + ' congelado' + (Number(c.meses_congelados) === 1 ? '' : 's') : ''}${c.periodo ? ' · ' + pmEsc(c.periodo) : ''}</div>`;
+  return r.anulada ? '' : '<div style="font-size:11px;color:#B45309">Sin corrida guardada</div>';
 }
 
 async function pppAnularRev(id) {
@@ -268,6 +491,72 @@ async function pppProgQuitar(id) {
   if (!confirm('¿Quitar esta review del calendario?')) return;
   try { await pmDB.hardDelete('pres_review_prog', id); await pppCargarTodo(); pppRender(); }
   catch (e) { pmToast('No se pudo quitar: ' + e.message, 'err'); }
+}
+
+
+// ── Comparar versiones ───────────────────────────────────────
+function _pppCorridasDelAnio() {
+  const vivas = new Set(_pppRev.filter(r => !r.anulada).map(r => r.id));
+  return _pppCorridas.filter(c => Number(c.anio) === _pppAnio && vivas.has(c.revision_id)).sort((a, b) => a.version - b.version);
+}
+
+async function pppCmpCargar(ids) {
+  if (_pppCmp.cargando) return;
+  _pppCmp.cargando = true;
+  try {
+    for (const id of ids) {
+      try { _pppCmp.datos[id] = (await pmDB.get('pres_corrida_mes', { corrida_id: id }, '*&limit=2000')) || []; }
+      catch (e) { console.warn('[ppp] corrida', e.message); _pppCmp.datos[id] = []; }
+    }
+  } finally { _pppCmp.cargando = false; }
+  if (_pppTab === 'cmp') pppRender();
+}
+
+function pppCmpSet(k, v) { _pppCmp[k] = v; pppRender(); }
+
+function _pppHtmlCmp() {
+  if (_pppSinCorrida) return `<div class="card" style="border-color:var(--amber,#B45309)"><div style="font-weight:600">Falta crear las tablas de las corridas</div>
+      <div style="font-size:12px;margin-top:4px">Corre <code>sql_presupuesto_corridas.sql</code> en Supabase y vuelve a abrir esta pantalla.</div></div>`;
+  const cors = _pppCorridasDelAnio();
+  if (!cors.length) return `<div class="card" style="color:var(--cream2);font-size:13px">Todavía no hay corridas guardadas de ${_pppAnio}. Se guardan al registrar cada versión en «Budget review».</div>`;
+  if (!cors.some(c => c.id === _pppCmp.a)) _pppCmp.a = cors[0].id;
+  if (!cors.some(c => c.id === _pppCmp.b)) _pppCmp.b = cors[cors.length - 1].id;
+  const faltan = [_pppCmp.a, _pppCmp.b].filter((id, i, a) => a.indexOf(id) === i && !_pppCmp.datos[id]);
+  if (faltan.length) { pppCmpCargar(faltan); return '<div class="card" style="color:var(--cream2)">Cargando corridas…</div>'; }
+  const ca = cors.find(c => c.id === _pppCmp.a), cb = cors.find(c => c.id === _pppCmp.b);
+  const fa = _pppCmp.datos[ca.id], fb = _pppCmp.datos[cb.id];
+  const ta = pppTotales(fa), tb = pppTotales(fb);
+  const opt = (sel) => cors.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>V${c.version}${c.version === 1 ? ' · original' : ''} · ${_pppFecha(String(c.created_at).slice(0, 10))}</option>`).join('');
+  const th = 'padding:6px 8px;font-size:11px;text-align:right;white-space:nowrap';
+  const td = 'padding:4px 8px;text-align:right;font-size:12px;border-bottom:1px solid #E2E8F0';
+  const col = d => (Math.abs(d) < 0.5 ? '' : d > 0 ? 'color:#15803D' : 'color:#B91C1C');
+  const filas = PPP_CONCEPTOS.map(c => {
+    const x = pppDif(ta[c.k], tb[c.k]);
+    const sel = _pppCmp.conc === c.k;
+    return `<tr style="cursor:pointer;${c.sub ? 'font-weight:700;' : ''}${sel ? 'background:rgba(184,134,11,.12)' : ''}" onclick="pppCmpSet('conc','${c.k}')">
+      <td style="${td};text-align:left">${pmEsc(c.t)}</td><td style="${td}">${_pppFmt(ta[c.k], c.f)}</td><td style="${td}">${_pppFmt(tb[c.k], c.f)}</td>
+      <td style="${td};${col(x.d)}">${Math.abs(x.d) < 0.5 ? '—' : (x.d > 0 ? '+' : '') + _pppFmt(x.d, c.f)}</td>
+      <td style="${td};${col(x.d)}">${x.pct === null || Math.abs(x.d) < 0.5 ? '—' : (x.pct > 0 ? '+' : '') + x.pct.toFixed(1) + ' %'}</td></tr>`;
+  }).join('');
+  const conc = PPP_CONCEPTOS.find(c => c.k === _pppCmp.conc) || PPP_CONCEPTOS[0];
+  const ma = pppPorMes(fa, conc.k), mb = pppPorMes(fb, conc.k);
+  const meses = Array.from({ length: 12 }, (_, i) => _pppAnio + '-' + String(i + 1).padStart(2, '0'));
+  const filasMes = meses.map(ym => {
+    const a = ma[ym], b = mb[ym];
+    const dif = a && b ? b.monto - a.monto : null;
+    return `<tr><td style="${td};text-align:left">${_pppMesTxt(ym)}</td><td style="${td}">${a ? _pppFmt(a.monto, conc.f) : '—'}</td><td style="${td}">${b ? _pppFmt(b.monto, conc.f) : '—'}</td>
+      <td style="${td};${dif === null ? '' : col(dif)}">${dif === null || Math.abs(dif) < 0.5 ? '—' : (dif > 0 ? '+' : '') + _pppFmt(dif, conc.f)}</td>
+      <td style="${td};text-align:left;font-size:11px;color:var(--cream2)">${b && b.congelado ? '🔒 congelado' : ''}</td></tr>`;
+  }).join('');
+  return `<div class="card"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <label style="font-size:12px">Versión A <select style="${_PPP_INP}" onchange="pppCmpSet('a',this.value)">${opt(ca.id)}</select></label>
+      <label style="font-size:12px">contra versión B <select style="${_PPP_INP}" onchange="pppCmpSet('b',this.value)">${opt(cb.id)}</select></label></div>
+      <div style="font-size:11px;color:var(--cream2);margin-bottom:6px">Totales del año ${_pppAnio} de cada corrida (foto del presupuesto al registrar la versión). Diferencia = B − A. Toca un renglón para ver el detalle mes a mes. Los materiales se muestran aparte: los costos y la utilidad del cuadro de resultados no los incluyen.</div>
+      <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:1px solid var(--bdr)">
+        <th style="${th};text-align:left">Concepto</th><th style="${th}">V${ca.version}</th><th style="${th}">V${cb.version}</th><th style="${th}">Diferencia</th><th style="${th}">%</th></tr></thead><tbody>${filas}</tbody></table></div></div>
+    <div class="card"><div style="font-weight:600;margin-bottom:6px">${pmEsc(conc.t)} · mes a mes</div>
+      <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;max-width:640px"><thead><tr style="border-bottom:1px solid var(--bdr)">
+        <th style="${th};text-align:left">Mes</th><th style="${th}">V${ca.version}</th><th style="${th}">V${cb.version}</th><th style="${th}">Diferencia</th><th style="${th};text-align:left"></th></tr></thead><tbody>${filasMes}</tbody></table></div></div>`;
 }
 
 // ── 2. Precios por trimestre ─────────────────────────────────
