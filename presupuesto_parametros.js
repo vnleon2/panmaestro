@@ -34,6 +34,9 @@ const PPP_CONCEPTOS = [
   { k: 'kg', t: 'Producción prevista (kg de masa)', f: 'n1' },
   { k: 'ingresos', t: 'Ingresos por ventas (precio actual sin IVA)', f: 'c', sub: true },
   { k: 'materiales', t: 'Materiales (Compras de materiales)', f: 'c' },
+  { k: 'produccion_un', t: 'Producción presupuestada (unidades, con la política de inventario)', f: 'n' },
+  { k: 'compras_mp', t: 'Compras de materia prima presupuestadas (al precio del trimestre)', f: 'c' },
+  { k: 'costo_std_prod', t: 'Producción presupuestada a costo estándar de fábrica', f: 'c' },
   { k: 'mod', t: 'Mano de obra directa', f: 'c' },
   { k: 'mo_fija', t: 'Mano de obra fija', f: 'c' },
   { k: 'gf_var', t: 'Gastos de fábrica variables', f: 'c' },
@@ -56,6 +59,7 @@ let _pppTri = Math.ceil((new Date().getMonth() + 1) / 3);
 let _pppRev = [], _pppProg = [], _pppPrecios = [], _pppPol = [], _pppPolMp = [];
 let _pppSinTabla = false;
 let _pppSinCorrida = false;     // falta correr sql_presupuesto_corridas.sql
+let _pppSinProd = false;        // falta correr sql_presupuesto_produccion.sql
 let _pppNuevaRev = false;
 let _pppCorridas = [];          // encabezados de pres_corrida
 let _pppCmp = { a: '', b: '', conc: 'total', datos: {}, cargando: false };
@@ -223,8 +227,15 @@ async function pppCargarTodo() {
     _pppCorridas = [];
     if (/42P01|does not exist|relation|schema cache/i.test(e.message || '')) _pppSinCorrida = true; else console.warn('[ppp] pres_corrida', e.message);
   }
+  // Producción y compras de la corrida (entrega 3): si falta su SQL, lo demás sigue funcionando
+  _pppSinProd = false;
+  if (!_pppSinCorrida) {
+    try { await pmDB.get('pres_corrida_prod', {}, 'id&limit=1'); await pmDB.get('pres_corrida_mat', {}, 'id&limit=1'); }
+    catch (e) { if (/42P01|does not exist|relation|schema cache|PGRST205/i.test(e.message || '')) _pppSinProd = true; else console.warn('[ppp] pres_corrida_prod', e.message); }
+  }
   _pppCerr = await pppCerrados();
   _pppCmp.datos = {};
+  _pprUI.datos = {};
 }
 
 let _pppCerr = new Set();     // meses cerrados ('AAAA-MM')
@@ -274,6 +285,7 @@ async function _pppInsertarLotes(tabla, filas) {
 // anterior; los demás se calculan con las cifras de hoy. Si algo falla a medias, se borra la corrida incompleta.
 async function pppGenerarCorrida(rev) {
   if (_pppSinCorrida) return { error: 'Falta correr sql_presupuesto_corridas.sql en Supabase' };
+  if (_pppSinProd) return { error: 'Falta correr sql_presupuesto_produccion.sql en Supabase' };
   if (_pppCorridas.some(c => c.revision_id === rev.id)) return { error: 'Esa versión ya tiene su corrida: es una foto y no se rehace' };
   const e0 = await pppAsegurarCostos();
   if (e0) return { error: e0 };
@@ -291,6 +303,21 @@ async function pppGenerarCorrida(rev) {
     } catch (e) { return { error: 'No se pudo leer la corrida anterior: ' + e.message }; }
   }
   const calcular = calc.meses.filter(ym => !congelar.includes(ym));
+  // Producción y compras de los meses que se calculan (entrega 3). En una review, el inventario con que arranca el primer mes
+  // calculado es el inventario final del último mes congelado de la versión anterior.
+  const e1 = await pprAsegurar();
+  if (e1) return { error: e1 };
+  let semilla = null;
+  if (calcular.length && congelar.length && prevCor) {
+    const ymPrev = pppSumarMes(calcular[0], -1);
+    if (congelar.includes(ymPrev)) {
+      try { semilla = await pprSemillaDe(prevCor.id, ymPrev); }
+      catch (e) { return { error: 'No se pudo leer la producción de la corrida anterior: ' + e.message }; }
+    }
+  }
+  const pr = pprCalcular(rev.anio, calcular, semilla);
+  if (pr.error) return pr;
+  calcular.forEach(ym => Object.assign(calc.valores[ym], pr.valores[ym]));
   let cabId = null;
   try {
     const cab = await pmDB.insert('pres_corrida', { revision_id: rev.id, anio: rev.anio, version: rev.version, periodo: calc.periodo || null, meses_congelados: congelar.length });
@@ -301,7 +328,9 @@ async function pppGenerarCorrida(rev) {
     await _pppInsertarLotes('pres_corrida_mes', pppFilasMes(cabId, calcular, calc.valores));
     await _pppInsertarLotes('pres_corrida_venta', calc.ventas.filter(v => !congelar.includes(v.ym)).map(v => ({
       corrida_id: cabId, mes: pppFechaMes(v.ym), producto_id: v.producto_id, codigo: v.codigo, nombre: v.nombre, unidades: v.unidades, congelado: false })));
-    return { ok: true, congelados: congelar.length, calculados: calcular.length, sinPrevia: rev.tipo === 'revision' && !prevCor };
+    await _pppInsertarLotes('pres_corrida_prod', pprFilasProd(cabId, pr.R, pr.prods, calcular, pr.semilla, pppFechaMes));
+    await _pppInsertarLotes('pres_corrida_mat', pprFilasMat(cabId, pr.compras, pppFechaMes));
+    return { ok: true, avisos: pr.avisos, congelados: congelar.length, calculados: calcular.length, sinPrevia: rev.tipo === 'revision' && !prevCor };
   } catch (e) {
     if (cabId) { try { await pmDB.hardDelete('pres_corrida', cabId); } catch (e2) { console.warn('[ppp] limpiar corrida incompleta', e2.message); } }
     return { error: e.message };
@@ -339,9 +368,9 @@ function pppRender() {
   }
   const tab = (k, t) => `<button class="btn btn-sm ${_pppTab === k ? 'btn-gold' : 'btn-out'}" onclick="pppSetTab('${k}')">${t}</button>`;
   const anio = `<label style="font-size:12px">Año <input type="number" value="${_pppAnio}" min="2000" max="2100" style="width:80px;${_PPP_INP}" onchange="pppSetAnio(this.value)"></label>`;
-  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
+  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'prod' ? _pppHtmlProd() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
   el.innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
+      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('prod', '🏭 Producción y compras')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
       <span style="flex:1"></span>${_pppTab === 'pol' ? '' : anio}
     </div>${cuerpo}`;
 }
@@ -445,7 +474,7 @@ async function pppGuardarRev() {
 }
 
 function pppAvisoCorrida(ver, r) {
-  if (r && r.ok) pmToast('V' + ver + ' guardada con su corrida ✓ (' + r.calculados + ' mes' + (r.calculados === 1 ? '' : 'es') + ' calculados' + (r.congelados ? ', ' + r.congelados + ' congelados' : '') + ')' + (r.sinPrevia ? '. No había corrida de la versión anterior: los meses previos salieron con las cifras de hoy' : ''), 'ok', 6000);
+  if (r && r.ok) pmToast('V' + ver + ' guardada con su corrida ✓ (' + r.calculados + ' mes' + (r.calculados === 1 ? '' : 'es') + ' calculados' + (r.congelados ? ', ' + r.congelados + ' congelados' : '') + ')' + (r.sinPrevia ? '. No había corrida de la versión anterior: los meses previos salieron con las cifras de hoy' : '') + (r.avisos && r.avisos.length ? '. Ojo: ' + r.avisos.join('; ') : ''), 'ok', 9000);
   else pmToast('V' + ver + ' quedó registrada, pero sin corrida: ' + ((r && r.error) || 'error desconocido') + '. Puedes guardarla luego con «Guardar corrida».', 'err', 8000);
 }
 
