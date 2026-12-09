@@ -297,10 +297,10 @@ function _pppHtmlPre() {
   }).join('');
   return `<div class="card">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px"><div style="font-weight:600">Precios de compra · ${_pppAnio}</div> ${tabs}<span style="flex:1"></span>
-        <button class="btn btn-out btn-sm" onclick="pppRellenar('maestro')">Rellenar vacíos con el precio actual</button>
+        <button class="btn btn-out btn-sm" onclick="pppTraerMaestro()">⬇ Traer precios del maestro a T${_pppTri}</button>
         <button class="btn btn-out btn-sm" onclick="pppRellenar('anterior')">Rellenar vacíos con T${ant.tri} ${ant.anio}</button>
         <button class="btn btn-gold btn-sm" onclick="pppGuardarPrecios()">Guardar T${_pppTri}</button></div>
-      <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">El precio se fija una vez por trimestre: «precio» es lo que cuestan «cantidad» gramos (como en el maestro de ingredientes). Compras de materiales valora cada mes con el precio de su trimestre; si no hay, usa el último trimestre fijado y, si no, el precio actual del maestro. Las columnas ₡/kg son solo de lectura.</div>
+      <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">El precio del trimestre es el estándar (presupuesto y variaciones de compra) y solo cambia aquí; el maestro de ingredientes sigue siendo el precio vigente para lo demás. El precio se fija una vez por trimestre: «precio» es lo que cuestan «cantidad» gramos (como en el maestro de ingredientes). Compras de materiales valora cada mes con el precio de su trimestre; si no hay, usa el último trimestre fijado y, si no, el precio actual del maestro. Las columnas ₡/kg son solo de lectura.</div>
       <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:1px solid var(--bdr)">
         <th style="${th};text-align:left">Materia prima</th><th style="${th}">₡/kg maestro</th><th style="${th}">₡/kg T${ant.tri} ${ant.anio}</th>
         <th style="${th}">Precio T${_pppTri}</th><th style="${th}">Cantidad (g)</th><th style="${th}">₡/kg T${_pppTri}</th><th style="${th}">Var. vs T${ant.tri}</th></tr></thead>
@@ -316,6 +316,24 @@ function pppRellenar(modo) {
     if (modo === 'maestro' && g.price > 0 && g.qty > 0) { pr.value = g.price; qt.value = g.qty; }
     if (modo === 'anterior') { const fa = _pppFilaPre(g.nombre, ant.anio, ant.tri); if (fa) { pr.value = Number(fa.precio); qt.value = Number(fa.qty); } }
   });
+}
+
+// Acto voluntario: toma los precios que hay HOY en el maestro de ingredientes y los fija como estándar del trimestre
+// elegido (año y trimestre en pantalla). Pide confirmación; si el trimestre ya tenía precios, los reemplaza.
+async function pppTraerMaestro() {
+  const lista = _pppIngs().filter(g => g.price > 0 && g.qty > 0);
+  if (!lista.length) { pmToast('El maestro de ingredientes no tiene precios', 'err'); return; }
+  const ya = lista.map(g => _pppFilaPre(g.nombre, _pppAnio, _pppTri)).filter(Boolean);
+  const msg = 'Fijar el precio estándar de T' + _pppTri + ' ' + _pppAnio + ' con lo que hoy está en el maestro de ingredientes.\n\n' +
+    lista.length + ' materias primas.' + (ya.length ? '\n' + ya.length + ' ya tienen precio en este trimestre y se reemplazan.' : '') +
+    '\n\nA partir de aquí el precio del trimestre solo cambia desde esta pantalla.\n¿Confirmas?';
+  if (!confirm(msg)) return;
+  try {
+    if (ya.length) await pmDB.hardDeleteMany('pres_precio_mp', ya.map(f => f.id));
+    await pmDB.insert('pres_precio_mp', lista.map(g => ({ ingrediente: g.nombre, anio: _pppAnio, trimestre: _pppTri, precio: g.price, qty: g.qty })), false);
+    pmToast('T' + _pppTri + ' ' + _pppAnio + ' fijado con ' + lista.length + ' precios del maestro ✓');
+    await pppCargarTodo(); pppRender();
+  } catch (e) { pmToast('No se pudo fijar el trimestre: ' + e.message, 'err'); await pppCargarTodo(); pppRender(); }
 }
 
 async function pppGuardarPrecios() {
