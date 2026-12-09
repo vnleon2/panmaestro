@@ -540,3 +540,9 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 ### Precios congelados en pedidos (sql_precios_congelados.sql)
 - El monto de un pedido ya hecho (y su factura) no cambia al cambiar el catálogo o el portafolio: cada línea guarda su precio (`pedido_lineas.precio_applied` ⇄ `l.precio` local). `pmSubtotalPan/Gall`, la emisión de factura y los reportes usan `pmPrecioLineaPan/Gall(l)`; el precio de catálogo solo es respaldo de líneas viejas sin precio. Editar una línea solo la reprecia si cambia el producto.
 - SQL (pendiente de aplicar en producción hasta el visto bueno del servidor): `pedidos.total` de Pan/Galleta se completa y se mantiene por trigger, y un candado impide cambiar `precio_applied` de un pedido con factura emitida.
+
+## Políticas y parámetros del presupuesto (presupuesto_parametros.js, prefijo `ppp`)
+- Pantalla `pg-pres-param` en Finanzas → Módulo de presupuesto. SQL: `sql_presupuesto_parametros.sql` (`pres_revision`, `pres_review_prog`, `pres_precio_mp`, `pres_politica`, `pres_politica_mp`).
+- **Budget review**: constancia de versiones por año (V1 original, V2…), con componentes revisados, mes desde el que rige y nota. La decisión es gerencial: el sistema no valida ni aprueba. Anular conserva el número y el motivo. Calendario de reviews programadas. (Todavía no copia ni congela las matrices: eso va en la siguiente entrega.)
+- **Precios de materias primas por trimestre** (`pres_precio_mp`): precio y cantidad en gramos, como el maestro de ingredientes. `pppCpgMes(nombre, 'AAAA-MM', cpgMaestro)` devuelve el ₡/g del trimestre del mes; si no hay, el último trimestre fijado (hasta 8 atrás); si no, el del maestro. Lo usa `costos_compras.js` (Compras de materiales) para valorar cada mes.
+- **Políticas**: días de cobro, de pago, efectivo mínimo, frecuencia de review, inventario de materias primas por defecto y por material (`pres_politica_mp`). Aún no alimentan otros presupuestos.

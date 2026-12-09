@@ -112,6 +112,7 @@
         <button class="ntab" data-tab="pg-cont-bal" onclick="showTab('pg-cont-bal');pmCloseNav()">⚖️ Balance de comprobación</button>
         <div class="drop-h">Módulo de presupuesto (consulta)</div>
         <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()">🗂 Presupuesto maestro</button>
+        <button class="ntab" data-tab="pg-pres-param" onclick="showTab('pg-pres-param');pmCloseNav()">📐 Políticas y parámetros</button>
         <button class="ntab" data-tab="pg-costos-compras" onclick="showTab('pg-costos-compras');pmCloseNav()">🛒 Compras de materiales</button>
         <button class="ntab" data-tab="pg-costos-nomest" onclick="showTab('pg-costos-nomest');pmCloseNav()">👷 Nómina estimada</button>
         <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
@@ -1621,6 +1622,12 @@
   <div id="ihr-main"></div>
 </div>
 
+<div class="page" id="pg-pres-param">
+  <div class="pg-title">📐 Políticas y parámetros del presupuesto</div>
+  <div class="pg-sub">Budget reviews (versiones y calendario), precios de materias primas por trimestre y políticas de inventario, cobro y pago</div>
+  <div id="ppp-main"></div>
+</div>
+
 <div class="page" id="pg-presupuesto">
   <div class="pg-title">🗂 Presupuesto maestro</div>
   <div class="pg-sub">Los presupuestos en su orden, de las ventas a los estados financieros — consulta: cada uno lo fija su departamento fuente</div>
@@ -2783,7 +2790,7 @@
 <script src="reporte_produccion.js?v=20261201c"></script>
 <script src="cierre_mes.js?v=20261201a"></script>
 <script src="listado_produccion.js?v=20261205a"></script>
-<script src="costos_compras.js?v=20261207m"></script>
+<script src="costos_compras.js?v=20261209a"></script>
 <script src="caja.js?v=20261208e"></script>
 <script src="contabilidad.js?v=20261208d"></script>
 <script src="costos_gasbud.js?v=20261114f"></script>
@@ -2797,6 +2804,7 @@
 <script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261129a"></script>
+<script src="presupuesto_parametros.js?v=20261209a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="inventario.js?v=20261208f"></script>

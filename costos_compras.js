@@ -89,8 +89,16 @@ function cstComCalcular() {
     });
   });
   const filas = Array.from(ings.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  const costoMes = meses.map((m, i) => filas.reduce((a, f) => a + f.g[i] * f.cpg, 0));
-  const sinPrecio = filas.filter(f => !(f.cpg > 0));
+  // Precio de cada mes: el fijado para su trimestre (Políticas y parámetros del presupuesto); si no hay, el último
+  // trimestre fijado antes y, si tampoco, el precio actual del maestro (f.cpg).
+  const conTri = typeof pppCpgMes === 'function';
+  filas.forEach(f => {
+    f.cpgMes = meses.map(m => conTri ? pppCpgMes(f.nombre, m, f.cpg) : { cpg: f.cpg, origen: 'maestro' });
+    f.variaPrecio = f.cpgMes.some(x => x.cpg !== f.cpgMes[0].cpg);
+    f.dePrecioTri = f.cpgMes.some(x => x.origen !== 'maestro');
+  });
+  const costoMes = meses.map((m, i) => filas.reduce((a, f) => a + f.g[i] * f.cpgMes[i].cpg, 0));
+  const sinPrecio = filas.filter(f => f.cpgMes.every(x => !(x.cpg > 0)));
   return { meses, filas, costoMes, sinReceta, sinPrecio };
 }
 
@@ -100,6 +108,7 @@ async function cstComInit() {
   if (!/^\d{4}-\d{2}$/.test(_cstBudInicio)) _cstBudInicio = _cstBudMesHoy();
   if (!(await cstBudAsegurarCostos())) return;
   await cstBudCargarDatos();
+  if (typeof pppCargarPrecios === 'function') { try { await pppCargarPrecios(); } catch (e) { console.warn('[cstComInit] precios por trimestre', e.message); } }
   const ini = document.getElementById('cstcom-inicio');
   if (ini) ini.value = _cstBudInicio;
   cstComRender();
@@ -123,11 +132,12 @@ function cstComRender() {
   const th = 'padding:6px 8px;text-align:right;font-size:11px;white-space:nowrap';
   const td = 'padding:4px 8px;text-align:right';
   const fmtV = (g, cpg) => vkg ? (g > 0 ? _cstNum(g / 1000, 2) : '—') : (g > 0 && cpg > 0 ? cstMoney(g * cpg, 0) : '—');
+  const hayTri = r.filas.some(f => f.dePrecioTri);
   const totalAnio = r.costoMes.reduce((a, x) => a + x, 0);
   const stat = (t, v, s) => `<div class="stat"><div class="stat-lbl">${t}</div><div class="stat-val" style="font-size:17px">${v}</div>${s ? `<div class="stat-sub">${s}</div>` : ''}</div>`;
   const mayor = r.costoMes.reduce((b, x, i) => x > b.v ? { v: x, i } : b, { v: 0, i: 0 });
   const stats = document.getElementById('cstcom-stats');
-  if (stats) stats.innerHTML = stat('Materiales del año', cstMoney(totalAnio, 0), 'al precio actual de cada ingrediente') +
+  if (stats) stats.innerHTML = stat('Materiales del año', cstMoney(totalAnio, 0), (hayTri ? 'al precio fijado de cada trimestre' : 'al precio actual de cada ingrediente')) +
     stat('Promedio mensual', cstMoney(totalAnio / 12, 0), '') +
     stat('Mes de más compra', mayor.v > 0 ? cstMoney(mayor.v, 0) : '—', mayor.v > 0 ? _cstBudMesTxt(r.meses[mayor.i]) : '') +
     stat('Ingredientes', String(r.filas.length), 'distintos en el año');
@@ -135,7 +145,7 @@ function cstComRender() {
   if (av) {
     const L = [];
     if (r.sinReceta.length) L.push(`⚠ ${r.sinReceta.length} producto${r.sinReceta.length === 1 ? '' : 's'} del Budget no entra${r.sinReceta.length === 1 ? '' : 'n'} en las compras: ${r.sinReceta.map(x => x.p.nombre + ' (' + x.motivo + ')').join(', ')}`);
-    if (r.sinPrecio.length) L.push(`⚠ Sin precio en el maestro de ingredientes (su costo sale en cero): ${r.sinPrecio.map(f => f.nombre).join(', ')}`);
+    if (r.sinPrecio.length) L.push(`⚠ Sin precio en el maestro de ingredientes ni fijado por trimestre (su costo sale en cero): ${r.sinPrecio.map(f => f.nombre).join(', ')}`);
     av.innerHTML = L.length ? `<div class="card" style="border-color:var(--amber,#B45309)">${L.map(x => `<div style="font-size:12px;margin:3px 0">${pmEsc(x)}</div>`).join('')}</div>` : '';
   }
   let html = `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="border-bottom:1px solid var(--bdr)"><th style="${th};text-align:left">Ingrediente</th>` +
@@ -144,8 +154,9 @@ function cstComRender() {
   r.filas.forEach(f => {
     const tot = f.g.reduce((a, x) => a + x, 0);
     html += `<tr style="border-bottom:1px solid var(--bdr)"><td style="padding:4px 8px;text-align:left">${pmEsc(f.nombre)}</td>` +
-      f.g.map(g => `<td style="${td}">${fmtV(g, f.cpg)}</td>`).join('') +
-      `<td style="${td};font-weight:700">${fmtV(tot, f.cpg)}</td><td style="${td}">${f.cpg > 0 ? cstMoney(f.cpg * 1000, 2) : '—'}</td></tr>`;
+      f.g.map((g, i) => `<td style="${td}">${fmtV(g, f.cpgMes[i].cpg)}</td>`).join('') +
+      `<td style="${td};font-weight:700">${vkg ? fmtV(tot, 0) : (tot > 0 ? cstMoney(f.g.reduce((a, g, i) => a + g * f.cpgMes[i].cpg, 0), 0) : '—')}</td>` +
+      `<td style="${td}" ${f.variaPrecio ? 'title="El precio cambia de un trimestre a otro: se muestra el del primer mes"' : ''}>${f.cpgMes[0].cpg > 0 ? cstMoney(f.cpgMes[0].cpg * 1000, 2) + (f.variaPrecio ? ' *' : '') : '—'}</td></tr>`;
   });
   html += `<tr style="font-weight:700"><td style="padding:6px 8px;text-align:left">Total materiales (₡)</td>` +
     r.costoMes.map(x => `<td style="${td}">${x > 0 ? cstMoney(x, 0) : '—'}</td>`).join('') + `<td style="${td}">${cstMoney(totalAnio, 0)}</td><td></td></tr></tbody></table></div>`;
