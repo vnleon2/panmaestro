@@ -101,6 +101,26 @@ function pprValorStd(prods, prod, meses, stdPz) {
   return { valorMes, sinCosto };
 }
 
+// ABC de compras: ingredientes de mayor a menor valor. Clase A = los que reúnen el primer 80 % del gasto (el que cruza el corte entra en A),
+// B = hasta el 95 %, C = el resto. Los que no tienen valor (sin precio, como el agua) no entran: van aparte en `sin`.
+// filas: [{ n, g, v }]  →  { filas: [{ n, g, v, pct, acum, clase }], sin, total, res: { A|B|C: { n, v, pct } } }
+function pprAbc(filas, cortes) {
+  const ca = (cortes && cortes[0]) || 80, cb = (cortes && cortes[1]) || 95;
+  const con = filas.filter(f => f.v > 0).sort((a, b) => b.v - a.v || a.n.localeCompare(b.n, 'es'));
+  const sin = filas.filter(f => !(f.v > 0)).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+  const total = con.reduce((a, f) => a + f.v, 0);
+  let acum = 0;
+  const out = con.map(f => {
+    const antes = total > 0 ? acum / total * 100 : 0;
+    acum += f.v;
+    return Object.assign({}, f, { pct: total > 0 ? f.v / total * 100 : 0, acum: total > 0 ? acum / total * 100 : 0, clase: antes < ca ? 'A' : antes < cb ? 'B' : 'C' });
+  });
+  const res = { A: { n: 0, v: 0, pct: 0 }, B: { n: 0, v: 0, pct: 0 }, C: { n: 0, v: 0, pct: 0 } };
+  out.forEach(f => { res[f.clase].n++; res[f.clase].v += f.v; });
+  Object.keys(res).forEach(k => { res[k].pct = total > 0 ? res[k].v / total * 100 : 0; });
+  return { filas: out, sin, total, res };
+}
+
 // ═══════════════════════════════════════════════════════════
 // CÁLCULO CON LOS DATOS CARGADOS
 // ═══════════════════════════════════════════════════════════
@@ -232,7 +252,32 @@ function _pppHtmlProd() {
   const num = (v, d) => v ? Number(v).toLocaleString('es-CR', { maximumFractionDigits: d || 0 }) : '—';
   const btn = (k, t) => `<button class="btn btn-sm ${V === k ? 'btn-gold' : 'btn-out'}" onclick="pprSetVista('${k}')">${t}</button>`;
   let cuerpo = '';
-  if (V === 'mat' || V === 'matcr') {
+  if (V === 'abc') {
+    const por = new Map();
+    D.mat.forEach(x => {
+      const f = por.get(x.ingrediente) || { n: x.ingrediente, g: 0, v: 0 };
+      f.g += Number(x.gramos) || 0; f.v += Number(x.valor) || 0;
+      por.set(x.ingrediente, f);
+    });
+    const A = pprAbc(Array.from(por.values()));
+    const col = { A: '#B91C1C', B: '#B45309', C: '#64748B' };
+    const pc = v => v.toLocaleString('es-CR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+    const tarj = ['A', 'B', 'C'].map(k => `<div style="flex:1;min-width:150px;border:1px solid #E2E8F0;border-left:4px solid ${col[k]};border-radius:6px;padding:8px 10px">
+        <div style="font-weight:700;color:${col[k]}">Clase ${k}</div><div style="font-size:12px"><b>${A.res[k].n}</b> ingrediente${A.res[k].n === 1 ? '' : 's'}</div>
+        <div style="font-size:12px"><b>${pc(A.res[k].pct)}</b> del gasto · ${_pppFmt(A.res[k].v, 'c')}</div></div>`).join('');
+    cuerpo = `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">${tarj}</div>
+      <table style="border-collapse:collapse;width:100%"><thead><tr>
+        <th style="${CEL};text-align:right;${HEAD}">#</th><th style="${CEL};text-align:left;${HEAD}">Ingrediente</th><th style="${CEL};text-align:center;${HEAD}">Clase</th>
+        <th style="${CEL};text-align:right;${HEAD}">Total año (g)</th><th style="${CEL};text-align:right;${HEAD}">₡ por kg (prom.)</th><th style="${CEL};text-align:right;${HEAD}">Valor (₡)</th>
+        <th style="${CEL};text-align:right;${HEAD}">% del gasto</th><th style="${CEL};text-align:right;${HEAD}">% acumulado</th></tr></thead><tbody>
+      ${A.filas.map((f, i) => `<tr><td style="${CEL}${MONO};color:var(--cream2)">${i + 1}</td><td style="${CEL};white-space:nowrap">${pmEsc(f.n)}</td>
+        <td style="${CEL};text-align:center;font-weight:700;color:${col[f.clase]}">${f.clase}</td><td style="${CEL}${MONO}">${num(f.g, 0)}</td>
+        <td style="${CEL}${MONO}">${f.g > 0 ? _pppFmt(f.v / f.g * 1000, 'c') : '—'}</td><td style="${CEL}${MONO};font-weight:600">${_pppFmt(f.v, 'c')}</td>
+        <td style="${CEL}${MONO}">${pc(f.pct)}</td><td style="${CEL}${MONO}">${pc(f.acum)}</td></tr>`).join('') || `<tr><td colspan="8" style="padding:14px;color:var(--cream2)">Esta corrida no tiene materiales con valor.</td></tr>`}
+      <tr style="background:#F1F5F9;font-weight:700"><td style="${CEL}"></td><td style="${CEL}">Total</td><td style="${CEL}"></td><td style="${CEL}${MONO}">${num(A.filas.reduce((a, f) => a + f.g, 0), 0)}</td><td style="${CEL}"></td><td style="${CEL}${MONO}">${_pppFmt(A.total, 'c')}</td><td style="${CEL}${MONO}">100,0 %</td><td style="${CEL}"></td></tr></tbody></table>
+      ${A.sin.length ? `<div style="font-size:11px;color:var(--cream2);margin-top:8px">Sin precio (no suman al gasto): ${A.sin.map(f => pmEsc(f.n) + ' (' + num(f.g, 0) + ' g)').join(', ')}.</div>` : ''}
+      <div style="font-size:11px;color:var(--cream2);margin-top:6px">Clase A: los ingredientes que reúnen el primer 80 % del gasto en materias primas; B, hasta el 95 %; C, el resto. Son los que conviene negociar primero cuando se fijan los precios del trimestre.</div>`;
+  } else if (V === 'mat' || V === 'matcr') {
     const por = new Map();
     D.mat.forEach(x => {
       const ym = String(x.mes).slice(0, 7), i = meses.indexOf(ym);
@@ -265,7 +310,7 @@ function _pppHtmlProd() {
   const opt = cors.map(c => `<option value="${c.id}" ${c.id === cor.id ? 'selected' : ''}>V${c.version}${c.version === 1 ? ' · original' : ''} · ${_pppFecha(String(c.created_at).slice(0, 10))}</option>`).join('');
   return `<div class="card"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
       <label style="font-size:12px">Versión <select style="${_PPP_INP}" onchange="pprSetCor(this.value)">${opt}</select></label>
-      ${btn('prod', 'Producción (un)')} ${btn('ven', 'Ventas (un)')} ${btn('inv', 'Inventario final (un)')} ${btn('mat', 'Materiales (g)')} ${btn('matcr', 'Materiales (₡)')}
+      ${btn('prod', 'Producción (un)')} ${btn('ven', 'Ventas (un)')} ${btn('inv', 'Inventario final (un)')} ${btn('mat', 'Materiales (g)')} ${btn('matcr', 'Materiales (₡)')} ${btn('abc', '📊 ABC de compras')}
       <span style="flex:1"></span>${pmOrdenSelHTML('matriz', 'codigo', 'pprOrden')}</div>
     <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12px;margin-bottom:8px">
       <div><span style="color:var(--cream2)">Unidades a producir en el año</span><br><b>${_pppFmt(T.produccion_un, 'n')}</b></div>
