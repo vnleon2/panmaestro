@@ -147,7 +147,10 @@ function pppConceptosMes(c, unidades, materiales) {
   // La nómina es estrictamente variable: en el presupuesto entra la mano de obra directa (minutos estándar de las
   // rutas × tarifa) y la de apoyo (mantenimiento), que es gasto de fábrica. No se presupuesta la producción no
   // absorbida, la ociosa ni la nómina fija de venta, mercadeo y administración.
-  const fija = n(c.moFija), ap = n(c.apoyo), nv = n(c.nomVen), nm = n(c.nomMer), na = n(c.nomAdm);
+  // El mantenimiento (apoyo) también es variable: se mueve con la producción en la proporción de tiempo del reparto de Personal
+  // (horas de apoyo ÷ horas de producción) aplicada a la mano de obra directa del mes.
+  const prodNom = n(c.prodNom);
+  const fija = n(c.moFija), ap = prodNom > 0 ? n(c.mod) * n(c.apoyo) / prodNom : 0, nv = n(c.nomVen), nm = n(c.nomMer), na = n(c.nomAdm);
   const quita = fija + nv + nm + na - ap;   // lo que se saca del cálculo de Costos
   return {
     unidades: n(unidades), kg: n(c.kg), ingresos: n(c.ingresos), materiales: m,
