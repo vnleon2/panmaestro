@@ -24,7 +24,8 @@ const PPP_COMPONENTES = ['Ventas', 'Nómina', 'Gastos de fábrica', 'Gastos de v
 const PPP_POLITICAS = [
   { k: 'review_meses', t: 'Frecuencia habitual de la budget review', u: 'meses', ayuda: 'Por práctica suele ser semestral (6). Solo orienta el calendario.' },
   { k: 'cxc_dias', t: 'Días de cobro (cuentas por cobrar)', u: 'días', ayuda: 'Hoy se vende al contado: 0.' },
-  { k: 'cxp_dias', t: 'Días de pago a proveedores (cuentas por pagar)', u: 'días', ayuda: 'Hoy las compras son al contado: 0.' },
+  { k: 'cxp_dias', t: 'Días de pago a proveedores (cuentas por pagar)', u: 'días', ayuda: 'Se aplica a las compras de materias primas (la nómina y los gastos se pagan en el mes). Hoy las compras son al contado: 0.' },
+  { k: 'caja_inicial', t: 'Caja al inicio del año del presupuesto', u: '₡', ayuda: 'Saldo de caja con que arranca el flujo de caja presupuestado de enero. Vacío = 0.' },
   { k: 'efectivo_min', t: 'Efectivo mínimo a mantener', u: '₡', ayuda: 'Colchón de caja que el flujo de caja presupuestado debe respetar.' },
   { k: 'inv_mp_dias', t: 'Inventario de materias primas por defecto', u: 'días', ayuda: 'Se aplica a las materias primas que no tengan su propia política abajo.' }
 ];
@@ -48,7 +49,15 @@ const PPP_CONCEPTOS = [
   { k: 'gastos', t: 'Total gastos (venta, mercadeo y administración)', f: 'c', sub: true },
   { k: 'total', t: 'Total costos y gastos (sin materiales)', f: 'c', sub: true },
   { k: 'utilidad', t: 'Utilidad del cuadro de resultados (sin materiales)', f: 'c', sub: true },
-  { k: 'utilidad_mat', t: 'Utilidad después de materiales', f: 'c', sub: true }
+  { k: 'utilidad_mat', t: 'Utilidad después de materiales', f: 'c', sub: true },
+  { k: 'depreciacion', t: 'Depreciación incluida en los costos (no sale de caja)', f: 'c' },
+  { k: 'cf_cobros', t: 'Caja · Cobros de ventas', f: 'c' },
+  { k: 'cf_pago_mp', t: 'Caja · Pagos de materias primas', f: 'c' },
+  { k: 'cf_pago_op', t: 'Caja · Pagos de nómina y gastos (sin depreciación)', f: 'c' },
+  { k: 'cf_flujo', t: 'Caja · Flujo neto del año (throughput de caja)', f: 'c', sub: true },
+  { k: 'cf_caja_ini', t: 'Caja · Saldo al inicio del año', f: 'c', saldo: 'ini' },
+  { k: 'cf_caja_fin', t: 'Caja · Saldo al cierre del año', f: 'c', sub: true, saldo: 'fin' },
+  { k: 'cf_min', t: 'Caja · Efectivo mínimo (política)', f: 'c', saldo: 'fin' }
 ];
 const _PPP_INP = 'padding:5px 8px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:12px';
 const _PPP_CEL = 'padding:4px 8px;border-bottom:1px solid #E2E8F0;font-size:12px';
@@ -166,9 +175,21 @@ function pppMinRige(cerrados, anio) {
 
 // Total del año por concepto
 function pppTotales(filas) {
-  const t = {};
+  const t = {}, por = {};
   PPP_CONCEPTOS.forEach(c => { t[c.k] = 0; });
-  (filas || []).forEach(f => { if (t[f.concepto] !== undefined) t[f.concepto] += Number(f.monto) || 0; });
+  (filas || []).forEach(f => {
+    if (t[f.concepto] === undefined) return;
+    const m = String(f.mes).slice(0, 7);
+    por[f.concepto] = por[f.concepto] || {};
+    por[f.concepto][m] = (por[f.concepto][m] || 0) + (Number(f.monto) || 0);
+  });
+  // Los saldos (caja inicial, caja al cierre, efectivo mínimo) no se suman: valen el primer o el último mes
+  PPP_CONCEPTOS.forEach(c => {
+    const o = por[c.k];
+    if (!o) return;
+    const ms = Object.keys(o).sort();
+    t[c.k] = c.saldo === 'ini' ? o[ms[0]] : c.saldo === 'fin' ? o[ms[ms.length - 1]] : ms.reduce((a, m) => a + o[m], 0);
+  });
   return t;
 }
 
@@ -272,6 +293,8 @@ function pppCalcularAnio(anio) {
         if (u > 0) { un += u; ventas.push({ ym, producto_id: p.id, codigo: p.codigo || '', nombre: p.nombre || '', unidades: u }); }
       });
       valores[ym] = pppConceptosMes(r.cols[i], un, com.costoMes[i]);
+      try { valores[ym].depreciacion = typeof cstActDepPorDepto === 'function' ? Object.values(cstActDepPorDepto(ym) || {}).reduce((a, x) => a + (Number(x) || 0), 0) : 0; }
+      catch (e) { valores[ym].depreciacion = 0; }
     });
     return { meses: r.meses, valores, ventas, periodo: r.per && typeof _cstPerTxt === 'function' ? _cstPerTxt(r.per) : '' };
   } finally { _cstBudInicio = ini; _cstRbPrecio = pr; }
@@ -318,6 +341,21 @@ async function pppGenerarCorrida(rev) {
   const pr = pprCalcular(rev.anio, calcular, semilla);
   if (pr.error) return pr;
   calcular.forEach(ym => Object.assign(calc.valores[ym], pr.valores[ym]));
+  // Flujo de caja (entrega 4): los meses anteriores (congelados) aportan sus ingresos y compras para los desfases y su saldo de caja
+  let hist = {}, cajaPrev = null;
+  if (calcular.length && congelar.length && prevCor) {
+    try {
+      const fm = (await pmDB.get('pres_corrida_mes', { corrida_id: prevCor.id }, 'mes,concepto,monto&limit=3000')) || [];
+      const ymPrev = pppSumarMes(calcular[0], -1);
+      fm.forEach(x => {
+        const ym = String(x.mes).slice(0, 7);
+        if ((x.concepto === 'ingresos' || x.concepto === 'compras_mp') && congelar.includes(ym)) { hist[ym] = hist[ym] || {}; hist[ym][x.concepto] = Number(x.monto) || 0; }
+        if (x.concepto === 'cf_caja_fin' && ym === ymPrev) cajaPrev = Number(x.monto) || 0;
+      });
+    } catch (e) { return { error: 'No se pudo leer la caja de la corrida anterior: ' + e.message }; }
+  }
+  const cfl = ppcFlujo(calcular, calc.valores, hist, ppcPoliticas(_pppPol), cajaPrev, pppSumarMes);
+  calcular.forEach(ym => Object.assign(calc.valores[ym], cfl[ym]));
   let cabId = null;
   try {
     const cab = await pmDB.insert('pres_corrida', { revision_id: rev.id, anio: rev.anio, version: rev.version, periodo: calc.periodo || null, meses_congelados: congelar.length });
@@ -368,9 +406,9 @@ function pppRender() {
   }
   const tab = (k, t) => `<button class="btn btn-sm ${_pppTab === k ? 'btn-gold' : 'btn-out'}" onclick="pppSetTab('${k}')">${t}</button>`;
   const anio = `<label style="font-size:12px">Año <input type="number" value="${_pppAnio}" min="2000" max="2100" style="width:80px;${_PPP_INP}" onchange="pppSetAnio(this.value)"></label>`;
-  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'prod' ? _pppHtmlProd() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
+  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'prod' ? _pppHtmlProd() : _pppTab === 'caja' ? _pppHtmlCaja() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
   el.innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('prod', '🏭 Producción y compras')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
+      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('prod', '🏭 Producción y compras')} ${tab('caja', '💵 Flujo de caja')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
       <span style="flex:1"></span>${_pppTab === 'pol' ? '' : anio}
     </div>${cuerpo}`;
 }
