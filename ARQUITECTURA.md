@@ -558,3 +558,6 @@ Solo cambia el menú (index.html); no se tocan tablas ni pantallas. Regla: cada 
 
 ### Nómina estrictamente variable (presupuesto)
 En la corrida de presupuesto la nómina es la mano de obra directa (minutos estándar de las rutas × tarifa) más la de apoyo (mantenimiento, gasto de fábrica), guardada en `mo_fija` (etiqueta «Mano de obra indirecta»). No se presupuesta la producción no absorbida, la ociosa ni la nómina fija de venta, mercadeo y administración (`pppConceptosMes`). La pantalla Resultados presupuestarios de Costos no cambia.
+
+### Mes que pasa, mes que no se cambia (presupuesto)
+El budget de ventas y el gasto fijo presupuestado de un mes anterior al actual (hora de Costa Rica) quedan en solo lectura: celdas deshabilitadas (`cstBudMesBloqueado`) y trigger `bloquear_mes_pasado_presupuesto` en `cost_budget_venta` y `cost_gasto_budget` (sql_presupuesto_bloqueo_meses.sql). Para lo que viene se usa una budget review. El rolling forecast no se bloquea por calendario, solo por cierre de mes.
