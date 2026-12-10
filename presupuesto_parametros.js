@@ -39,7 +39,7 @@ const PPP_CONCEPTOS = [
   { k: 'compras_mp', t: 'Compras de materia prima presupuestadas (al precio del trimestre)', f: 'c' },
   { k: 'costo_std_prod', t: 'Producción presupuestada a costo estándar de fábrica', f: 'c' },
   { k: 'mod', t: 'Mano de obra directa', f: 'c' },
-  { k: 'mo_fija', t: 'Mano de obra fija', f: 'c' },
+  { k: 'mo_fija', t: 'Mano de obra indirecta (mantenimiento)', f: 'c' },
   { k: 'gf_var', t: 'Gastos de fábrica variables', f: 'c' },
   { k: 'gf_fijo', t: 'Gastos de fábrica fijos (con depreciación)', f: 'c' },
   { k: 'costo_prod', t: 'Subtotal costos de producción (sin materiales)', f: 'c', sub: true },
@@ -144,15 +144,16 @@ function pppSumarMes(ym, n) {
 function pppConceptosMes(c, unidades, materiales) {
   const m = Number(materiales) || 0;
   const n = v => Number(v) || 0;
-  // La nómina es estrictamente variable: en el presupuesto solo entra la mano de obra directa (minutos estándar de
-  // las rutas × tarifa). La mano de obra fija (producción no absorbida, ociosa, apoyo) y la nómina fija de venta,
-  // mercadeo y administración no se presupuestan.
-  const fija = n(c.moFija), nv = n(c.nomVen), nm = n(c.nomMer), na = n(c.nomAdm);
+  // La nómina es estrictamente variable: en el presupuesto entra la mano de obra directa (minutos estándar de las
+  // rutas × tarifa) y la de apoyo (mantenimiento), que es gasto de fábrica. No se presupuesta la producción no
+  // absorbida, la ociosa ni la nómina fija de venta, mercadeo y administración.
+  const fija = n(c.moFija), ap = n(c.apoyo), nv = n(c.nomVen), nm = n(c.nomMer), na = n(c.nomAdm);
+  const quita = fija + nv + nm + na - ap;   // lo que se saca del cálculo de Costos
   return {
     unidades: n(unidades), kg: n(c.kg), ingresos: n(c.ingresos), materiales: m,
-    mod: n(c.mod), mo_fija: 0, gf_var: n(c.g && c.g.fab && c.g.fab.v), gf_fijo: n(c.g && c.g.fab && c.g.fab.f), costo_prod: n(c.costoProd) - fija,
-    g_venta: n(c.subVen) - nv, g_mercadeo: n(c.subMer) - nm, g_admin: n(c.subAdm) - na, gastos: n(c.gastos) - nv - nm - na, total: n(c.total) - fija - nv - nm - na,
-    utilidad: n(c.utilidad) + fija + nv + nm + na, utilidad_mat: n(c.utilidad) + fija + nv + nm + na - m
+    mod: n(c.mod), mo_fija: ap, gf_var: n(c.g && c.g.fab && c.g.fab.v), gf_fijo: n(c.g && c.g.fab && c.g.fab.f), costo_prod: n(c.costoProd) - fija + ap,
+    g_venta: n(c.subVen) - nv, g_mercadeo: n(c.subMer) - nm, g_admin: n(c.subAdm) - na, gastos: n(c.gastos) - nv - nm - na, total: n(c.total) - quita,
+    utilidad: n(c.utilidad) + quita, utilidad_mat: n(c.utilidad) + quita - m
   };
 }
 
