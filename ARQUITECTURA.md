@@ -573,3 +573,6 @@ Pantalla «🏦 Balance general presupuestado» en Costos. Sale de la corrida vi
 
 ### Resultados presupuestarios alineado con la corrida
 La pantalla de Costos «Resultados presupuestarios» ahora pasa cada mes por `pppConceptosMes` (la misma función que guarda la corrida), así que muestra la regla de nómina variable: mano de obra directa + mantenimiento como gasto de fábrica, sin producción no absorbida, ociosa ni nómina de venta/mercadeo/administración; y agrega materiales y «Utilidad después de materiales». Pantalla y V guardada dan los mismos números (con el mismo precio de ingresos: «actual»).
+
+### Mantenimiento variable
+Decisión de Víctor (9 dic 2026): la nómina es estrictamente variable, también el mantenimiento. En `pppConceptosMes` el mantenimiento = MOD del mes × (nómina de apoyo ÷ nómina productiva del reparto de Personal). Con el reparto actual la razón es ≈ 37,9 % (333 970 ÷ 880 468), así que en enero de 2027 pasa de ₡333 970 fijos a ≈ ₡45 018. `cstRbCalcular` entrega `prodNom` (directa + fija de producción + ociosa) para la razón. Las corridas guardadas son fotos: hay que anular la versión y registrar una nueva.
