@@ -122,7 +122,7 @@ async function cstPersRecargar() {
   }
   cstPersLlenarSelects();
   cstCarRender();
-  cstNomRender();
+  cstConcNomRender();
   cstColRender();
   cstCarSugerirCodigo();
   cstNomSugerirCodigo();
@@ -291,7 +291,7 @@ function _cstNomValorTxt(c) {
   return c.tipo === 'pct' ? `${_cstFmtPct(c.valor)} del sueldo` : `${cstMoney(c.valor)} por mes`;
 }
 
-function cstNomRender() {
+function cstConcNomRender() {
   const el = document.getElementById('cstnom-list');
   if (!el) return;
   const lista = [..._cstConceptos].sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.codigo.localeCompare(b.codigo));
@@ -365,7 +365,7 @@ function cstNomEdit(id) {
     <input type="number" id="cnm-valor-${id}" value="${c.valor}" min="0" step="any" style="width:90px;${_CST_ST_EDIT}">
     <select id="cnm-cuenta-${id}" style="width:190px;${_CST_ST_EDIT}">${optsCu}</select>
     <button class="btn btn-gold btn-xs" onclick="cstNomEditSave('${id}')">💾</button>
-    <button class="btn btn-out btn-xs" onclick="cstNomRender()">✕</button>`;
+    <button class="btn btn-out btn-xs" onclick="cstConcNomRender()">✕</button>`;
 }
 
 async function cstNomEditSave(id) {
