@@ -561,3 +561,6 @@ En la corrida de presupuesto la nómina es la mano de obra directa (minutos est�
 
 ### Mes que pasa, mes que no se cambia (presupuesto)
 El budget de ventas y el gasto fijo presupuestado de un mes anterior al actual (hora de Costa Rica) quedan en solo lectura: celdas deshabilitadas (`cstBudMesBloqueado`) y trigger `bloquear_mes_pasado_presupuesto` en `cost_budget_venta` y `cost_gasto_budget` (sql_presupuesto_bloqueo_meses.sql). Para lo que viene se usa una budget review. El rolling forecast no se bloquea por calendario, solo por cierre de mes.
+
+### Variación de precio de compra (presupuesto_variaciones.js)
+Pestaña «Variación de compras» en Políticas y parámetros. Lee las compras del inventario (`inv_docs` tipo compra, no anuladas, con `inv_lineas`) y compara lo pagado con el precio estándar del trimestre de la fecha de la compra (`pppCpgMes`: trimestre, trimestre anterior o maestro). Variación = real − estándar sobre los gramos comprados (rojo = en contra). Filtro por fechas y orden por fecha, nombre o variación. Solo precio: la variación de volumen contra el presupuesto necesita una corrida del mismo mes.

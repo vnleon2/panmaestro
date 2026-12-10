@@ -262,6 +262,7 @@ async function pppCargarTodo() {
   _pppCerr = await pppCerrados();
   _pppCmp.datos = {};
   _pprUI.datos = {};
+  if (typeof _ppvUI !== 'undefined') _ppvUI.datos = null;
 }
 
 let _pppCerr = new Set();     // meses cerrados ('AAAA-MM')
@@ -411,9 +412,9 @@ function pppRender() {
   }
   const tab = (k, t) => `<button class="btn btn-sm ${_pppTab === k ? 'btn-gold' : 'btn-out'}" onclick="pppSetTab('${k}')">${t}</button>`;
   const anio = `<label style="font-size:12px">Año <input type="number" value="${_pppAnio}" min="2000" max="2100" style="width:80px;${_PPP_INP}" onchange="pppSetAnio(this.value)"></label>`;
-  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'prod' ? _pppHtmlProd() : _pppTab === 'caja' ? _pppHtmlCaja() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
+  const cuerpo = _pppTab === 'rev' ? _pppHtmlRev() : _pppTab === 'cmp' ? _pppHtmlCmp() : _pppTab === 'prod' ? _pppHtmlProd() : _pppTab === 'caja' ? _pppHtmlCaja() : _pppTab === 'var' ? _pppHtmlVar() : _pppTab === 'pre' ? _pppHtmlPre() : _pppHtmlPol();
   el.innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('prod', '🏭 Producción y compras')} ${tab('caja', '💵 Flujo de caja')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
+      ${tab('rev', '📅 Budget review')} ${tab('cmp', '⚖ Comparar versiones')} ${tab('prod', '🏭 Producción y compras')} ${tab('caja', '💵 Flujo de caja')} ${tab('var', '📉 Variación de compras')} ${tab('pre', '🌾 Precios por trimestre')} ${tab('pol', '📐 Políticas')}
       <span style="flex:1"></span>${_pppTab === 'pol' ? '' : anio}
     </div>${cuerpo}`;
 }
