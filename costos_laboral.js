@@ -185,6 +185,9 @@ async function cstLabGenerar(regenerar) {
   }
 }
 
+// Los montos de la nómina son de solo lectura en Costo laboral (regla de Víctor, 9 dic 2026): el sueldo y los conceptos se cambian
+// en Personal y se reflejan con «Recalcular desde maestros». Esta función ya no se enlaza a la pantalla; queda por si se agregan
+// ajustes puntuales de un mes real como línea aparte.
 async function cstLabSetMonto(lineaId, valor) {
   if (!_cstPerEditable()) { pmToast('El período no está en borrador', 'err'); return; }
   const l = _cstLineas.find(x => x.id === lineaId);
@@ -311,8 +314,6 @@ function cstLabRender() {
     const ca = _cstColabs.find(x => x.id === a), cb = _cstColabs.find(x => x.id === b);
     return (ca ? ca.codigo : '').localeCompare(cb ? cb.codigo : '', 'es', { numeric: true });
   });
-  const editable = per.estado === 'borrador';
-  const st = 'width:130px;padding:4px 8px;background:var(--sf);border:1px solid #CBD5E1;border-radius:6px;font-size:12px;text-align:right;font-family:\'DM Mono\',monospace';
   colabsEl.innerHTML = ids.length ? `
     <div class="sec"><h2>Nómina por colaborador</h2></div>` + ids.map(colId => {
       const c = _cstColabs.find(x => x.id === colId);
@@ -333,9 +334,7 @@ function cstLabRender() {
           const k = _cstConceptos.find(x => x.id === l.concepto_id);
           return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:3px 0;border-bottom:1px dashed #E2E8F0;font-size:12px">
             <span style="color:var(--cream2)">${pmEsc(k ? k.nombre : '—')}</span>
-            ${editable
-              ? `<input type="number" min="0" step="any" id="cstlin-${l.id}" value="${l.monto}" onchange="cstLabSetMonto('${l.id}', this.value)" style="${st}">`
-              : `<b style="font-family:'DM Mono',monospace">${cstMoney(l.monto)}</b>`}
+            <b style="font-family:'DM Mono',monospace">${cstMoney(l.monto)}</b>
           </div>`;
         }).join('')}
       </div>`;

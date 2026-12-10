@@ -585,3 +585,6 @@ La pantalla «Nómina estimada» (Costos / presupuesto) ya no muestra fija de pr
 
 ### Colisión de nombre cstNomRender (costos_personal.js vs costos_compras.js)
 Las dos definían `cstNomRender` global; la de Nómina estimada (carga después) pisaba la de Conceptos de nómina de Personal, así que al guardar un reparto `cstPersRecargar` llamaba al render equivocado y la lista no se refrescaba bien. La de Personal ahora se llama `cstConcNomRender`. Regla: las funciones globales llevan prefijo único por módulo.
+
+### Costo laboral: montos de solo lectura
+En Costo laboral (costos_laboral.js) los montos por colaborador y concepto ya no se editan a mano: el sueldo y los conceptos se cambian en Personal y se reflejan con «Recalcular desde maestros». Una sola fuente de verdad; los ajustes puntuales de un mes real, si se necesitan, irán como línea aparte etiquetada.
