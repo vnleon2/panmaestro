@@ -147,8 +147,24 @@ async function cstBudAsegurarCostos() {
     return false;
   }
   cstPerInicial();
+  await cstBudPerConNomina();
   await cstTasCargar();
   return true;
+}
+
+// Regla de Víctor: el head count de hoy es el de todo el año (no se contrata), así que la nómina vigente calcula las
+// tarifas de cada mes del presupuesto. Si el período elegido no tiene nómina cargada (p. ej. un trimestre futuro en
+// borrador), el presupuesto usa el último período que sí la tiene. Solo en memoria: no cambia la elección guardada.
+async function cstBudPerConNomina() {
+  try {
+    const lin = (await pmDB.get('cost_nomina_lineas')) || [];
+    const conNom = new Set(lin.map(l => l.periodo_id));
+    if (_cstPerSel && conNom.has(_cstPerSel)) return;
+    const cand = _cstPeriodos.filter(p => conNom.has(p.id)).sort((x, y) => String(y.inicio).localeCompare(String(x.inicio)))[0];
+    if (!cand) return;
+    _cstPerSel = cand.id;
+    await cstLabCargarLineas();
+  } catch (e) { console.warn('[cstBudPerConNomina]', e.message); }
 }
 
 // Ventas REALES = PAGADAS (regla contable: venta real = pedido pagado, en el mes de fecha_pago; los reversos restan),
