@@ -133,6 +133,19 @@ function cstRbRender() {
     tabla.innerHTML = _cstPh('📊', 'Elegí un período con nómina y tarifas para armar el cuadro');
     return;
   }
+  // MISMA REGLA QUE LA CORRIDA (nómina estrictamente variable): en el cuadro entra la mano de obra directa (minutos estándar × tarifa)
+  // y la de apoyo (mantenimiento, gasto de fábrica); no la producción no absorbida, la ociosa ni la nómina de venta, mercadeo y administración.
+  // Se arma con pppConceptosMes, la misma función que guarda la corrida, para que pantalla y V-guardada den lo mismo.
+  let costoMat = [];
+  try { const com = cstComCalcular(); costoMat = (com && com.costoMes) || []; } catch (e) { costoMat = []; }
+  r.cols = r.cols.map((c, i) => {
+    const v = pppConceptosMes(c, 0, costoMat[i]);
+    return Object.assign({}, c, {
+      moFija: v.mo_fija, costoProd: v.costo_prod, subVen: v.g_venta, subMer: v.g_mercadeo, subAdm: v.g_admin, gastos: v.gastos, total: v.total,
+      utilidad: v.utilidad, materiales: v.materiales, utilidadMat: v.utilidad_mat,
+      g: Object.assign({}, c.g, { ven: { v: c.g.ven.v, f: c.g.ven.f - (Number(c.nomVen) || 0) }, mer: { v: c.g.mer.v, f: c.g.mer.f - (Number(c.nomMer) || 0) } }),
+    });
+  });
   const M = x => (Math.abs(x) < 0.5 ? '—' : cstMoney(Math.round(x), 0));
   const th = 'padding:6px 8px;text-align:right;font-size:11px;white-space:nowrap';
   const td = 'padding:4px 8px;text-align:right';
@@ -152,7 +165,7 @@ function cstRbRender() {
     r.cols.map(c => `<td style="${td}">${c.kg > 0 ? _cstNum(c.kg, 1) : '—'}</td>`).join('') + `<td style="${td}">${_cstNum(kgAnio, 1)}</td></tr>`;
   html += cab('Costos de producción (₡)');
   html += fila('Costo de mano de obra directa', c => c.mod);
-  html += fila('Costo de mano de obra fija', c => c.moFija);
+  html += fila('Mano de obra indirecta (mantenimiento)', c => c.moFija);
   html += fila('Gastos variables', c => c.g.fab.v);
   html += fila('Gastos fijos (incluye depreciación)', c => c.g.fab.f);
   html += fila('Subtotal costos de producción', c => c.costoProd, { sub: true });
@@ -175,10 +188,12 @@ function cstRbRender() {
     html += fila('CIF fijo absorbido por la producción prevista', c => c.cifFAbs || 0);
     html += fila('CIF fijo no absorbido (capacidad no usada: gasto del período)', c => c.cifFNoAbs || 0, { sub: true });
   }
-  html += cab('Resultado (ingresos − costos y gastos)');
+  html += cab('Resultado (ingresos − costos y gastos, sin materiales; abajo, después de materiales)');
   html += fila(`Ingresos por ventas (Budget × precio ${_cstRbPrecio === 'sugerido' ? 'sugerido' : 'actual'} sin IVA)`, c => c.ingresos, { sub: true });
   html += fila('Costos y gastos totales', c => c.total);
   html += fila('UTILIDAD (PÉRDIDA) DEL MES', c => c.utilidad, { total: true });
+  html += fila('Materiales (Compras de materiales)', c => c.materiales || 0);
+  html += fila('Utilidad después de materiales', c => c.utilidadMat || 0, { total: true });
   html += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left;padding-left:22px">Margen sobre ventas</td>` +
     r.cols.map(c => `<td style="${td}">${c.ingresos > 0 ? _cstNum(c.utilidad / c.ingresos * 100, 1) + ' %' : '—'}</td>`).join('') +
     `<td style="${td}">${sum(c => c.ingresos) > 0 ? _cstNum(sum(c => c.utilidad) / sum(c => c.ingresos) * 100, 1) + ' %' : '—'}</td></tr>`;

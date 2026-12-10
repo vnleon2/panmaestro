@@ -570,3 +570,6 @@ Regla de Víctor (9 dic 2026): el P&L (y el balance) se basan en el presupuesto;
 
 ### Balance general presupuestado (presupuesto_balance.js)
 Pantalla «🏦 Balance general presupuestado» en Costos. Sale de la corrida vigente del año: caja (cf_caja_fin), cuentas por cobrar (acumulado de ingresos − cobros), inventario de MP (acumulado de compras − materiales), activos fijos netos (valor neto al arrancar el año − depreciación de la corrida), cuentas por pagar (compras y gastos − pagos) y patrimonio (inicial + utilidad después de materiales acumulada). Cuadra exacto con la V5 de 2027 (ene y feb verificados). Supuestos: sin compra de activos fijos ni inventario inicial de MP. Las variaciones no aparecen: van al costo de ventas del mes.
+
+### Resultados presupuestarios alineado con la corrida
+La pantalla de Costos «Resultados presupuestarios» ahora pasa cada mes por `pppConceptosMes` (la misma función que guarda la corrida), así que muestra la regla de nómina variable: mano de obra directa + mantenimiento como gasto de fábrica, sin producción no absorbida, ociosa ni nómina de venta/mercadeo/administración; y agrega materiales y «Utilidad después de materiales». Pantalla y V guardada dan los mismos números (con el mismo precio de ingresos: «actual»).
