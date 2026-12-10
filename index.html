@@ -123,6 +123,7 @@
         <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
         <button class="ntab" data-tab="pg-costos-varcmp" onclick="showTab('pg-costos-varcmp');pmCloseNav()">🛒 Compras contra estándar</button>
         <button class="ntab" data-tab="pg-costos-vervta" onclick="showTab('pg-costos-vervta');pmCloseNav()">📈 Ventas contra Budget y Forecast</button>
+        <button class="ntab" data-tab="pg-costos-plajust" onclick="showTab('pg-costos-plajust');pmCloseNav()">🧾 P&amp;L ajustado con variaciones</button>
         <div class="drop-h">Módulo de costos · 1 · Datos base</div>
         <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
         <button class="ntab" data-tab="pg-costos-personal" onclick="showTab('pg-costos-personal');pmCloseNav()">👥 Personal</button>
@@ -2594,6 +2595,13 @@
   <div id="ppv-cont"></div>
 </div>
 
+<!-- ═══ 💲 Costos · Variaciones de costo · P&L ajustado con variaciones ═══ -->
+<div class="page" id="pg-costos-plajust">
+  <div class="pg-title">🧾 P&amp;L ajustado con variaciones</div>
+  <div class="pg-sub">El P&amp;L presupuestado del mes ajustado con la suma algebraica de las variaciones, que se lleva íntegra al costo de ventas</div>
+  <div id="ppl-cont"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Variaciones de costo · Ventas contra Budget y Forecast ═══ -->
 <div class="page" id="pg-costos-vervta">
   <div class="pg-title">📈 Ventas contra Budget y Rolling forecast</div>
@@ -2816,6 +2824,7 @@
 <script src="presupuesto_produccion.js?v=20261209b"></script>
 <script src="presupuesto_caja.js?v=20261209a"></script>
 <script src="presupuesto_variaciones.js?v=20261209a"></script>
+<script src="presupuesto_pl_ajustado.js?v=20261209a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="inventario.js?v=20261208f"></script>
@@ -2841,7 +2850,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261209a"></script>
+<script src="pm_app.js?v=20261209b"></script>
 
 </body>
 </html>
