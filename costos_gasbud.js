@@ -284,7 +284,7 @@ function cstGbRender() {
     const tot = meses.reduce((a, m) => a + _cstGbMonto(l.cuentaId, l.deptoId, m), 0);
     const tiene = _cstGbRows.some(r => _cstGbKey(r.cuenta_id, r.depto_id) === _cstGbKey(l.cuentaId, l.deptoId));
     html += `<tr style="border-bottom:1px solid var(--bdr)"><td style="padding:3px 8px;text-align:left">${pmEsc(nom)}</td>` +
-      meses.map(m => `<td style="${td}"><input type="number" min="0" step="any" style="${inp}" value="${Math.round(_cstGbMonto(l.cuentaId, l.deptoId, m)) || ''}" placeholder="—" onchange="cstGbSet('${l.cuentaId}','${l.deptoId || ''}','${m}',this.value)"></td>`).join('') +
+      meses.map(m => cstBudMesBloqueado(m) ? `<td style="${td}" title="Mes pasado o cerrado: el presupuesto no se cambia"><input type="number" style="${inp};opacity:.55;cursor:not-allowed" value="${Math.round(_cstGbMonto(l.cuentaId, l.deptoId, m)) || ''}" placeholder="—" disabled></td>` : `<td style="${td}"><input type="number" min="0" step="any" style="${inp}" value="${Math.round(_cstGbMonto(l.cuentaId, l.deptoId, m)) || ''}" placeholder="—" onchange="cstGbSet('${l.cuentaId}','${l.deptoId || ''}','${m}',this.value)"></td>`).join('') +
       `<td style="${td};padding-right:8px" id="cstgb-t-${l.cuentaId}-${l.deptoId || 'x'}">${tot > 0 ? _cstGbM(tot) : '—'}</td>` +
       `<td style="white-space:nowrap"><button class="btn btn-out btn-sm" title="Llena los meses siguientes al mes elegido arriba, con el factor indicado" onclick="cstGbRellenar('${l.cuentaId}','${l.deptoId || ''}')">⇢ Rellenar</button>${tiene ? ` <button class="btn btn-out btn-sm" title="Borra los montos de esta línea" onclick="cstGbQuitar('${l.cuentaId}','${l.deptoId || ''}')">🗑</button>` : ''}</td></tr>`;
   });
