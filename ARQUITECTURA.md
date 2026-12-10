@@ -582,3 +582,6 @@ Dos pantallas de solo lectura en Costos. «🧮 Costo de ventas presupuestado»:
 
 ### Nómina estimada alineada con la regla variable (costos_compras.js)
 La pantalla «Nómina estimada» (Costos / presupuesto) ya no muestra fija de producción, ociosa ni nómina de venta/mercadeo/administración: la nómina presupuestada por mes es directa (HH del Budget × tarifa por HH) + mantenimiento variable (directa × apoyo ÷ nómina de producción cargada), igual que `pppConceptosMes` y la corrida. La nómina cargada del período queda como referencia, no como presupuesto. `cstNomCalcular` conserva los campos anteriores (los usa Resultados presupuestarios) y agrega `mant`, `nominaPres`, `prodNom` y `propMant`.
+
+### Colisión de nombre cstNomRender (costos_personal.js vs costos_compras.js)
+Las dos definían `cstNomRender` global; la de Nómina estimada (carga después) pisaba la de Conceptos de nómina de Personal, así que al guardar un reparto `cstPersRecargar` llamaba al render equivocado y la lista no se refrescaba bien. La de Personal ahora se llama `cstConcNomRender`. Regla: las funciones globales llevan prefijo único por módulo.

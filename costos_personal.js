@@ -122,7 +122,7 @@ async function cstPersRecargar() {
   }
   cstPersLlenarSelects();
   cstCarRender();
-  cstNomRender();
+  cstConcNomRender();
   cstColRender();
   cstCarSugerirCodigo();
   cstNomSugerirCodigo();
@@ -291,7 +291,7 @@ function _cstNomValorTxt(c) {
   return c.tipo === 'pct' ? `${_cstFmtPct(c.valor)} del sueldo` : `${cstMoney(c.valor)} por mes`;
 }
 
-function cstNomRender() {
+function cstConcNomRender() {
   const el = document.getElementById('cstnom-list');
   if (!el) return;
   const lista = [..._cstConceptos].sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.codigo.localeCompare(b.codigo));
@@ -365,7 +365,7 @@ function cstNomEdit(id) {
     <input type="number" id="cnm-valor-${id}" value="${c.valor}" min="0" step="any" style="width:90px;${_CST_ST_EDIT}">
     <select id="cnm-cuenta-${id}" style="width:190px;${_CST_ST_EDIT}">${optsCu}</select>
     <button class="btn btn-gold btn-xs" onclick="cstNomEditSave('${id}')">💾</button>
-    <button class="btn btn-out btn-xs" onclick="cstNomRender()">✕</button>`;
+    <button class="btn btn-out btn-xs" onclick="cstConcNomRender()">✕</button>`;
 }
 
 async function cstNomEditSave(id) {
@@ -576,26 +576,32 @@ async function cstColRepSave(id) {
   if (filas.some(r => !(r.pct > 0 && r.pct <= 100))) { pmToast('Cada porcentaje va entre 0 y 100', 'err'); return; }
   const suma = filas.reduce((a, r) => a + r.pct, 0);
   if (Math.abs(suma - 100) >= 0.005) { pmToast(`El reparto suma ${_cstFmtPct(suma)}; debe sumar 100 %`, 'err'); return; }
+  if (_cstRepGuardando) return;      // un segundo clic mientras guarda no hace nada
+  _cstRepGuardando = true;
+  pmToast('Guardando reparto…', 'ok', 15000);   // respuesta inmediata: el guardado va a la base y tarda un momento
   const viejas = cstRepartoDe(id);
   try {
-    // Primero actualizar o insertar, al final borrar las que sobran: si algo falla queda lo anterior
-    for (const f of filas) {
+    // Primero actualizar o insertar (en paralelo), al final borrar las que sobran: si algo falla queda lo anterior
+    await Promise.all(filas.map(f => {
       const ex = viejas.find(v => v.depto_id === f.depto_id);
-      if (ex) { if (Number(ex.pct) !== f.pct) await pmDB.update('cost_colab_depto', ex.id, { pct_tiempo: f.pct }); }
-      else await pmDB.insert('cost_colab_depto', { colaborador_id: id, depto_id: f.depto_id, pct_tiempo: f.pct });
-    }
+      if (ex) return Number(ex.pct) !== f.pct ? pmDB.update('cost_colab_depto', ex.id, { pct_tiempo: f.pct }) : null;
+      return pmDB.insert('cost_colab_depto', { colaborador_id: id, depto_id: f.depto_id, pct_tiempo: f.pct });
+    }));
     for (const v of viejas) {
       if (!filas.some(f => f.depto_id === v.depto_id)) await pmDB.hardDelete('cost_colab_depto', v.id);
     }
     delete _cstColRep[id];
-    pmToast('Reparto guardado ✓');
     await cstPersRecargar();
+    pmToast('Reparto guardado ✓');
   } catch (e) {
     console.warn('[cstColRepSave]', e.message);
     pmToast('⚠️ No se pudo guardar el reparto: ' + _cstErr(e, 'sql_costos_personal.sql'), 'err');
     await cstPersRecargar();
+  } finally {
+    _cstRepGuardando = false;
   }
 }
+let _cstRepGuardando = false;
 
 function _cstLeerColab(leer, idActual) {
   const codigo = _cstNorm(leer('codigo'));
