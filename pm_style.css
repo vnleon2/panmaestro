@@ -38,7 +38,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--cream);fo
 .group-drop .ntab:hover{background:var(--bg)}
 .group-drop .ntab.on{background:rgba(46,107,69,.1)}
 /* títulos y separadores dentro de desplegables (Costos) */
-.drop-h{font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:#7D8C80;padding:9px 10px 3px;font-weight:600}
+.drop-h{font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:#1F3D2B;padding:9px 10px 3px;font-weight:700}
 .drop-sep{height:1px;background:#D9E3D5;margin:5px 4px}
 .ntab .ext-mark{font-size:10px;opacity:.6;margin-left:4px}
 /* menú de usuario (reemplaza el botón Salir suelto) */
