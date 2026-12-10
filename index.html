@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#2E6B45">
 <title>Dashboard — PanMaestro</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="pm_style.css?v=20261129a">
+<link rel="stylesheet" href="pm_style.css?v=20261209a">
 <link rel="stylesheet" href="pm_style_v2.css?v=20261203a">
 
 </head>
@@ -110,16 +110,20 @@
         <div class="drop-h">Contabilidad</div>
         <button class="ntab" data-tab="pg-cont-plan" onclick="showTab('pg-cont-plan');pmCloseNav()">📚 Plan de cuentas</button>
         <button class="ntab" data-tab="pg-cont-bal" onclick="showTab('pg-cont-bal');pmCloseNav()">⚖️ Balance de comprobación</button>
-        <div class="drop-h">Módulo de presupuesto (consulta)</div>
-        <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()">🗂 Presupuesto maestro</button>
-        <button class="ntab" data-tab="pg-pres-param" onclick="showTab('pg-pres-param');pmCloseNav()">📐 Políticas y parámetros</button>
-        <button class="ntab" data-tab="pg-costos-compras" onclick="showTab('pg-costos-compras');pmCloseNav()">🛒 Compras de materiales</button>
-        <button class="ntab" data-tab="pg-costos-nomest" onclick="showTab('pg-costos-nomest');pmCloseNav()">👷 Nómina estimada</button>
-        <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
-        <button class="ntab" data-tab="pg-costos-activos" onclick="showTab('pg-costos-activos');pmCloseNav()">📦 Activos depreciables</button>
-        <button class="ntab" data-tab="pg-costos-resbud" onclick="showTab('pg-costos-resbud');pmCloseNav()">📊 Resultados presupuestarios</button>
-        <button class="ntab" data-tab="pg-costos-cvpres" onclick="showTab('pg-costos-cvpres');pmCloseNav()">🧮 Costo de ventas presupuestado</button>
-        <button class="ntab" data-tab="pg-costos-balance" onclick="showTab('pg-costos-balance');pmCloseNav()">🏦 Balance general presupuestado</button>
+        <div class="pres-box">
+          <div class="pres-box-h">💲 Módulo de presupuesto <span>en secuencia · consulta</span></div>
+          <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()"><span class="pres-n">1</span> 🗂 Presupuesto maestro</button>
+          <button class="ntab" data-tab="pg-pres-param" onclick="showTab('pg-pres-param');pmCloseNav()"><span class="pres-n">2</span> 📐 Políticas y parámetros</button>
+          <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()"><span class="pres-n">3</span> 📈 Budget de ventas</button>
+          <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()"><span class="pres-n">4</span> 📊 Producción · MPS 12 meses</button>
+          <button class="ntab" data-tab="pg-costos-compras" onclick="showTab('pg-costos-compras');pmCloseNav()"><span class="pres-n">5</span> 🛒 Compras de materiales</button>
+          <button class="ntab" data-tab="pg-costos-nomest" onclick="showTab('pg-costos-nomest');pmCloseNav()"><span class="pres-n">6</span> 👷 Nómina estimada</button>
+          <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()"><span class="pres-n">7</span> 🧾 Gasto fijo presupuestado</button>
+          <button class="ntab" data-tab="pg-costos-activos" onclick="showTab('pg-costos-activos');pmCloseNav()"><span class="pres-n">8</span> 📦 Activos depreciables</button>
+          <button class="ntab" data-tab="pg-costos-resbud" onclick="showTab('pg-costos-resbud');pmCloseNav()"><span class="pres-n">9</span> 📊 Resultados presupuestarios</button>
+          <button class="ntab" data-tab="pg-costos-cvpres" onclick="showTab('pg-costos-cvpres');pmCloseNav()"><span class="pres-n">10</span> 🧮 Costo de ventas presupuestado</button>
+          <button class="ntab" data-tab="pg-costos-balance" onclick="showTab('pg-costos-balance');pmCloseNav()"><span class="pres-n">11</span> 🏦 Balance general presupuestado</button>
+        </div>
         <div class="drop-h">Variaciones de costo</div>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
         <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
