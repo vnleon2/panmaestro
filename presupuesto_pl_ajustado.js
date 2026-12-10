@@ -55,6 +55,19 @@ async function _pplVarVentas(ym) {
   return { codigo: 'VAR-004', monto, fuente: hay ? 'Budget − ventas reales pagadas, a precio de lista (positiva = se vendió menos)' : 'sin Budget ni ventas en el mes' };
 }
 
+// VAR-001 · compras del mes contra el precio estándar (la usan el P&L ajustado y el costo de ventas real)
+async function pplVarCompras(ym) {
+  try {
+    try { await pppCargarPrecios(); } catch (e) { /* usa el maestro */ }
+    await ppvCargar();
+    const pd = _ppvUI.datos || { docs: [], lineas: [], ings: new Map() };
+    const [y, m] = ym.split('-').map(Number);
+    const ult = new Date(y, m, 0).getDate();
+    const r = ppvCalcular(pd.docs, pd.lineas, pd.ings, (n, ymm, cpg) => (typeof pppCpgMes === 'function' ? pppCpgMes(n, ymm, cpg) : { cpg, origen: 'maestro' }), ym + '-01', ym + '-' + String(ult).padStart(2, '0'));
+    return { codigo: 'VAR-001', monto: r.tot.varia, fuente: r.filas.length ? r.filas.length + ' líneas de compra' + (r.tot.sinStd > 0 ? ' (' + cstMoney(Math.round(r.tot.sinStd), 0) + ' sin precio estándar, no incluidas)' : '') : 'sin compras en el mes' };
+  } catch (e) { return { codigo: 'VAR-001', monto: 0, fuente: 'no se pudo calcular: ' + e.message }; }
+}
+
 let _pplUI = { mes: '', datos: null, cargando: false };
 
 function _pplMesDefecto() { return (typeof pmHoy === 'function' ? pmHoy() : new Date().toISOString().slice(0, 10)).slice(0, 7); }
@@ -92,16 +105,7 @@ async function pplCargar() {
       }
     }
   } catch (e) { console.warn('[ppl] presupuesto', e.message); }
-  try {
-    // VAR-001 · compras del mes contra el precio estándar
-    try { await pppCargarPrecios(); } catch (e) { /* usa el maestro */ }
-    await ppvCargar();
-    const pd = _ppvUI.datos || { docs: [], lineas: [], ings: new Map() };
-    const [y, m] = ym.split('-').map(Number);
-    const ult = new Date(y, m, 0).getDate();
-    const r = ppvCalcular(pd.docs, pd.lineas, pd.ings, (n, ymm, cpg) => (typeof pppCpgMes === 'function' ? pppCpgMes(n, ymm, cpg) : { cpg, origen: 'maestro' }), ym + '-01', ym + '-' + String(ult).padStart(2, '0'));
-    d.vars.push({ codigo: 'VAR-001', monto: r.tot.varia, fuente: r.filas.length ? r.filas.length + ' líneas de compra' + (r.tot.sinStd > 0 ? ' (' + cstMoney(Math.round(r.tot.sinStd), 0) + ' sin precio estándar, no incluidas)' : '') : 'sin compras en el mes' });
-  } catch (e) { d.vars.push({ codigo: 'VAR-001', monto: 0, fuente: 'no se pudo calcular: ' + e.message }); }
+  d.vars.push(await pplVarCompras(ym));
   try {
     // VAR-002 · variación de volumen de materiales guardada para el mes
     const g = (await pmDB.get('cost_variacion_materiales', { mes: ym + '-01' })) || [];
