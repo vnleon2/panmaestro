@@ -89,7 +89,7 @@ function cstRbCalcular() {
     const costoProd = f.directa + moFija + g.fab.v + g.fab.f;
     const sub = k => g[k].v + g[k].f;
     const gastos = sub('ven') + sub('mer') + sub('adm');
-    return { ym, kg: f.kg, mod: f.directa, moFija, g, costoProd, subVen: sub('ven'), subMer: sub('mer'), subAdm: sub('adm'), nomVen: nominaGrupo.ven, nomMer: nominaGrupo.mer, nomAdm: nominaGrupo.adm, gastos, total: costoProd + gastos, ingresos, utilidad: ingresos - (costoProd + gastos),
+    return { ym, kg: f.kg, mod: f.directa, moFija, g, costoProd, subVen: sub('ven'), subMer: sub('mer'), subAdm: sub('adm'), apoyo: f.apoyo, nomVen: nominaGrupo.ven, nomMer: nominaGrupo.mer, nomAdm: nominaGrupo.adm, gastos, total: costoProd + gastos, ingresos, utilidad: ingresos - (costoProd + gastos),
       cifFEst: cifFAbs === null ? null : cifFMes, cifFAbs, cifFNoAbs: cifFAbs === null ? null : cifFMes - cifFAbs };
   });
   return { meses, cols, per: nom.per, sinPrecio };
