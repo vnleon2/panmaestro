@@ -167,9 +167,9 @@ function pfcClienteHTML(cli, hoy) {
   const rent = typeof _rclVista !== 'undefined' && _rclVista === 'rent';
   const tabla = `${_pfcEdit ? pfcFormHTML(cli, filas) : ''}
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px">
-      <thead><tr><th style="${th}">Código</th><th style="${th}">Producto</th><th style="${th};text-align:right">Precio lista</th><th style="${th};text-align:right">Precio especial</th><th style="${th};text-align:right">Desc.</th><th style="${th};text-align:right">Precio cliente</th><th style="${th}">Vence</th><th style="${th}"></th></tr></thead>
+      <thead><tr><th style="${th}">Código</th><th style="${th}">Producto</th><th style="${th};text-align:right" title="Precio del maestro de productos">Precio de lista</th><th style="${th};text-align:right" title="Precio al que el cliente va a vender el producto">Precio especial</th><th style="${th};text-align:right" title="Descuento que PanMaestro da al cliente sobre el precio especial">Descuento</th><th style="${th};text-align:right" title="Precio con el que se factura y se valora el pedido">Precio de colocación</th><th style="${th}">Vence</th><th style="${th}"></th></tr></thead>
       <tbody>${cuerpo}</tbody></table></div>
-    <div style="font-size:11px;color:var(--cream2);margin-top:8px">Precio cliente = (precio especial, o el precio lista si no hay) − descuento. Es lo que se ofrece en los pedidos comerciales. Los pedidos ya hechos conservan el precio con que se tomaron. Precios sin IVA.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin-top:8px">Precio de colocación = precio especial (lo que el cliente venderá; si no hay, el de lista) − descuento. Es con el que se factura y se valora el pedido comercial. Ej.: lista 3 500, el cliente lo venderá a 4 500, descuento 20 % → 3 600. Los pedidos ya hechos conservan el precio con que se tomaron. Precios sin IVA.</div>`;
   return `<div class="card">
     ${rclBarraVistas()}
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px">
@@ -204,16 +204,16 @@ function pfcFormHTML(cli, filas) {
     <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.7px;color:var(--cream2);margin-bottom:10px">${nuevo ? 'Agregar producto al portafolio' : 'Editar · ' + pmEsc(f.cod) + ' ' + pmEsc(f.nombre)}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
       ${nuevo ? `<div class="col" style="flex:3;min-width:240px"><label for="pfc-prod">Producto</label><select id="pfc-prod" style="${caja}" onchange="pfcCalc()"><option value="">— elige un producto —</option>${opciones}</select></div>` : ''}
-      <div class="col sm" style="min-width:130px"><label for="pfc-esp">Precio especial ₡</label><input type="number" id="pfc-esp" min="0" step="1" value="${!nuevo && f.especial !== null ? f.especial : ''}" placeholder="precio lista" oninput="pfcCalc()"></div>
+      <div class="col sm" style="min-width:130px"><label for="pfc-esp">Precio especial ₡ (venta del cliente)</label><input type="number" id="pfc-esp" min="0" step="1" value="${!nuevo && f.especial !== null ? f.especial : ''}" placeholder="precio lista" oninput="pfcCalc()"></div>
       <div class="col sm" style="min-width:100px"><label for="pfc-desc">Descuento %</label><input type="number" id="pfc-desc" min="0" max="100" step="0.1" value="${nuevo ? 0 : f.desc}" oninput="pfcCalc()"></div>
       <div class="col sm" style="min-width:150px"><label for="pfc-vence">Vence (opcional)</label><input type="date" id="pfc-vence" value="${nuevo ? '' : f.vence}"></div>
-      <div class="col" style="flex:none"><label>Precio cliente</label><div id="pfc-calc" data-lista="${lista}" style="font-family:'DM Mono',monospace;font-weight:700;font-size:16px;color:var(--gold2);padding:6px 0">—</div></div>
+      <div class="col" style="flex:none"><label>Precio de colocación</label><div id="pfc-calc" data-lista="${lista}" style="font-family:'DM Mono',monospace;font-weight:700;font-size:16px;color:var(--gold2);padding:6px 0">—</div></div>
     </div>
     <div style="display:flex;gap:6px;margin-top:10px"><button class="btn btn-gold" onclick="pfcGuardar()">💾 Guardar</button><button class="btn btn-out" onclick="pfcCancelar()">Cancelar</button></div>
   </div>`;
 }
 
-// precio cliente en vivo dentro del formulario
+// precio de colocación en vivo dentro del formulario
 function pfcCalc() {
   const el = document.getElementById('pfc-calc'); if (!el) return;
   let lista = Number(el.dataset.lista) || 0;
@@ -322,7 +322,7 @@ function pfcImprimir() {
     <div class="top"><div class="marca">PanMaestro<small>Pan artesanal · Costa Rica</small></div>
       <div class="tit"><b>Portafolio de precios</b>${pmEsc(pfcFecha(hoy))}</div></div>
     <div class="cli"><div class="n">${pmEsc(cli.nombre)}</div><div class="d">${datos || '&nbsp;'}</div></div>
-    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio lista</th><th class="n" style="width:9%">Desc.</th><th class="n" style="width:14%">Precio cliente</th><th style="width:12%">Vigencia</th></tr></thead>
+    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio de lista</th><th class="n" style="width:9%">Desc.</th><th class="n" style="width:14%">Precio de colocación</th><th style="width:12%">Vigencia</th></tr></thead>
     <tbody>${cuerpo}</tbody></table>
     <div class="pie"><span>${filas.length} producto${filas.length === 1 ? '' : 's'} · Precios en colones, sin IVA.${venc ? ' Los tachados están vencidos y no se ofrecen.' : ''}</span><span>Impreso el ${pmEsc(pfcFecha(hoy))}</span></div>
     <script>window.onload=function(){window.print()}<\/script></body></html>`;
