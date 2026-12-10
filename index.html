@@ -118,6 +118,7 @@
         <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
         <button class="ntab" data-tab="pg-costos-activos" onclick="showTab('pg-costos-activos');pmCloseNav()">📦 Activos depreciables</button>
         <button class="ntab" data-tab="pg-costos-resbud" onclick="showTab('pg-costos-resbud');pmCloseNav()">📊 Resultados presupuestarios</button>
+        <button class="ntab" data-tab="pg-costos-balance" onclick="showTab('pg-costos-balance');pmCloseNav()">🏦 Balance general presupuestado</button>
         <div class="drop-h">Variaciones de costo</div>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
         <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
@@ -2540,6 +2541,12 @@
 </div>
 
 <!-- ═══ 💲 Costos · Resultados presupuestarios ═══ -->
+<div class="page" id="pg-costos-balance">
+  <div class="pg-title">🏦 Balance general presupuestado</div>
+  <div class="pg-sub">Caja, inventario de materias primas y activos fijos contra el patrimonio, mes a mes, a partir de la corrida vigente</div>
+  <div id="pbg-cont"></div>
+</div>
+
 <div class="page" id="pg-costos-resbud">
   <div class="pg-title">📊 Resultados presupuestarios</div>
   <div class="pg-sub">Cuadro mes a mes de los costos y gastos presupuestados: volumen de producción previsto en kg y, en colones, mano de obra directa y fija, gastos variables y fijos de producción, de venta, de mercadeo y administrativos, con subtotales y total — solo lectura</div>
@@ -2824,7 +2831,8 @@
 <script src="presupuesto_produccion.js?v=20261209b"></script>
 <script src="presupuesto_caja.js?v=20261209a"></script>
 <script src="presupuesto_variaciones.js?v=20261209a"></script>
-<script src="presupuesto_pl_ajustado.js?v=20261209a"></script>
+<script src="presupuesto_pl_ajustado.js?v=20261209b"></script>
+<script src="presupuesto_balance.js?v=20261209a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="inventario.js?v=20261208f"></script>
@@ -2850,7 +2858,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261209b"></script>
+<script src="pm_app.js?v=20261209c"></script>
 
 </body>
 </html>

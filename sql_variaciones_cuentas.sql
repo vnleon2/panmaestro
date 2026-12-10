@@ -41,7 +41,9 @@ create policy "auth_only" on cost_var_cuentas for all using (auth.role() = 'auth
 
 insert into cost_var_cuentas (codigo, nombre, modulo, formula) values
   ('VAR-001', 'Variación de precio de compra de materias primas', 'Compras contra estándar', 'precio pagado − precio estándar del trimestre, sobre los gramos comprados'),
-  ('VAR-002', 'Variación de volumen de materiales', 'Consumo de materiales', 'consumo a costo estándar (venta real) − materiales presupuestados (Budget)')
+  ('VAR-002', 'Variación de volumen de materiales', 'Consumo de materiales', 'consumo a costo estándar (venta real) − materiales presupuestados (Budget)'),
+  ('VAR-003', 'Variación en gasto', 'Real contra presupuesto', 'gasto real del período − gasto presupuestado (repartido entre los meses del período)'),
+  ('VAR-004', 'Variación de ventas (volumen, a precio de lista)', 'Ventas contra Budget y Forecast', 'Budget − ventas reales pagadas, en colones a precio de lista (positiva = se vendió menos)')
 on conflict (codigo) do nothing;
 
 notify pgrst, 'reload schema';

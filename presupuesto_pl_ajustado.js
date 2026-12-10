@@ -13,6 +13,48 @@ function pplAjustar(base, vars) {
   return { vars: lista, totalVar, utilBase, utilAjustada: utilBase === null ? null : utilBase - totalVar };
 }
 
+
+// VAR-003 · Reutiliza «Real contra presupuesto» (costos_varbud) sobre el período de costos que contiene el mes.
+async function _pplVarGasto(ym) {
+  if (!(await _cstGbAsegurar()) || !(await cstBudAsegurarCostos())) return { codigo: 'VAR-003', monto: 0, fuente: 'faltan las tablas de costos' };
+  await cstGbCargarDatos();
+  const per = (_cstPeriodos || []).find(p => String(p.inicio).slice(0, 7) <= ym && ym <= String(p.fin).slice(0, 7));
+  if (!per) return { codigo: 'VAR-003', monto: 0, fuente: 'ningún período de costos cubre este mes' };
+  const antes = _cstPerSel;
+  try {
+    _cstPerSel = per.id;
+    await cstGasCargar();
+    const r = cstVbCalcular();
+    if (!r || !r.nReal) return { codigo: 'VAR-003', monto: 0, fuente: 'período ' + per.codigo + ' sin gasto real cargado' };
+    const n = Number(per.meses) > 0 ? Number(per.meses) : 1;
+    return { codigo: 'VAR-003', monto: r.varia / n, fuente: 'período ' + per.codigo + ': real − presupuesto ' + cstMoney(Math.round(r.varia), 0) + ', repartido entre ' + n + ' mes(es)' };
+  } finally {
+    _cstPerSel = antes;
+    try { await cstGasCargar(); } catch (e) { /* ok */ }
+  }
+}
+
+// VAR-004 · Ventas reales (pagadas) − Budget, en colones a precio de lista; se presenta como Budget − real para que positiva = en contra.
+async function _pplVarVentas(ym) {
+  if (!(await cstBudAsegurarCostos())) return { codigo: 'VAR-004', monto: 0, fuente: 'faltan las tablas de costos' };
+  const sig = _cstBudSumarMes(ym, 1);
+  const [por, bud, prods] = await Promise.all([
+    cstRealPorMes(ym, sig),
+    pmDB.get('cost_budget_venta', {}, `*&mes=eq.${ym}-01&limit=1000`),
+    pmDB.get('productos_terminados', {}),
+  ]);
+  const real = por[ym] || {}, b = {};
+  (bud || []).forEach(r => { b[r.producto_id] = Number(r.unidades) || 0; });
+  let monto = 0, hay = false;
+  (prods || []).forEach(p => {
+    const pr = Number(p.precio_full) || 0;
+    const r = Number(real[p.id]) || 0, u = b[p.id] || 0;
+    if (r > 0 || u > 0) hay = true;
+    monto += (u - r) * pr;
+  });
+  return { codigo: 'VAR-004', monto, fuente: hay ? 'Budget − ventas reales pagadas, a precio de lista (positiva = se vendió menos)' : 'sin Budget ni ventas en el mes' };
+}
+
 let _pplUI = { mes: '', datos: null, cargando: false };
 
 function _pplMesDefecto() { return (typeof pmHoy === 'function' ? pmHoy() : new Date().toISOString().slice(0, 10)).slice(0, 7); }
@@ -65,6 +107,14 @@ async function pplCargar() {
     const g = (await pmDB.get('cost_variacion_materiales', { mes: ym + '-01' })) || [];
     d.vars.push({ codigo: 'VAR-002', monto: g.reduce((a, x) => a + (Number(x.variacion_vol) || 0), 0), fuente: g.length ? g.length + ' productos guardados' : 'mes sin guardar en Consumo de materiales' });
   } catch (e) { d.vars.push({ codigo: 'VAR-002', monto: 0, fuente: 'sin datos' }); }
+  try {
+    // VAR-003 · gasto real contra presupuesto del período que contiene el mes (repartido en partes iguales entre sus meses)
+    d.vars.push(await _pplVarGasto(ym));
+  } catch (e) { d.vars.push({ codigo: 'VAR-003', monto: 0, fuente: 'no se pudo calcular: ' + e.message }); }
+  try {
+    // VAR-004 · ventas del mes contra el Budget, a precio de lista (positiva = se vendió menos de lo presupuestado)
+    d.vars.push(await _pplVarVentas(ym));
+  } catch (e) { d.vars.push({ codigo: 'VAR-004', monto: 0, fuente: 'no se pudo calcular: ' + e.message }); }
   _pplUI.datos = d;
   _pplUI.cargando = false;
   pplRender();
