@@ -579,3 +579,6 @@ Decisión de Víctor (9 dic 2026): la nómina es estrictamente variable, tambié
 
 ### Costo de ventas presupuestado y real (presupuesto_costo_ventas.js)
 Dos pantallas de solo lectura en Costos. «🧮 Costo de ventas presupuestado»: de la corrida vigente, materiales + MOD + mantenimiento + gastos de fábrica (variables y fijos con depreciación), con ingresos y margen bruto. «🧮 Costo de ventas real» (Variaciones de costo): unidades vendidas pagadas del mes × costo estándar de fábrica de cada pan (cstUnCalcular) + variaciones de costo del mes (VAR-001 compras, VAR-003 gasto; el volumen ya está en las unidades reales), contra el presupuestado del mes. Por categoría de mercadeo y producto, orden por código o nombre.
+
+### Nómina estimada alineada con la regla variable (costos_compras.js)
+La pantalla «Nómina estimada» (Costos / presupuesto) ya no muestra fija de producción, ociosa ni nómina de venta/mercadeo/administración: la nómina presupuestada por mes es directa (HH del Budget × tarifa por HH) + mantenimiento variable (directa × apoyo ÷ nómina de producción cargada), igual que `pppConceptosMes` y la corrida. La nómina cargada del período queda como referencia, no como presupuesto. `cstNomCalcular` conserva los campos anteriores (los usa Resultados presupuestarios) y agrega `mant`, `nominaPres`, `prodNom` y `propMant`.
