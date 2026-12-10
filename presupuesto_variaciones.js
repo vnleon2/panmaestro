@@ -1,11 +1,11 @@
-// presupuesto_variaciones.js — Finanzas · Módulo de presupuesto · Variación de precio de compra (prefijo ppv)
+// presupuesto_variaciones.js — Costos · Variaciones de costo · Compras contra el precio estándar (prefijo ppv)
 //
 // Compara lo que se PAGÓ en cada compra (módulo de inventario: documentos tipo «compra», no anulados) contra el precio
 // ESTÁNDAR de la materia prima del trimestre (pantalla «Precios por trimestre»; si no hay, el del trimestre anterior y,
 // si tampoco, el del maestro de ingredientes). Variación de precio = real − estándar sobre los gramos comprados:
 //   · positiva (rojo)  = se pagó más que el estándar (en contra)
 //   · negativa (verde) = se pagó menos que el estándar (a favor)
-// Depende de presupuesto_parametros.js (pppCpgMes, pestañas, estilos) y del inventario (inv_docs, inv_lineas).
+// Depende de presupuesto_parametros.js (pppCargarPrecios, pppCpgMes, _PPP_INP) y del inventario (inv_docs, inv_lineas).
 // Funciones puras arriba (se prueban sin pantalla); pantalla abajo.
 
 // ── Puras ───────────────────────────────────────────────────
@@ -85,18 +85,30 @@ async function ppvCargar() {
     _ppvUI.datos = { docs: [], lineas: [], ings: new Map(), error: e.message || String(e) };
   }
   _ppvUI.cargando = false;
-  if (typeof pppRender === 'function') pppRender();
+  ppvRender();
 }
 
-function ppvSet(k, v) { _ppvUI[k] = v; if (typeof pppRender === 'function') pppRender(); }
+function ppvSet(k, v) { _ppvUI[k] = v; ppvRender(); }
+
+async function ppvInit() {
+  _ppvUI.datos = null;
+  ppvRender();
+  try { await pppCargarPrecios(); } catch (e) { console.warn('[ppv] precios', e.message); }
+  await ppvCargar();
+}
+
+function ppvRender() {
+  const el = document.getElementById('ppv-cont');
+  if (el) el.innerHTML = _ppvHtml();
+}
 
 function _ppvG(v) { return Number(v).toLocaleString('es-CR', { maximumFractionDigits: 0 }) + ' g'; }
 function _ppvC(v) { return v === null || v === undefined ? '—' : '₡' + Math.round(v).toLocaleString('es-CR'); }
 function _ppvCg(v) { return v > 0 ? '₡' + Number(v).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'; }
 
-function _pppHtmlVar() {
+function _ppvHtml() {
   _ppvRango();
-  if (!_ppvUI.datos) { ppvCargar(); return '<div class="card" style="color:var(--cream2)">Cargando compras…</div>'; }
+  if (!_ppvUI.datos) { return '<div class="card" style="color:var(--cream2)">Cargando compras…</div>'; }
   const D = _ppvUI.datos;
   if (D.error) return `<div class="card" style="border-color:var(--amber,#B45309)"><div style="font-weight:600">No se pudieron leer las compras</div><div style="font-size:12px;margin-top:4px">${pmEsc(D.error)}</div></div>`;
   const precio = (n, ym, cpg) => typeof pppCpgMes === 'function' ? pppCpgMes(n, ym, cpg) : { cpg, origen: 'maestro' };
@@ -125,7 +137,7 @@ function _pppHtmlVar() {
       <label style="font-size:12px">Desde <input type="date" value="${_ppvUI.desde}" style="${_PPP_INP}" onchange="ppvSet('desde',this.value)"></label>
       <label style="font-size:12px">Hasta <input type="date" value="${_ppvUI.hasta}" style="${_PPP_INP}" onchange="ppvSet('hasta',this.value)"></label>
       <label style="font-size:12px">Ordenar <select style="${_PPP_INP}" onchange="ppvSet('orden',this.value)">${ord('fecha', 'por fecha')}${ord('nombre', 'por nombre')}${ord('varia', 'por variación')}</select></label>
-      <button class="btn btn-out btn-sm" onclick="_ppvUI.datos=null;pppRender()">↻ Actualizar</button>
+      <button class="btn btn-out btn-sm" onclick="ppvInit()">↻ Actualizar</button>
     </div>
     <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">Real − estándar sobre los gramos comprados. Rojo = se pagó más que el estándar; verde = se pagó menos. Compras del módulo de inventario (las anuladas no cuentan); el estándar es el precio del trimestre de la fecha de la compra.</div>
     ${R.filas.length ? `<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12px;margin-bottom:10px">
