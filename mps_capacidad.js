@@ -49,7 +49,8 @@ function mpcCalcular(meses, prod, tasas, equipos, diasOp, hhDisp) {
     cap.gente[ym] = hhDisp > 0 ? hhDisp : null;
     recursos.forEach(r => {
       const c = cap[r.id][ym];
-      uso[r.id][ym] = c > 0 ? carga[r.id][ym] / c * 100 : (carga[r.id][ym] > 0 ? Infinity : null);
+      // Capacidad sin dato (la gente sin período con horas productivas) no es capacidad cero: no se mide, no se cuenta como ∞.
+      uso[r.id][ym] = c === null ? null : c > 0 ? carga[r.id][ym] / c * 100 : (carga[r.id][ym] > 0 ? Infinity : null);
     });
   });
   const porMes = meses.map(ym => {
@@ -131,7 +132,7 @@ function mpcRender() {
   if (sinProd) veredicto = { ok: null, t: 'No hay producción en el MPS de 12 meses (sin forecast ni budget).' };
   else if (!malos.length) {
     const peor = K.porMes.filter(m => m.cuello).sort((a, b) => b.max - a.max)[0];
-    veredicto = { ok: true, t: `El plan es factible los 12 meses. El mayor aprieto es ${peor.cuello.nombre} en ${_cstBudMesTxt(peor.ym)} (${pct(peor.max)}).` };
+    veredicto = { ok: true, t: `El plan es factible los 12 meses${hhDisp > 0 ? '' : ' en horno y batidora (la gente no se pudo medir)'}. El mayor aprieto es ${peor ? peor.cuello.nombre + ' en ' + _cstBudMesTxt(peor.ym) + ' (' + pct(peor.max) + ')' : 'ninguno'}.` };
   } else {
     veredicto = { ok: false, t: `El plan NO es factible en ${malos.length} de 12 meses: ${malos.slice(0, 4).map(m => `${_cstBudMesTxt(m.ym)} (${m.sobre.map(r => r.nombre + ' ' + pct(K.uso[r.id][m.ym])).join(', ')})`).join('; ')}${malos.length > 4 ? ` y ${malos.length - 4} más` : ''}.` };
   }
