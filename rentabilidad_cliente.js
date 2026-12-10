@@ -237,7 +237,7 @@ function rclPortafolioHTML(cli, hoy) {
   return `<div style="font-size:12px;color:var(--cream2);margin-bottom:6px">${filas.length} productos · margen promedio simple <b style="color:${rclColor(prom)}">${rclPct(prom)}</b> · ${bajo} por debajo de ${RCL_META} %${perd ? ` · <b style="color:#b91c1c">${perd} con pérdida</b>` : ''}${filas.length - con.length ? ` · ${filas.length - con.length} sin costo` : ''}</div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:820px"><thead><tr>
       <th style="${_RCL_TH}">Código</th><th style="${_RCL_TH}">Producto</th><th style="${_RCL_TH};text-align:right">Precio venta cliente</th><th style="${_RCL_TH};text-align:right">Desc.</th>
-      <th style="${_RCL_TH};text-align:right">Precio PanMaestro</th><th style="${_RCL_TH};text-align:right">Costo receta</th><th style="${_RCL_TH};text-align:right">Utilidad</th><th style="${_RCL_TH};text-align:right">Margen</th><th style="${_RCL_TH}"></th>
+      <th style="${_RCL_TH};text-align:right">Precio de colocación</th><th style="${_RCL_TH};text-align:right">Costo receta</th><th style="${_RCL_TH};text-align:right">Utilidad</th><th style="${_RCL_TH};text-align:right">Margen</th><th style="${_RCL_TH}"></th>
     </tr></thead><tbody>${cuerpo}</tbody></table></div>`;
 }
 
@@ -340,7 +340,7 @@ function rclImprimir() {
     <div class="cli"><div class="n">${pmEsc(cli.nombre)}</div><div class="d">${datos || '&nbsp;'}</div></div>
     <h2>Portafolio vigente · margen sobre el costo de la receta actual</h2>
     <div class="resumen">${port.length} productos · margen promedio simple <b style="color:${rclColor(prom)}">${rclPct(prom)}</b> · ${bajo} por debajo de ${RCL_META} %</div>
-    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio venta cliente</th><th class="n" style="width:7%">Desc.</th><th class="n" style="width:13%">Precio PanMaestro</th><th class="n" style="width:11%">Costo receta</th><th class="n" style="width:11%">Utilidad</th><th class="n" style="width:9%">Margen</th></tr></thead>
+    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio venta cliente</th><th class="n" style="width:7%">Desc.</th><th class="n" style="width:13%">Precio de colocación</th><th class="n" style="width:11%">Costo receta</th><th class="n" style="width:11%">Utilidad</th><th class="n" style="width:9%">Margen</th></tr></thead>
     <tbody>${cuerpo1}</tbody></table>
     ${bloque2}
     <div class="pie">Costo = ₡/g de la receta actual (materiales con merma + mano de obra + gastos) × peso del producto. Margen = (precio − costo) ÷ precio; verde desde ${RCL_META} %, ámbar 20–40 %, rojo bajo 20 %. Precios en colones, sin IVA. Impreso el ${pmEsc(pfcFecha(hoy))}.</div>
