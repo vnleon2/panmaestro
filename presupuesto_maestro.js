@@ -17,10 +17,10 @@ const PBM_ITEMS = [
   { n: 8, t: 'Gastos de mercadeo', fuente: 'Costos (gasto fijo)', estado: 'ok', tab: 'pg-costos-gasbud', nota: 'Serie 7.' },
   { n: 9, t: 'Gastos administrativos', fuente: 'Costos (gasto fijo)', estado: 'ok', tab: 'pg-costos-gasbud', nota: 'Serie 8 (no estaba en la lista, pero ya existe y entra al estado de resultados).' },
   { n: 10, t: 'Distribución física', fuente: 'Función: transporte + bodegaje', estado: 'pend', nota: 'Por programar. Transporte = gasto de venta. Bodegaje = gasto de fábrica (se maneja como centro de costos propio, con sus cuentas, dentro de los gastos de fábrica).' },
-  { n: 11, t: 'Presupuesto de inversiones', fuente: 'Costos (activos)', estado: 'parcial', tab: 'pg-costos-activos', nota: 'Hoy lleva los activos y su depreciación. Falta el calendario de compras de activos (cuándo y cuánto se invierte).' },
+  { n: 11, t: 'Presupuesto de inversiones', fuente: 'Costos (activos)', estado: 'parcial', tab: 'pg-costos-activos', nota: 'Hoy lleva los activos y su depreciación. Falta el calendario de compras de activos (cuándo y cuánto se invierte); el balance supone que no hay compras.' },
   { n: 12, t: 'Estado de resultados presupuestado', fuente: 'Costos (ingresos, costos y gastos)', estado: 'ok', tab: 'pg-costos-resbud', nota: 'Ingresos, costos de producción y gastos de venta, mercadeo y administración, mes a mes.' },
-  { n: 13, t: 'Flujo de caja presupuestado', fuente: 'Finanzas', estado: 'pend', nota: 'Por programar. Ventas al contado: cobros = ventas del mes. Faltan caja inicial, pagos a proveedores, inversiones y financiamiento.' },
-  { n: 14, t: 'Balance general presupuestado', fuente: 'Finanzas', estado: 'pend', nota: 'Por programar. Sale del resultado, el flujo de caja, los inventarios y los activos.' }
+  { n: 13, t: 'Flujo de caja presupuestado', fuente: 'Finanzas → Módulo de presupuesto', estado: 'ok', tab: 'pg-pres-param', nota: 'Cobros y pagos desfasados por los días de cobro y pago, nómina y gastos sin depreciación, saldo contra el efectivo mínimo (pestaña «Flujo de caja» de cada versión, en Políticas y parámetros). Falta el financiamiento.' },
+  { n: 14, t: 'Balance general presupuestado', fuente: 'Costos', estado: 'ok', tab: 'pg-costos-balance', nota: 'Caja, cuentas por cobrar, inventario de materiales, activos fijos netos, cuentas por pagar y patrimonio; cuadra con la corrida vigente. Supone que no se compran activos.' }
 ];
 const PBM_EXTRA = { t: 'Real contra presupuesto', tab: 'pg-costos-varbud', nota: 'Variaciones de gasto: lo real del período contra lo presupuestado.' };
 
