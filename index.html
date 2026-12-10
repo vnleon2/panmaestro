@@ -70,6 +70,7 @@
         <button class="ntab" data-tab="pg-galletas" onclick="showTab('pg-galletas');pmCloseNav()">🍪 Galletas</button>
         <button class="ntab" data-tab="pg-com" onclick="showTab('pg-com');pmCloseNav()">🏪 Comercial</button>
         <button class="ntab" data-tab="pg-promo" onclick="showTab('pg-promo');pmCloseNav()">🎁 Promocional</button>
+        <button class="ntab" data-tab="pg-toma-rapida" onclick="showTab('pg-toma-rapida');pmCloseNav()">⚡ Toma rápida</button>
         <button class="ntab" data-tab="pg-reversos" onclick="showTab('pg-reversos');pmCloseNav()">↩️ Reversar venta</button>
         <button class="ntab" data-tab="pg-inv-pt" onclick="showTab('pg-inv-pt');pmCloseNav()">📦 Producto terminado disponible</button>
       </div>
@@ -304,6 +305,13 @@
       <button class="btn btn-out" onclick="mClose('m-vincular-cli')">Cerrar</button>
     </div>
   </div>
+</div>
+
+<!-- ═══ ⚡ Toma rápida de pedidos (opción aparte: pantalla grande para un agente, sin precios; crea un pedido de Pan) ═══ -->
+<div class="page" id="pg-toma-rapida">
+  <div class="pg-title">⚡ Toma rápida de pedidos</div>
+  <div class="pg-sub">Pantalla grande para tomar pedidos de pan sin ver precios — el precio se informa al cliente por teléfono. El pedido queda en Pedidos → Pan.</div>
+  <div id="tr-root"></div>
 </div>
 
 <!-- ═══ 🍪 Galletas ═══ -->
@@ -2771,6 +2779,7 @@
 
 <script src="galletas.js?v=20261205f"></script>
 <script src="pedidos_vista.js?v=20261205f"></script>
+<script src="toma_rapida.js?v=20261210a"></script>
 
 <script src="comercial.js?v=20261205c"></script>
 
@@ -2885,7 +2894,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261209d"></script>
+<script src="pm_app.js?v=20261210a"></script>
 
 </body>
 </html>

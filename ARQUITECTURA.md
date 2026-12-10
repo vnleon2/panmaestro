@@ -79,6 +79,7 @@ práctica **no es perfecto** — hay excepciones documentadas abajo.
 | `pan.js`             | `pp`                           | **Pedidos** de pan (no el catálogo de tipos de pan) |
 | `galletas.js`        | `pg`                           | **Pedidos** de galletas (no el catálogo) |
 | `comercial.js`       | `pc`, `lc`                     | Pedidos comerciales (`pc`); modal de línea de pedido comercial (`lc`) |
+| `toma_rapida.js`     | `tr`                           | **Toma rápida** de pedidos (Pedidos → ⚡): pantalla grande para un agente, sin precios; cliente por teléfono o nombre libre; crea un pedido de Pan con el mismo patrón de `pan.js` y no modifica ningún módulo existente |
 | `produccion.js`      | `prod`, `lote`                 | Plan de producción diario/semanal (`prod`); lotes de producción (`lote`) |
 | `reportes.js`        | `rep`, `doc`, `contable`        | Reportes generales (`rep`); notas/facturas imprimibles (`doc`); conciliación pedidos↔ventas (`contable`) |
 | `gastos.js`          | `gasto`                        | Registro de gastos |
