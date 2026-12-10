@@ -205,7 +205,7 @@ async function recetarioEscalar() {
     const totalG  = addon.gPorUnidad * units;  // factor already in units
     const ca      = pmCostoReceta(ref, totalG * pmFactorMerma(merma));   // el relleno se mezcla con la merma del padre, no la suya
     const label   = addon.label || (addon.tipo==='cobertura'?'🍫 ':'🍯 ') + ref.name;
-    return { name: label, g: totalG, cost: ca.total,
+    return { name: label, g: totalG, cost: ca.total, recCode: ref.code,
              gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, isAddon: true };
   }).filter(Boolean);
 
