@@ -144,11 +144,15 @@ function pppSumarMes(ym, n) {
 function pppConceptosMes(c, unidades, materiales) {
   const m = Number(materiales) || 0;
   const n = v => Number(v) || 0;
+  // La nómina es estrictamente variable: en el presupuesto solo entra la mano de obra directa (minutos estándar de
+  // las rutas × tarifa). La mano de obra fija (producción no absorbida, ociosa, apoyo) y la nómina fija de venta,
+  // mercadeo y administración no se presupuestan.
+  const fija = n(c.moFija), nv = n(c.nomVen), nm = n(c.nomMer), na = n(c.nomAdm);
   return {
     unidades: n(unidades), kg: n(c.kg), ingresos: n(c.ingresos), materiales: m,
-    mod: n(c.mod), mo_fija: n(c.moFija), gf_var: n(c.g && c.g.fab && c.g.fab.v), gf_fijo: n(c.g && c.g.fab && c.g.fab.f), costo_prod: n(c.costoProd),
-    g_venta: n(c.subVen), g_mercadeo: n(c.subMer), g_admin: n(c.subAdm), gastos: n(c.gastos), total: n(c.total),
-    utilidad: n(c.utilidad), utilidad_mat: n(c.utilidad) - m
+    mod: n(c.mod), mo_fija: 0, gf_var: n(c.g && c.g.fab && c.g.fab.v), gf_fijo: n(c.g && c.g.fab && c.g.fab.f), costo_prod: n(c.costoProd) - fija,
+    g_venta: n(c.subVen) - nv, g_mercadeo: n(c.subMer) - nm, g_admin: n(c.subAdm) - na, gastos: n(c.gastos) - nv - nm - na, total: n(c.total) - fija - nv - nm - na,
+    utilidad: n(c.utilidad) + fija + nv + nm + na, utilidad_mat: n(c.utilidad) + fija + nv + nm + na - m
   };
 }
 
