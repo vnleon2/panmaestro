@@ -118,12 +118,14 @@
         <button class="ntab" data-tab="pg-costos-gasbud" onclick="showTab('pg-costos-gasbud');pmCloseNav()">🧾 Gasto fijo presupuestado</button>
         <button class="ntab" data-tab="pg-costos-activos" onclick="showTab('pg-costos-activos');pmCloseNav()">📦 Activos depreciables</button>
         <button class="ntab" data-tab="pg-costos-resbud" onclick="showTab('pg-costos-resbud');pmCloseNav()">📊 Resultados presupuestarios</button>
+        <button class="ntab" data-tab="pg-costos-cvpres" onclick="showTab('pg-costos-cvpres');pmCloseNav()">🧮 Costo de ventas presupuestado</button>
         <button class="ntab" data-tab="pg-costos-balance" onclick="showTab('pg-costos-balance');pmCloseNav()">🏦 Balance general presupuestado</button>
         <div class="drop-h">Variaciones de costo</div>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
         <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
         <button class="ntab" data-tab="pg-costos-varcmp" onclick="showTab('pg-costos-varcmp');pmCloseNav()">🛒 Compras contra estándar</button>
         <button class="ntab" data-tab="pg-costos-vervta" onclick="showTab('pg-costos-vervta');pmCloseNav()">📈 Ventas contra Budget y Forecast</button>
+        <button class="ntab" data-tab="pg-costos-cvreal" onclick="showTab('pg-costos-cvreal');pmCloseNav()">🧮 Costo de ventas real</button>
         <button class="ntab" data-tab="pg-costos-plajust" onclick="showTab('pg-costos-plajust');pmCloseNav()">🧾 P&amp;L ajustado con variaciones</button>
         <div class="drop-h">Módulo de costos · 1 · Datos base</div>
         <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
@@ -2541,6 +2543,26 @@
 </div>
 
 <!-- ═══ 💲 Costos · Resultados presupuestarios ═══ -->
+<div class="page" id="pg-costos-cvpres">
+  <div class="pg-title">🧮 Costo de ventas presupuestado</div>
+  <div class="pg-sub">Materiales, mano de obra directa, mantenimiento y gastos de fábrica del presupuesto, mes a mes, con el margen bruto — solo lectura</div>
+  <div id="pcvp-cont"></div>
+</div>
+
+<div class="page" id="pg-costos-cvreal">
+  <div class="pg-title">🧮 Costo de ventas real</div>
+  <div class="pg-sub">Lo realmente vendido en el mes a costo estándar de fábrica, más las variaciones de costo, contra el presupuesto — solo lectura. Por categoría de mercadeo y, debajo, los productos</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="col" style="flex:2"><label>Mes</label><select id="pcvr-mes" onchange="pcvRealElegirMes(this.value)"></select></div>
+      <div id="pcvr-orden"></div>
+    </div>
+  </div>
+  <div class="stats" id="pcvr-stats"></div>
+  <div id="pcvr-avisos"></div>
+  <div id="pcvr-tabla"></div>
+</div>
+
 <div class="page" id="pg-costos-balance">
   <div class="pg-title">🏦 Balance general presupuestado</div>
   <div class="pg-sub">Caja, inventario de materias primas y activos fijos contra el patrimonio, mes a mes, a partir de la corrida vigente</div>
@@ -2831,8 +2853,9 @@
 <script src="presupuesto_produccion.js?v=20261209b"></script>
 <script src="presupuesto_caja.js?v=20261209a"></script>
 <script src="presupuesto_variaciones.js?v=20261209a"></script>
-<script src="presupuesto_pl_ajustado.js?v=20261209b"></script>
+<script src="presupuesto_pl_ajustado.js?v=20261209c"></script>
 <script src="presupuesto_balance.js?v=20261209a"></script>
+<script src="presupuesto_costo_ventas.js?v=20261209a"></script>
 <script src="mps_capacidad.js?v=20261130a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="inventario.js?v=20261208f"></script>
@@ -2858,7 +2881,7 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261209c"></script>
+<script src="pm_app.js?v=20261209d"></script>
 
 </body>
 </html>

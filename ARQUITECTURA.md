@@ -576,3 +576,6 @@ La pantalla de Costos «Resultados presupuestarios» ahora pasa cada mes por `pp
 
 ### Mantenimiento variable
 Decisión de Víctor (9 dic 2026): la nómina es estrictamente variable, también el mantenimiento. En `pppConceptosMes` el mantenimiento = MOD del mes × (nómina de apoyo ÷ nómina productiva del reparto de Personal). Con el reparto actual la razón es ≈ 37,9 % (333 970 ÷ 880 468), así que en enero de 2027 pasa de ₡333 970 fijos a ≈ ₡45 018. `cstRbCalcular` entrega `prodNom` (directa + fija de producción + ociosa) para la razón. Las corridas guardadas son fotos: hay que anular la versión y registrar una nueva.
+
+### Costo de ventas presupuestado y real (presupuesto_costo_ventas.js)
+Dos pantallas de solo lectura en Costos. «🧮 Costo de ventas presupuestado»: de la corrida vigente, materiales + MOD + mantenimiento + gastos de fábrica (variables y fijos con depreciación), con ingresos y margen bruto. «🧮 Costo de ventas real» (Variaciones de costo): unidades vendidas pagadas del mes × costo estándar de fábrica de cada pan (cstUnCalcular) + variaciones de costo del mes (VAR-001 compras, VAR-003 gasto; el volumen ya está en las unidades reales), contra el presupuestado del mes. Por categoría de mercadeo y producto, orden por código o nombre.
