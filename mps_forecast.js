@@ -86,6 +86,7 @@ async function mpfCargar() {
     if (falta) { root.innerHTML = '<div class="ph" style="flex-direction:column;gap:6px"><span class="ph-icon">⚠️</span>Falta la tabla del forecast. Corré <b>sql_mps_forecast.sql</b> en el editor SQL y recargá la pantalla.</div>'; return; }
     pmToast('⚠️ ' + e.message, 'err');
   }
+  await mfrCargar();   // cercas de tiempo y revisiones (mps_forecast_rev.js)
   try {
     _mpfReal = await cstRealPorMes(_cstBudMeses()[0], _cstBudSumarMes(_mpfHoy(), 1));   // meses vividos y lo real a hoy del mes en curso
   } catch (e) { console.warn('[mpfCargar real]', e.message); _mpfReal = {}; }
@@ -107,44 +108,8 @@ function mpfNav(d) { mpfSetInicio(_cstBudSumarMes(_cstBudMeses()[0], d)); }
 function mpfHoy() { mpfSetInicio(_cstBudMesHoy()); }
 
 // ── Guardar ─────────────────────────────────────────────────
-async function mpfSet(pid, ym, valor) {
-  if (cstBudMesCerrado(ym)) { pmToast('🔒 Ese mes está cerrado: no se cambia', 'err'); mpfRender(); return; }
-  const txt = String(valor).trim();
-  const ex = _mpfFila(pid, ym);
-  try {
-    if (txt === '') {   // celda vacía = volver al budget
-      if (ex) { await pmDB.hardDelete('mps_forecast', ex.id); _mpfRows = _mpfRows.filter(x => x.id !== ex.id); }
-    } else {
-      const n = parseFloat(txt.replace(',', '.'));
-      if (isNaN(n) || n < 0) { pmToast('Ingresá una cantidad de 0 o más', 'err'); mpfRender(); return; }
-      if (ex) { await pmDB.update('mps_forecast', ex.id, { unidades: n }); ex.unidades = n; }
-      else {
-        const rows = await pmDB.insert('mps_forecast', { mes: ym + '-01', producto_id: pid, unidades: n });
-        const nueva = (rows && rows[0]) || { id: 'tmp-' + Math.random() };
-        nueva.mes = ym; nueva.producto_id = pid; nueva.unidades = n;
-        _mpfRows.push(nueva);
-      }
-    }
-  } catch (e) {
-    console.warn('[mpfSet]', e.message);
-    pmToast('⚠️ No se pudo guardar: ' + e.message, 'err');
-    await mpfCargar();
-    return;
-  }
-  mpfTotales();
-}
-
-// Vuelve todo el forecast de los meses futuros al budget
-async function mpfVolverBudget() {
-  const futuras = _mpfRows.filter(r => r.mes >= _mpfHoy() && !cstBudMesCerrado(r.mes));
-  if (!futuras.length) { pmToast('No hay nada corregido: ya todo es igual al budget'); return; }
-  if (!confirm(`Se van a borrar ${futuras.length} corrección${futuras.length === 1 ? '' : 'es'} del forecast y esos meses vuelven a valer lo del budget. ¿Seguir?`)) return;
-  try {
-    await pmDB.hardDeleteMany('mps_forecast', futuras.map(r => r.id));
-    _mpfRows = _mpfRows.filter(r => !futuras.includes(r));
-  } catch (e) { pmToast('⚠️ ' + e.message, 'err'); await mpfCargar(); return; }
-  mpfRender();
-}
+// El forecast ya no se escribe celda por celda: los cambios se arman en un borrador y se emiten como una revisión numerada
+// con cercas de tiempo (mps_forecast_rev.js: mfrSet / mfrEmitir). La base rechaza cualquier otra escritura.
 
 // ── Pintado ─────────────────────────────────────────────────
 function mpfRender() {
@@ -156,7 +121,7 @@ function mpfRender() {
   const grupos = _cstBudGrupos(_cstRutProd.slice());
   const th = (t, r, extra) => `<th ${extra || ''} style="${_MPF_CEL};${r ? 'text-align:right' : 'text-align:left'};${_MPF_HEAD}">${t}</th>`;
   const encMes = ym => {
-    const rot = ym < hoy ? 'real' : ym === hoy ? 'en curso' : 'forecast';
+    const rot = ym < hoy ? 'real' : (ym === hoy ? 'en curso · ' : '') + mfrEtiqueta(ym);
     return th(`${_cstBudMesTxt(ym)}<br><span style="font-weight:400;text-transform:none;letter-spacing:0">${rot}</span>`, 1);
   };
   const celda = (p, ym) => {
@@ -164,10 +129,7 @@ function mpfRender() {
       const v = _mpfReal_(p.id, ym);
       return `<td style="${_MPF_CEL}${_MPF_MONO};background:#F1F5F9" title="Vendido real">${v > 0 ? _cstNum(v, 0) : '—'}</td>`;
     }
-    const f = _mpfFila(p.id, ym), b = _cstBudUn(p.id, ym);
-    const tip = `Budget: ${_cstNum(b, 0)}` + (ym === hoy ? ` · Real a hoy: ${_cstNum(_mpfReal_(p.id, ym), 0)}` : '');
-    if (cstBudMesCerrado(ym)) return `<td style="${_MPF_CEL}" title="Mes cerrado: no se cambia"><input type="number" value="${f ? f.unidades : ''}" placeholder="${b > 0 ? b : '—'}" disabled style="width:62px;text-align:right;opacity:.55;cursor:not-allowed;${f ? 'font-weight:700' : ''}"></td>`;
-    return `<td style="${_MPF_CEL}" title="${tip}"><input type="number" min="0" step="1" value="${f ? f.unidades : ''}" placeholder="${b > 0 ? b : '—'}" onchange="mpfSet('${p.id}','${ym}',this.value)" onfocus="this.select()" style="width:62px;text-align:right;${f ? 'font-weight:700' : ''}"></td>`;
+    return mfrCelda(p, ym, _MPF_CEL);
   };
   const conDatos = p => !_mpfSolo || meses.some(ym => (ym < hoy ? _mpfReal_(p.id, ym) : mpfUnidades(p.id, ym)) > 0);
   let ocultos = 0;
@@ -185,9 +147,8 @@ function mpfRender() {
       <button class="btn btn-out btn-sm" onclick="mpfHoy()">Hoy</button>
       ${pmOrdenSelHTML('matriz', 'nombre', 'mpfOrden')}
       <button class="btn btn-out btn-sm" onclick="mpfSolo()" title="Oculta los panes con todos los meses en cero">${_mpfSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
-      <span style="flex:1"></span>
-      <button class="btn btn-out btn-sm" onclick="mpfVolverBudget()" title="Borra las correcciones de este y los próximos meses">↺ Volver todo al budget</button>
     </div>
+    <div id="mfr-barra"></div>
     <div class="stats" id="mpf-stats"></div>
     <div id="mpf-avisos"></div>
     <div class="card" style="padding:0;overflow-x:auto">
@@ -203,14 +164,17 @@ function mpfRender() {
         </tfoot>
       </table>
     </div>
-    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Los meses en gris son lo <b>realmente vendido</b> y no se editan. Del mes en curso en adelante, la celda vale lo que diga el <b>budget</b> (el número gris de fondo) hasta que escribas otro; en negrita lo corregido. Si la dejás vacía vuelve al budget. El budget no cambia solo. El reparto por canal sigue en «Estimado del mes».</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Los meses con «real» son lo <b>realmente vendido</b> y no se editan. Cada celda muestra lo <b>vigente</b> del forecast (en negrita lo que ya se corrigió; el número gris de fondo es el budget). Los meses congelados no se tocan; los demás se cambian en el borrador respetando el % de su cerca y se emiten como una <b>revisión numerada</b>. El budget no cambia solo. El reparto por canal sigue en «Estimado del mes».</div>
+    <div id="mfr-lista"></div>`;
+  mfrBarra();
+  mfrListaRender();
   mpfTotales();
 }
 
 function mpfTotales() {
   const meses = _mpfMeses();
   const hoy = _mpfHoy();
-  const C = cstBudCalcular(mpfUnidades, meses);
+  const C = cstBudCalcular(mpfUnidadesBorr, meses);
   const set = (id, html, color, title) => { const el = document.getElementById(id); if (el) { el.innerHTML = html; el.style.color = color || ''; el.title = title || ''; } };
   const col = { ok: 'var(--green,#22A06B)', medio: '#B45309', alto: 'var(--red)' };
   const exceden = [];
