@@ -116,6 +116,7 @@
         <button class="ntab" data-tab="pg-caja" onclick="showTab('pg-caja');pmCloseNav()">💵 Movimiento de caja</button>
         <div class="drop-h">Contabilidad</div>
         <button class="ntab" data-tab="pg-cont-plan" onclick="showTab('pg-cont-plan');pmCloseNav()">📚 Plan de cuentas</button>
+        <button class="ntab" data-tab="pg-cont-ape" onclick="showTab('pg-cont-ape');pmCloseNav()">🏁 Saldos de apertura</button>
         <button class="ntab" data-tab="pg-cont-bal" onclick="showTab('pg-cont-bal');pmCloseNav()">⚖️ Balance de comprobación</button>
         <div class="pres-box">
           <div class="pres-box-h">💲 Módulo de presupuesto <span>en secuencia · consulta</span></div>
@@ -2472,6 +2473,13 @@
   <div id="contplan-root"></div>
 </div>
 
+<!-- ═══ 💲 Contabilidad · Saldos de apertura ═══ -->
+<div class="page" id="pg-cont-ape">
+  <div class="pg-title">🏁 Saldos de apertura</div>
+  <div class="pg-sub">Con cuánto arranca cada cuenta de balance el 1 dic 2026 (contrapartida: Capital y aportes)</div>
+  <div id="contape-root"></div>
+</div>
+
 <!-- ═══ 💲 Contabilidad · Balance de comprobación ═══ -->
 <div class="page" id="pg-cont-bal">
   <div class="pg-title">⚖️ Balance de comprobación</div>
@@ -2861,7 +2869,7 @@
 <script src="listado_produccion.js?v=20261205a"></script>
 <script src="costos_compras.js?v=20261209b"></script>
 <script src="caja.js?v=20261210h"></script>
-<script src="contabilidad.js?v=20261211a"></script>
+<script src="contabilidad.js?v=20261211b"></script>
 <script src="costos_gasbud.js?v=20261209a"></script>
 <script src="costos_resbud.js?v=20261209d"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
