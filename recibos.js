@@ -177,6 +177,7 @@ async function rcbAbonar(tipo, id, prepago) {   // prepago=true: registra la pla
       await t.cambiarEstado(id, 'Pagado');
     }
     rcbImprimir(rec.id, rec);
+    if (typeof pvAbonosRefrescar === 'function') pvAbonosRefrescar();
     if (document.getElementById('rcb-modal')) rcbVer(tipo, id);
   } catch (e) {
     pmToast('No se pudo emitir el recibo: ' + e.message + ' (¿corriste sql_recibos.sql?)', 'err', 6500);
@@ -309,8 +310,8 @@ async function rcbVer(tipo, id) {
     '</div>';
 }
 
-function rcbCerrar() { const m = document.getElementById('rcb-modal'); if (m) m.remove(); }
-function _rcbRefrescarModal() { if (document.getElementById('rcb-modal') && _rcb.tipo) rcbVer(_rcb.tipo, _rcb.id); }
+function rcbCerrar() { if (typeof pvAbonosRefrescar === 'function') pvAbonosRefrescar(); const m = document.getElementById('rcb-modal'); if (m) m.remove(); }
+function _rcbRefrescarModal() { if (typeof pvAbonosRefrescar === 'function') pvAbonosRefrescar(); if (document.getElementById('rcb-modal') && _rcb.tipo) rcbVer(_rcb.tipo, _rcb.id); }
 
 // ── Impresión ──────────────────────────────────────────────────
 async function rcbImprimir(reciboId, filaYa) {
