@@ -628,7 +628,11 @@ function pmImprimirPedidoUnico(p, tipo) {
       <div class="meta-item"><label>Fecha del pedido</label><div class="val">${pmFmtDate(p.date)}</div></div>
       <div class="meta-item"><label>Fecha de entrega</label><div class="val">${p.fechaEntrega ? pmFmtDate(p.fechaEntrega) : 'Sin fecha'}</div></div>
       <div class="meta-item"><label>Estatus</label><div class="val">${pmEsc(p.status || '')}${pagado ? ' · Pagado' : ' · Por cobrar'}</div></div>
+      ${p.horaEntrega ? `<div class="meta-item"><label>Hora de entrega</label><div class="val">${pmEsc(p.horaEntrega)}</div></div>` : ''}
+      ${p.canal ? `<div class="meta-item"><label>Canal</label><div class="val">${pmEsc(p.canal)}${p.tomadoPor ? ' · ' + pmEsc(p.tomadoPor) : ''}</div></div>` : ''}
     </div>
+    ${p.dirEntrega ? `<div class="meta"><div class="meta-item"><label>Dirección / zona de entrega</label><div class="val">${pmEsc(p.dirEntrega)}</div></div></div>` : ''}
+    ${p.nota ? `<div class="meta"><div class="meta-item"><label>Nota del pedido</label><div class="val">${pmEsc(p.nota)}</div></div></div>` : ''}
     <table>
       <thead><tr>
         <th>Producto</th>

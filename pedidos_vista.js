@@ -262,6 +262,65 @@ async function pvAnular(kind, id) {
   pmToast('✓ Pedido anulado');
 }
 
+// ── Carga de un día de entrega (para avisar antes de prometer) ──
+function pvCargaDia(fecha) {
+  let pedidos = 0, unidades = 0;
+  ['pan', 'galleta', 'com'].forEach(k => {
+    PV_CFG[k].arr().forEach(p => {
+      if (p.anulado) return;
+      if ((p.fechaEntrega || p.date) !== fecha) return;
+      pedidos++; unidades += (p.lineas || []).reduce((a, l) => a + (l.cant || 0), 0);
+    });
+  });
+  return { pedidos, unidades };
+}
+
+// ── Hoja de entrega: imprime lo que se ve en pantalla, por fecha de entrega y hora ──
+function pvHojaEntrega(kind) {
+  const lista = pvLista(kind).filter(p => !p.anulado);
+  if (!lista.length) { pmToast('No hay pedidos en pantalla para la hoja de entrega', 'err'); return; }
+  const todos = [...((G.tiposPan) || []), ...((G.tiposGalleta) || [])];
+  const nom = l => kind === 'galleta' ? pmNombreGall(l.pid) : kind === 'com' ? ((todos.find(x => x.id === l.pid) || {}).nombre || l.pid) : pmNombrePan(l.pid);
+  const cliDe = p => kind === 'com' ? (p.cliNom || '') : (p.cli || '');
+  const orden = lista.slice().sort((a, b) =>
+    String(a.fechaEntrega || a.date || '').localeCompare(String(b.fechaEntrega || b.date || ''))
+    || String(a.horaEntrega || '99').localeCompare(String(b.horaEntrega || '99'))
+    || cliDe(a).localeCompare(cliDe(b)));
+  const mon = n => '₡' + Math.round(n).toLocaleString('es-CR');
+  let fechaAnt = '', totU = 0, totC = 0;
+  const filas = orden.map(p => {
+    const f = p.fechaEntrega || p.date || '';
+    const u = (p.lineas || []).reduce((a, l) => a + (l.cant || 0), 0);
+    const saldo = pmEstaPagado(p.status) ? 0 : pvSaldo(kind, p);
+    totU += u; totC += saldo;
+    const cab = f !== fechaAnt ? `<tr class="dia"><td colspan="5">📅 ${pmEsc(pmFmtDate(f))}</td></tr>` : '';
+    fechaAnt = f;
+    const items = (p.lineas || []).map(l => `${l.cant}× ${pmEsc(nom(l))}${l.inst ? ' <i>(' + pmEsc(l.inst) + ')</i>' : ''}`).join('<br>');
+    return cab + `<tr>
+      <td class="h">${pmEsc(p.horaEntrega || '—')}</td>
+      <td><b>${pmEsc(cliDe(p))}</b><div class="s">${pmEsc(p.numPed || '#' + p.id)}${p.canal ? ' · ' + pmEsc(p.canal) : ''}</div>${p.dirEntrega ? `<div class="s">📍 ${pmEsc(p.dirEntrega)}</div>` : ''}${p.nota ? `<div class="n">📝 ${pmEsc(p.nota)}</div>` : ''}</td>
+      <td>${items}</td>
+      <td class="r">${u}</td>
+      <td class="r">${saldo > 0 ? '<b>' + mon(saldo) + '</b>' : '<span class="s">pagado</span>'}</td></tr>`;
+  }).join('');
+  const titulo = kind === 'galleta' ? 'Hoja de entrega · galletas' : kind === 'com' ? 'Hoja de entrega · comercial' : 'Hoja de entrega · pan';
+  const win = window.open('', '_blank');
+  if (!win) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${titulo}</title><style>
+    *{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;font-size:12px;color:#1a1a1a;padding:24px}
+    h1{font-size:20px}.sub{color:#666;margin:2px 0 14px}table{width:100%;border-collapse:collapse}
+    th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:#555;border-bottom:2px solid #1a1a1a;padding:6px}
+    td{padding:7px 6px;border-bottom:1px solid #ddd;vertical-align:top}.r{text-align:right;white-space:nowrap}.h{white-space:nowrap;font-weight:700}
+    .s{font-size:11px;color:#666}.n{font-size:11px;color:#8a4b00;margin-top:2px}tr.dia td{background:#f1f1f1;font-weight:700;border-bottom:none}
+    tfoot td{font-weight:700;border-top:2px solid #1a1a1a;border-bottom:none}
+    @media print{body{padding:10px}tr{page-break-inside:avoid}}</style></head><body>
+    <h1>PanMaestro · ${titulo}</h1><div class="sub">${orden.length} pedido(s) · impreso el ${pmEsc(pmFmtDate(pmHoy()))}</div>
+    <table><thead><tr><th>Hora</th><th>Cliente / entrega</th><th>Pedido</th><th class="r">Unid.</th><th class="r">Cobrar</th></tr></thead>
+    <tbody>${filas}</tbody><tfoot><tr><td colspan="3" class="r">Totales</td><td class="r">${totU}</td><td class="r">${mon(totC)}</td></tr></tfoot></table>
+    <script>window.onload=function(){setTimeout(function(){window.print()},300)}</script></body></html>`);
+  win.document.close();
+}
+
 // ── Pedido pagado = solo lectura. Se corrige con NOTA DE CRÉDITO (↩️ Reversar venta) ──
 function pvAvisoPagado() { pmToast('🔒 Pedido pagado: no se edita ni se reabre. Para corregirlo usa ↩️ Nota de crédito.', 'err', 6500); }
 function pvPagadoNoEdita(p) { if (p && pmEstaPagado(p.status)) { pvAvisoPagado(); return true; } return false; }
@@ -330,7 +389,8 @@ function pvRenderBarra(kind, lista, sinRecargar) {
       + btn(st.rango === 'todas' && !st.busq, `pvQuick('${kind}','todas')`, '📚 Todas las fechas', 'Sin límite de fecha, con el estado elegido')
       : '')
     + btn(st.rango === 'todas' && st.estado === 'pendientes', `pvQuick('${kind}','pend')`, '🟡 Todos los pendientes', 'Todo lo que falta pagar y entregar, de cualquier fecha')
-    + btn(st.rango === 'todas' && st.estado === 'cobrar', `pvQuick('${kind}','cobrar')`, '💰 Por cobrar', 'Todo lo que falta cobrar, esté entregado o no, de cualquier fecha');
+    + btn(st.rango === 'todas' && st.estado === 'cobrar', `pvQuick('${kind}','cobrar')`, '💰 Por cobrar', 'Todo lo que falta cobrar, esté entregado o no, de cualquier fecha')
+    + btn(false, `pvHojaEntrega('${kind}')`, '🗒️ Hoja de entrega', 'Imprime lo que ves en pantalla, ordenado por fecha y hora, con dirección, nota y lo que hay que cobrar');
 
   // Rango propio: Desde / Hasta. Siempre muestra el rango que se está viendo;
   // al cambiar una fecha se pasa a «rango» y se conservan «Ver por» y el estado.
