@@ -37,6 +37,11 @@ const MPS_DIAS = [
 // Columnas editables de la hoja, en orden (también el orden al pegar desde Excel).
 const MPS_COLS = ['comercial', 'domestico', 'feria', 'inv'];
 
+// Modo de la pantalla: «ventas» (Mercadeo › Estrategia de venta › Reparto de ventas por canal: se edita) o
+// producción (MPS: la misma hoja pero solo lectura, y con las demás pestañas de planificación).
+let _mpsModoVentas = false;
+let _mpsPedidoVentas = false;   // lo levanta mpsAbrirVentas() para que el hook de la página no reinicie el modo
+function mpsSoloLectura() { return !_mpsModoVentas; }
 let _mpsMes = '';            // mes abierto, 'YYYY-MM'
 let _mpsPerPorMes = {};      // 'YYYY-MM' -> fila de mps_periodos (solo los que ya existen en Supabase)
 let _mpsProductos = [];      // panes activos [{ id, codigo, nombre, peso_g }]
@@ -189,6 +194,22 @@ function mpsBloqueado() {
 // ═══════════════════════════════════════════════════════════
 // NAVEGACIÓN
 // ═══════════════════════════════════════════════════════════
+// Aplica el modo: título, pestañas y botones de la hoja según se entre desde Mercadeo (ventas) o desde Producción (MPS).
+function mpsAplicarModo() {
+  const v = _mpsModoVentas;
+  const t = document.querySelector('#pg-mps .pg-title');
+  if (t) t.textContent = v ? '⚖ Reparto de ventas por canal' : '📊 MPS — Plan maestro de producción';
+  const sub = document.querySelector('#pg-mps .pg-sub');
+  if (sub) sub.textContent = v
+    ? 'Ventas reparte el forecast del mes entre canales (Comercial, Doméstico, Feria) y lo convierte en kilos netos. Producción (MPS) lo lee, no lo cambia'
+    : 'Planificación de producción: MPS de 12 meses, capacidad, rolling forecast y calendario de entregas (el reparto por canal lo hace Ventas y aquí solo se lee)';
+  document.querySelectorAll('#mps-pills .pill').forEach(p => {
+    const esEst = /'est'/.test(p.getAttribute('onclick') || '');
+    p.style.display = (v && !esEst) ? 'none' : '';
+  });
+  ['mps-btn-repartir', 'mps-btn-copiar', 'mps-btn-aprobar'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = v ? '' : 'none'; });
+}
+
 function mpsTab(tab, btn) {
   ['est', 'pro', 'cap', 'for', 'ven', 'bal', 'rep', 'cal'].forEach(t => {
     const el = document.getElementById('mpst-' + t);
@@ -208,10 +229,20 @@ function mpsTab(tab, btn) {
 // Abre el MPS directo en una pestaña (la usan los accesos de Mercadeo → Ventas:
 // el rolling forecast y las ventas reales son de Ventas, el MPS los consulta).
 async function mpsAbrirTab(tab) {
+  _mpsModoVentas = false;
   showTab('pg-mps');
   try { await mpsInit(); } catch (e) { console.warn('[mpsAbrirTab]', e.message); }
   const pill = document.querySelector('#mps-pills .pill[onclick*="\'' + tab + '\'"]');
   mpsTab(tab, pill);
+}
+
+// Mercadeo › Estrategia de venta › Reparto de ventas por canal: misma hoja, en modo ventas (editable).
+async function mpsAbrirVentas() {
+  _mpsModoVentas = true; _mpsPedidoVentas = true;
+  showTab('pg-mps');
+  try { await mpsInit(); } catch (e) { console.warn('[mpsAbrirVentas]', e.message); }
+  mpsAplicarModo();
+  mpsTab('est', document.querySelector('#mps-pills .pill'));
 }
 
 function mpsMesNav(d) {
@@ -332,7 +363,7 @@ function mpsRender() {
     mpsEncabezado();
     return;
   }
-  const lock = mpsBloqueado() ? 'disabled' : '';
+  const lock = (mpsBloqueado() || mpsSoloLectura()) ? 'disabled' : '';
   const celda = (p, i, col) => {
     const v = mpsValor(p.id, col);
     return `<td class="mps-ci"><input class="mps-in" inputmode="decimal" autocomplete="off" placeholder="" ${lock}
@@ -495,6 +526,7 @@ function mpsEncabezado() {
   if (btnC) btnC.disabled = aprobado;
   const btnR = document.getElementById('mps-btn-repartir');
   if (btnR) btnR.disabled = aprobado;
+  mpsAplicarModo();
   const tit = document.getElementById('mps-mes-txt');
   if (tit) tit.textContent = _mpsMes ? mpsMesTxt(_mpsMes) : '';
 }
@@ -557,7 +589,7 @@ function mpsTecla(e) {
 
 // Confirma el valor de una celda: actualiza memoria, totales y guarda.
 function mpsCommit(inp) {
-  if (mpsBloqueado()) return;
+  if (mpsBloqueado() || mpsSoloLectura()) return;
   const pid = inp.dataset.pid, col = inp.dataset.c;
   const prev = mpsValor(pid, col);
   const v = mpsNum(inp.value);
@@ -578,7 +610,7 @@ function mpsCommit(inp) {
 function mpsPegar(e) {
   const inp = e.target;
   if (!inp.classList || !inp.classList.contains('mps-in')) return;
-  if (mpsBloqueado()) { e.preventDefault(); return; }
+  if (mpsBloqueado() || mpsSoloLectura()) { e.preventDefault(); return; }
   const txt = (e.clipboardData || window.clipboardData).getData('text');
   if (!txt || (txt.indexOf('\t') < 0 && !/\n/.test(txt.replace(/\r?\n$/, '')))) return;
   e.preventDefault();
@@ -634,7 +666,7 @@ function mpsGuardar(cambios) {
 
 // ── Copiar el estimado del mes anterior ──
 async function mpsCopiarAnterior() {
-  if (mpsBloqueado()) return;
+  if (mpsBloqueado() || mpsSoloLectura()) return;
   const mes = _mpsMes;
   const ant = mpsMesDesplazar(mes, -1);
   try {
@@ -679,7 +711,7 @@ async function mpsMezclaReal() {
 // Si el pan ya tenía un reparto, se respeta su proporción; si no, se usa la mezcla real
 // del pan, y si tampoco tiene historia, la mezcla general. Todo queda modificable.
 async function mpsRepartirForecast() {
-  if (mpsBloqueado()) return;
+  if (mpsBloqueado() || mpsSoloLectura()) return;
   const mes = _mpsMes;
   const pend = _mpsProductos.filter(p => mpsSinRepartir(p.id) !== 0);
   if (!pend.length) { pmToast(Object.keys(_mpsFor).length ? 'Nada que repartir: los canales ya suman el forecast' : 'Ventas no tiene forecast para este mes', 'ok'); return; }
@@ -718,6 +750,7 @@ async function mpsRepartirForecast() {
 
 // ── Aprobar / reabrir el mes ──
 async function mpsAprobar() {
+  if (mpsSoloLectura()) return;
   const mes = _mpsMes;
   const aprobado = mpsBloqueado();
   if (!aprobado && !confirm(`¿Aprobar el estimado de ${mpsMesTxt(mes)}? La hoja queda bloqueada hasta que la reabras.`)) return;

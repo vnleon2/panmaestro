@@ -85,7 +85,7 @@ function showTab(id, desdeAtras) {
     'pg-etiquetas': () => { etRefrescarProductos(true); etCargarCatalogo(); ethInit(); etlInit(); },
     'pg-mercadeo': () => { mktInit(); },
     'pg-tienda': () => { tndInit(); },
-    'pg-mps': () => { mpsInit(); },
+    'pg-mps': () => { if (!_mpsPedidoVentas) _mpsModoVentas = false; _mpsPedidoVentas = false; mpsInit().then(mpsAplicarModo); },
     'pg-opgen': () => { opgInit(); },
     'pg-hoja': () => { hjpInit(); },
     'pg-hoja-control': () => { hcpInit(); },
