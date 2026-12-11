@@ -33,6 +33,7 @@ const _tr = {
 const TR_PINS_KEY = 'pm_tr_pins';
 const TR_RAPIDOS = [1, 2, 3, 6, 12, 24];
 const TR_AGENTE_KEY = 'pm_tr_agente';
+const TR_CAP_KEY = 'pm_cap_dia';   // límite diario de unidades (opcional)
 try { _tr.agente = localStorage.getItem(TR_AGENTE_KEY) || ''; } catch (e) { /* sin almacenamiento */ }
 
 // Último pedido (no anulado) de un cliente del maestro, para «Repetir último pedido».
@@ -222,6 +223,32 @@ function trRenderCliRes() {
   } else {
     resNom.innerHTML = '';
   }
+  // Nombre + teléfono que no están en la base → se puede guardar como cliente nuevo (un toque)
+  if (!_tr.cli && n.length >= 2 && d.length >= 7 && !trClientes().some(c => { const cd = trDigitos(c.telefono); return cd && cd.slice(-8) === d.slice(-8); })) {
+    resNom.innerHTML += `<button class="btn btn-out" onclick="trCrearCliente()" style="min-height:56px;font-size:16px;margin-top:8px">➕ Guardar a ${pmEsc(_tr.nombre.trim())} como cliente nuevo</button>`;
+  }
+}
+// Crea el cliente en el maestro (código CLI-#### siguiente) y lo deja elegido.
+async function trCrearCliente() {
+  const nom = _tr.nombre.trim(), tel = _tr.tel.trim();
+  if (nom.length < 2 || trDigitos(tel).length < 7) { pmToast('Faltan el nombre y el teléfono del cliente', 'err'); return; }
+  if (!pmDB.disponible()) { pmToast('Sin conexión: no se puede crear el cliente ahora', 'err'); return; }
+  for (let intento = 1; intento <= 3; intento++) {
+    try {
+      const lista = (typeof _sbCliCargar === 'function') ? await _sbCliCargar() : trClientes();
+      const max = (lista || []).reduce((m, c) => { const x = /^CLI-(\d+)$/.exec(c.codigo || ''); return x ? Math.max(m, Number(x[1])) : m; }, 0);
+      const cod = 'CLI-' + String(max + 1).padStart(4, '0');
+      const rows = await pmDB.clientes.crear({ codigo: cod, nombre: nom, tipo: 'regular', telefono: tel, condicion_pago: 'contado', activo: true });
+      const c = rows && rows[0];
+      if (!c) throw new Error('no se creó el cliente');
+      if (typeof _sbCliCache !== 'undefined' && !_sbCliCache.some(x => x.id === c.id)) _sbCliCache.push(c);
+      pmToast('Cliente ' + cod + ' creado ✓', 'ok');
+      trElegirCli(c.id);
+      return;
+    } catch (e) {
+      if (intento >= 3 || !/duplicate|unique|23505|ya existe/i.test(e.message)) { pmToast('No se pudo crear el cliente: ' + e.message, 'err', 6000); return; }
+    }
+  }
 }
 // Frecuentes: fijados (⭐) primero, luego los que más han pedido en los últimos 60 días (según los pedidos de pan cargados).
 function trFrecuentes() {
@@ -284,7 +311,31 @@ function trRenderFechas() {
     const iso = pmSumarDias(hoy, n), on = _tr.entrega === iso;
     return `<button class="btn ${on ? 'btn-gold' : 'btn-out'}" data-f="${iso}" onclick="trFecha(this.dataset.f)" style="min-height:64px;padding:6px 22px;text-align:center"><b style="display:block;font-size:18px">${t}</b><span style="font-size:13px;font-weight:400">${trFechaLbl(iso)}</span></button>`;
   }).join('') + `<label for="tr-fecha-otra" style="font-size:14px;margin:0 4px 0 10px">Otra fecha</label>
-    <input type="date" id="tr-fecha-otra" value="${pmEsc(_tr.entrega)}" min="${hoy}" oninput="trFecha(this.value)" style="height:60px;font-size:18px;padding:0 12px;border-radius:10px">`;
+    <input type="date" id="tr-fecha-otra" value="${pmEsc(_tr.entrega)}" min="${hoy}" oninput="trFecha(this.value)" style="height:60px;font-size:18px;padding:0 12px;border-radius:10px">
+    <div id="tr-carga" style="width:100%;font-size:14px;margin-top:6px"></div>`;
+  trRenderCarga();
+}
+// Cuánto lleva ya ese día de entrega (pan + galletas + comercial, sin anulados) y aviso si pasa el límite.
+function trRenderCarga() {
+  const el = trEl('tr-carga');
+  if (!el || !_tr.entrega) return;
+  const c = pvCargaDia(_tr.entrega);
+  let cap = 0; try { cap = Number(localStorage.getItem(TR_CAP_KEY)) || 0; } catch (e) { /* sin almacenamiento */ }
+  const nuevo = trUnidades();
+  const total = c.unidades + nuevo;
+  const pasa = cap > 0 && total > cap;
+  el.style.color = pasa ? 'var(--red)' : 'var(--cream2)';
+  el.innerHTML = `📦 Ese día ya lleva <b>${c.pedidos}</b> pedido(s) · <b>${c.unidades}</b> unidades${nuevo ? ` (con este pedido: <b>${total}</b>)` : ''}`
+    + (cap > 0 ? ` · límite ${cap}${pasa ? ' — <b>⚠️ se pasa del límite, avisa antes de prometer</b>' : ''}` : '')
+    + ` · <a href="#" onclick="trFijarLimite();return false" style="color:var(--gold)">${cap > 0 ? 'cambiar límite' : 'fijar límite diario'}</a>`;
+}
+function trFijarLimite() {
+  let actual = 0; try { actual = Number(localStorage.getItem(TR_CAP_KEY)) || 0; } catch (e) { /* */ }
+  const v = prompt('Límite diario de unidades (panes + galletas) para avisar al tomar pedidos.\nDeja vacío o 0 para quitarlo.', actual || '');
+  if (v === null) return;
+  const n = Math.max(0, Math.round(Number(String(v).replace(',', '.')) || 0));
+  try { localStorage.setItem(TR_CAP_KEY, String(n)); } catch (e) { /* */ }
+  trRenderCarga();
 }
 
 // ── 3. panes ────────────────────────────────────────────────
@@ -413,6 +464,7 @@ function trRenderProd() {
 function trRenderResumen() {
   const box = trEl('tr-resumen');
   if (!box) return;
+  trRenderCarga();
   if (_tr.ultimo) {
     const u = _tr.ultimo;
     box.innerHTML = `<div class="ctitle" style="font-size:22px">✓ Pedido guardado</div>
