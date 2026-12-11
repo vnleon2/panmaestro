@@ -333,7 +333,7 @@ function ppCard(p) {
       </div>
       <div style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
         ${locked?'':`<select title="Método de pago" style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="ppSetMetodoPago(${p.id},this.value)">${pmMetodoPagoOpts(p.metodoPago)}</select>`}
-        ${locked?`<button class="btn btn-out btn-sm" onclick="ppDesbloquear(${p.id})">🔓</button>`:`<select style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="ppChgStatus(${p.id},this.value)">${estOpts}</select>`}
+        ${locked?`<button class="btn btn-out btn-sm" title="Pedido pagado: se corrige con nota de crédito" onclick="pvNotaCredito('pan',${p.id})">↩️ Nota de crédito</button>`:`<select style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="ppChgStatus(${p.id},this.value)">${estOpts}</select>`}
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="ppToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="ppListo(${p.id})">✓ Listo</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('pan', p) : ''}
@@ -551,6 +551,7 @@ function ppSetMetodoPago(id, v) {
 async function ppChgStatus(id, st) {
   const p = G.pedidosPan.find(x=>x.id===id);
   if (!p) return;
+  if (pvPagadoBloqueaCambio(p.status, st)) { ppRender(); return; }
   const prevSt = p.status;
   p.status = st; pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+id); if(b) b.style.display='block'; },20);
@@ -592,27 +593,14 @@ async function ppChgStatus(id, st) {
         }
       }
     }
-    // Anular venta al desmarcar Pagado
-    if (prevSt === 'Pagado' || prevSt === 'en recepción pagado') {
-      if (st !== 'Pagado' && st !== 'en recepción pagado') {
-        if (typeof rcbAlReabrir === 'function') await rcbAlReabrir('pan', p);
-        const refId = 'PAN-' + id;
-        try {
-          const exist = await pmDB.ventas.dePedido(p._sbId, refId);
-          for (const v of exist) await pmDB.hardDelete('ventas', v.id);
-          if (exist.length) pmToast('Venta anulada', 'ok');
-        } catch(e) {
-          console.warn('[pmDB] ppVenta anular:', e.message);
-          pmToast('⚠️ No se pudo anular la venta del pedido: ' + e.message, 'err');
-        }
-      }
-    }
+    // Un pedido pagado no se reabre: se corrige con nota de crédito (ver pvPagadoBloqueaCambio en pedidos_vista.js).
   }
 }
 
 function ppDesbloquear(id) {
   const p = G.pedidosPan.find(x=>x.id===id);
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const estados = G.estados||[];
   const prevSt = estados.length > 1 ? estados[estados.length-2] : estados[0];
   if (prevSt) {
@@ -633,6 +621,7 @@ function ppDesbloquear(id) {
 function pgDesbloquear(id) {
   const p = G.pedidosGalletas.find(x=>x.id===id);
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const estados = G.estados||[];
   const prevSt = estados.length > 1 ? estados[estados.length-2] : estados[0];
   if (prevSt) {
@@ -669,6 +658,7 @@ async function _ppSyncVentaTotal(ped) {
 function ppAddLinea(pedId) {
   const ped = G.pedidosPan.find(p=>p.id===pedId);
   if (!ped) return;
+  if (pvPagadoNoEdita(ped)) return;
   const selEl  = document.getElementById('lp-pan-'  + pedId);
   const cantEl = document.getElementById('lp-cant-' + pedId);
   const instEl = document.getElementById('lp-inst-' + pedId);
@@ -780,6 +770,7 @@ function ppAddLinea(pedId) {
 function ppEditLinea(pedId, lid) {
   const ped = G.pedidosPan.find(p=>p.id===pedId);
   if (!ped) return;
+  if (pvPagadoNoEdita(ped)) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
   const tr = document.getElementById('lr-' + lid);
@@ -801,6 +792,7 @@ function ppEditLinea(pedId, lid) {
 function ppSaveLinea(pedId, lid) {
   const ped = G.pedidosPan.find(p=>p.id===pedId);
   if (!ped) return;
+  if (pvPagadoNoEdita(ped)) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
   const pidNuevo = document.getElementById('ep-pan-'  + lid).value;
@@ -858,6 +850,7 @@ function ppSaveLinea(pedId, lid) {
 function ppDelLinea(pedId, lid) {
   const p = G.pedidosPan.find(x=>x.id===pedId);
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x=>String(x.lid)===String(lid));
   p.lineas = p.lineas.filter(x=>String(x.lid)!==String(lid));
   pmSave('pedidos'); ppRender();
@@ -887,25 +880,5 @@ function ppDelLinea(pedId, lid) {
   _ppSyncVentaTotal(p);
 }
 
-function ppDel(id) {
-  if (!confirm('¿Eliminar este pedido?')) return;
-  const p = G.pedidosPan.find(x=>x.id===id);
-  G.pedidosPan = G.pedidosPan.filter(x=>x.id!==id);
-  pmSave('pedidos'); ppRender(); pmToast('Pedido eliminado');
-  if (pmDB.disponible() && p?._sbId) {
-    pmDB.hardDelete('pedidos', p._sbId)
-      .catch(e => console.warn('[pmDB] ppDel error:', e.message));
-  }
-  // FIX descuadre contable: si el pedido ya estaba pagado, hay que borrar
-  // también la venta asociada — si no, queda huérfana en el Reporte
-  // Contable (una venta sin ningún pedido de respaldo).
-  if (pmDB.disponible() && p) {
-    const st = (p.status || '').toLowerCase();
-    if (st.includes('pagado') || st.includes('recepción')) {
-      const refId = 'PAN-' + id;
-      pmDB.ventas.dePedido(p._sbId, refId).then(async exist => {
-        for (const v of exist) await pmDB.hardDelete('ventas', v.id);
-      }).catch(e => console.warn('[pmDB] ppDel venta huérfana:', e.message));
-    }
-  }
-}
+// Ya no se borra: «eliminar» pasa a ANULAR (queda el número, el motivo y la fecha).
+function ppDel(id) { return pvAnular('pan', id); }

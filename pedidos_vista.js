@@ -236,7 +236,7 @@ async function pvAnular(kind, id) {
   const p = cfg.arr().find(x => String(x.id) === String(id));
   if (!p || p.anulado) return;
   if (pmEstaPagado(p.status)) {
-    pmToast('Este pedido está pagado: primero reversa la venta en Reversos (nota de crédito) y después lo anulas', 'err', 9000);
+    pmToast('Un pedido pagado no se anula ni se reabre: se corrige con una nota de crédito (↩️ Reversar venta).', 'err', 9000);
     return;
   }
   const etiqueta = (p.numPed ? '#' + p.numPed + ' · ' : '') + (p.cli || 'sin cliente');
@@ -258,6 +258,18 @@ async function pvAnular(kind, id) {
   pmSave(cfg.saveKey || 'pedidos');
   pvRender(kind);
   pmToast('✓ Pedido anulado');
+}
+
+// ── Pedido pagado = solo lectura. Se corrige con NOTA DE CRÉDITO (↩️ Reversar venta) ──
+function pvAvisoPagado() { pmToast('🔒 Pedido pagado: no se edita ni se reabre. Para corregirlo usa ↩️ Nota de crédito.', 'err', 6500); }
+function pvPagadoNoEdita(p) { if (p && pmEstaPagado(p.status)) { pvAvisoPagado(); return true; } return false; }
+function pvPagadoBloqueaCambio(prev, nuevo) { if (pmEstaPagado(prev) && !pmEstaPagado(nuevo)) { pvAvisoPagado(); return true; } return false; }
+// Abre «Reversar venta» ya filtrada en la venta de ese pedido.
+function pvNotaCredito(kind, id) {
+  const p = PV_CFG[kind].arr().find(x => String(x.id) === String(id));
+  if (!p) return;
+  window._rvsPend = ({ pan: 'PAN-', galleta: 'GALL-', com: 'COM-' }[kind]) + p.id;   // reversos.js lo toma al abrir la pestaña
+  showTab('pg-reversos');
 }
 
 // ── Abonos (recibos vigentes) por pedido: el «por cobrar» del resumen es pedido − abonos ──
