@@ -1,0 +1,105 @@
+/* ── PanMaestro · MENÚ LATERAL ──
+   Barra a la izquierda con cada área en su recuadro, letra grande y buen contraste.
+   Todo va bajo body.lateral (se activa por defecto; «Menú superior» en el menú de usuario lo apaga).
+   Sin la clase, el menú de arriba queda exactamente como antes. */
+body.lateral{
+  --menu-w:296px;
+  --top-h:56px;
+  --m-sombra:0 1px 2px rgba(20,35,25,.06),0 3px 10px rgba(20,35,25,.05);
+}
+/* barra superior: solo marca, botón de menú y usuario */
+body.lateral #topbar{min-height:var(--top-h);background:#FFFFFF;border-bottom:1px solid var(--border2,#D9E3D5);backdrop-filter:none;-webkit-backdrop-filter:none}
+body.lateral .user-menu{margin-left:auto}
+body.lateral .brand{border-right:none}
+.menu-colapsar{display:none;border:none;background:transparent;font-size:22px;line-height:1;cursor:pointer;color:var(--cream);width:44px;height:44px;margin-left:6px;border-radius:12px;flex-shrink:0}
+.menu-colapsar:hover{background:var(--bg3,#EAF0E6)}
+body.lateral .menu-colapsar{display:block}
+
+/* ── el panel de navegación ── */
+body.lateral #nav.nav-panel{display:flex;flex-direction:column;gap:10px;align-items:stretch;background:var(--bg,#F4F7F2);overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+/* buscador */
+.nav-search{position:relative;flex-shrink:0}
+.nav-search input{width:100%;height:44px;border:1.5px solid var(--border2,#C9D6C4);border-radius:12px;background:#FFFFFF;color:var(--cream);font-family:inherit;font-size:15px;padding:0 40px 0 40px;outline:none}
+.nav-search input:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(46,107,69,.14)}
+.nav-search .ns-ic{position:absolute;left:13px;top:50%;transform:translateY(-50%);font-size:16px;opacity:.7;pointer-events:none}
+.nav-search .ns-x{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:none;background:transparent;font-size:16px;color:var(--cream2);width:32px;height:32px;border-radius:8px;cursor:pointer;display:none}
+.nav-search.con-texto .ns-x{display:block}
+.nav-search .ns-x:hover{background:var(--bg3)}
+.nav-vacio{display:none;padding:18px 12px;text-align:center;color:var(--cream2);font-size:14px}
+#nav.buscando.sin-resultados .nav-vacio{display:block}
+
+/* Inicio y cada grupo = un recuadro */
+body.lateral #nav>.ntab,
+body.lateral .nav-group{background:#FFFFFF;border:1px solid var(--border2,#D9E3D5);border-radius:14px;box-shadow:var(--m-sombra);overflow:hidden;flex-shrink:0}
+body.lateral .nav-group{position:static;border-top:1px solid var(--border2,#D9E3D5)}
+
+/* cabecera del recuadro (Inicio y cada categoría) */
+body.lateral #nav>.ntab,
+body.lateral .nav-toggle{display:flex;align-items:center;gap:12px;width:100%;height:auto;min-height:52px;padding:10px 14px;border:none;border-bottom:none;border-radius:0;background:transparent;color:var(--cream);font-family:inherit;font-size:15.5px;font-weight:700;text-align:left;white-space:normal;cursor:pointer;line-height:1.25;margin:0}
+body.lateral #nav>.ntab:hover,
+body.lateral .nav-toggle:hover{background:var(--bg3,#F1F5EE);color:var(--cream)}
+body.lateral .nav-toggle .nt-txt,body.lateral #nav>.ntab .nt-txt{flex:1;min-width:0}
+/* chip del icono */
+.nt-ic{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:34px;height:34px;border-radius:10px;background:var(--bg3,#EAF0E6);font-size:18px;line-height:1}
+body.lateral .nav-toggle.on .nt-ic,body.lateral #nav>.ntab.on .nt-ic,body.lateral .nav-group.abierto .nt-ic{background:rgba(46,107,69,.2)}
+/* flechita */
+body.lateral .nav-toggle::after{content:'';flex-shrink:0;width:9px;height:9px;border-right:2.5px solid var(--cream2);border-bottom:2.5px solid var(--cream2);transform:rotate(-45deg);transition:transform .18s;margin-right:4px}
+body.lateral .nav-group.abierto>.nav-toggle::after{transform:rotate(45deg)}
+/* el grupo donde estás: franja verde a la izquierda */
+body.lateral .nav-toggle.on{color:var(--gold2);background:rgba(46,107,69,.07);box-shadow:inset 4px 0 0 var(--gold)}
+body.lateral #nav>.ntab.on{color:var(--gold2);background:rgba(46,107,69,.1);box-shadow:inset 4px 0 0 var(--gold)}
+
+/* lista de opciones dentro del recuadro */
+body.lateral .group-drop,
+body.lateral .group-drop.show{display:none;position:static;box-shadow:none;border:none;border-radius:0;min-width:0;max-height:none;overflow:visible;padding:2px 8px 10px;background:transparent}
+body.lateral .nav-group.abierto>.group-drop,
+body.lateral #nav.buscando .nav-group:not(.sin)>.group-drop{display:block}
+body.lateral .group-drop .ntab{display:flex;align-items:center;gap:8px;width:100%;text-align:left;white-space:normal;line-height:1.3;border:none;border-bottom:none;border-radius:10px;margin:1px 0;padding:10px 12px;font-family:inherit;font-size:14.5px;font-weight:500;color:var(--cream);background:transparent}
+body.lateral .group-drop .ntab:hover{background:var(--bg3,#EEF3EA)}
+body.lateral .group-drop .ntab.on{background:rgba(46,107,69,.13);color:var(--gold2);font-weight:700;box-shadow:inset 3px 0 0 var(--gold)}
+body.lateral .group-drop .ntab .ext-mark{margin-left:auto}
+/* subtítulos y separadores dentro del grupo (Finanzas) */
+body.lateral .drop-h{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--cream2);font-weight:700;padding:14px 12px 4px;margin-top:2px;border-top:1px solid var(--border,#E3EADF)}
+body.lateral .drop-h:first-child{border-top:none;margin-top:0;padding-top:8px}
+body.lateral .drop-sep{height:1px;background:var(--border2,#D9E3D5);margin:8px 6px}
+body.lateral .pres-box{border:1.5px solid var(--gold);border-radius:12px;margin:8px 0;padding:4px 4px 6px;background:rgba(46,107,69,.05)}
+body.lateral .pres-box-h{font-size:12px;color:var(--gold2);padding:8px 8px 6px}
+body.lateral .pres-box .ntab{font-size:14px;padding:9px 10px}
+.pres-n{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:22px;height:22px;border-radius:50%;background:var(--gold);color:#fff;font-size:11.5px;font-weight:700}
+
+/* búsqueda activa: se muestran solo las coincidencias */
+body.lateral #nav.buscando .nf{display:none!important}
+body.lateral #nav.buscando .nav-group.sin,
+body.lateral #nav.buscando>.ntab.nf{display:none!important}
+body.lateral #nav.buscando .drop-h,
+body.lateral #nav.buscando .drop-sep,
+body.lateral #nav.buscando .pres-box-h{display:none}
+body.lateral #nav.buscando .pres-box.sin{display:none}
+body.lateral #nav.buscando .nav-toggle::after{display:none}
+body.lateral #nav.buscando .nav-toggle{cursor:default}
+body.lateral #nav.buscando .ntab.coincide{background:rgba(217,164,65,.18)}
+
+/* accesibilidad: foco visible al navegar con teclado */
+body.lateral .nav-toggle:focus-visible,body.lateral #nav .ntab:focus-visible,.menu-colapsar:focus-visible{outline:3px solid var(--gold);outline-offset:-3px}
+
+/* ── ESCRITORIO: la barra queda fija a la izquierda ── */
+@media(min-width:861px){
+  body.lateral #nav.nav-panel{position:fixed;top:var(--top-h);left:0;bottom:0;width:var(--menu-w);padding:12px 12px 24px;border-right:1px solid var(--border2,#D9E3D5);z-index:150;flex:none}
+  body.lateral #app{margin-left:var(--menu-w)}
+  body.lateral.menu-oculto #nav.nav-panel{display:none}
+  body.lateral.menu-oculto #app{margin-left:0}
+  body.lateral .hamburger-btn{display:none}
+}
+/* ── CELULAR: panel que se despliega bajo la barra, con los mismos recuadros ── */
+@media(max-width:860px){
+  body.lateral .menu-colapsar{display:none}
+  body.lateral #nav.nav-panel{display:none;position:absolute;top:var(--top-h);left:0;right:0;max-height:calc(100dvh - var(--top-h));padding:12px;border-bottom:1px solid var(--border2);box-shadow:0 14px 30px rgba(20,35,25,.18);z-index:400}
+  body.lateral #nav.nav-panel.open{display:flex}
+  body.lateral .hamburger-btn{display:block;font-size:24px;padding:0 16px;min-height:var(--top-h)}
+  body.lateral .nav-group{border-top:1px solid var(--border2)}
+}
+@media print{
+  body.lateral #app{margin-left:0!important}
+  body.lateral #nav{display:none!important}
+}
