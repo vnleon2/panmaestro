@@ -6,7 +6,7 @@
 //   · Compra inventario  → Debe Compras 5101 · Haber Caja 1101      (monto realmente pagado, todo al contado)
 //   · Pago de servicios  → Debe Gastos 6101 · Haber Caja 1101
 // Reusa cajCargarMovs() de caja.js. Más adelante se agregan asientos manuales y más cuentas sobre la marcha.
-const CONT_MAP = { cobro: { debe: '1101', haber: '2101' }, aplic: { debe: '2101', haber: '4101' }, venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' }, donacion: { debe: '6103', haber: '5102' } };   // donación: gasto de promoción, sin tocar Caja
+const CONT_MAP = { cobro: { debe: '1101', haber: '2101' }, aplic: { debe: '2101', haber: '1201' }, venta: { debe: '1101', haber: '1201' }, entrega: { debe: '1201', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' }, donacion: { debe: '6103', haber: '5102' } };   // donación: gasto de promoción, sin tocar Caja
 const CONT_TIPOS = { activo: 'Activo', pasivo: 'Pasivo', patrimonio: 'Patrimonio', ingreso: 'Ingreso', costo: 'Costo', gasto: 'Gasto' };
 const CONT_ARRANQUE = '2026-12-01'; // la contabilidad arranca este día; lo anterior no entra (la caja inicia con su asiento de apertura)
 let _cont = { vista: 'bal', cuentas: [], movs: [], manuales: [], desde: '', hasta: '', q: '', ver: 'bal' };
@@ -30,6 +30,7 @@ async function contInit(vista) {
       try { const dons = (await pmDB.get('gastos', {}, 'fecha,detalle,monto&categoria=eq.' + encodeURIComponent('Promoción (donación)') + '&limit=5000')) || [];
         dons.forEach(g => _cont.movs.push({ f: String(g.fecha || '').slice(0, 10), tipo: 'donacion', det: g.detalle || 'Donación', monto: -(Number(g.monto) || 0) })); } catch (e) { console.warn('[cont] donaciones', e.message); }
       _cont.manuales = (await pmDB.get('cont_asientos')) || [];
+      await contDevengar();
     }
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
   contRender();
@@ -51,7 +52,7 @@ function contAsientos(movs, manuales) {
     // Caja (1101 efectivo) o Bancos/SINPE (1102) según cómo se cobró o pagó; sin dato → SINPE
     const cj = String(m.met || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
     const dB = mp.debe === '1101' ? cj : mp.debe, hB = mp.haber === '1101' ? cj : mp.haber;
-    out.push({ f: m.f, det: m.det, tipo: m.tipo, debe: inv ? hB : dB, haber: inv ? dB : hB, monto });
+    out.push(inv ? { f: m.f, det: m.det, tipo: m.tipo, debe: '4901', haber: cj, monto } : { f: m.f, det: m.det, tipo: m.tipo, debe: dB, haber: hB, monto });
   });
   return out;
 }
@@ -102,7 +103,7 @@ function contRenderBal() {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
       `<tr class="tot"><td class="l" colspan="2">Totales</td><td>${_contM(t('ini'))}</td><td>${_contM(t('d'))}</td><td>${_contM(t('h'))}</td><td>${_contM(filas.filter(x => x.fin >= 0).reduce((s, x) => s + x.fin, 0))}</td><td>${_contM(-filas.filter(x => x.fin < 0).reduce((s, x) => s + x.fin, 0))}</td></tr></tbody></table></div>
-      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de ventas, cobros por recibo (abonos y prepagos), compras de inventario y pago de servicios (desde el 1 dic 2026) más los asientos manuales (como la apertura de caja).</div></div>`;
+      <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(t('d') - t('h')) < 0.5 ? '✓ Débitos = créditos: el balance cuadra.' : '⚠ Débitos y créditos no cuadran.'} Los asientos se calculan de entregas de pedidos (venta devengada contra Cuentas por cobrar), cobros, abonos y prepagos, compras de inventario, pago de servicios y donaciones (desde el 1 dic 2026) más los asientos manuales (como la apertura de caja).</div></div>`;
   } else {
     const q = String(_cont.q || '').toLowerCase();
     const lista = per.filter(a => !q || (a.det + ' ' + a.debe + ' ' + a.haber + ' ' + nombre(a.debe) + ' ' + nombre(a.haber)).toLowerCase().includes(q));
@@ -186,4 +187,35 @@ async function contApeGuardar() {
     pmToast(n ? 'Saldos de apertura guardados (' + n + ' asiento' + (n > 1 ? 's' : '') + ')' : 'No hay cambios', 'ok');
     await contInit('ape');
   } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+
+// ── Ventas devengadas y cuentas por cobrar (etapa 3) ──
+// La venta se reconoce al ENTREGAR el pedido: Debe 1201 Cuentas por cobrar / Haber 4101 Ventas. El cobro (o la venta cerrada
+// como Pagado) acredita 1201. Pedidos anulados no cuentan (ni sus ventas ni los reversos de esas ventas). Si el pedido se pagó
+// antes del arranque de la contabilidad no se reconoce; si se entregó antes pero se cobró después, se reconoce el día del arranque.
+async function contDevengar() {
+  const [peds, lins, vtas] = await Promise.all([_cajTodo('pedidos', 'created_at'), _cajTodo('pedido_lineas', 'id'), _cajTodo('ventas', 'created_at')]);
+  const anul = new Set(peds.filter(p => p.anulado).map(p => p.id));
+  const vAnul = new Set(vtas.filter(v => v.pedido_id && anul.has(v.pedido_id)).map(v => String(v.id).slice(0, 8)));
+  _cont.movs = _cont.movs.filter(m => {
+    if (m.vid && vAnul.has(String(m.vid).slice(0, 8))) return false;
+    if (m.notas && /^REV-/.test(m.notas) && vAnul.has(String(m.notas).slice(4, 12))) return false;
+    return true;
+  });
+  const linPor = {}; lins.forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
+  const vPor = {}; vtas.filter(v => v.pedido_id && !v.es_reverso).forEach(v => { (vPor[v.pedido_id] = vPor[v.pedido_id] || []).push(v); });
+  peds.forEach(p => {
+    if (p.anulado) return;
+    const st = String(p.status || '').toLowerCase();
+    if (!(st.includes('entregado') || st.includes('pagado'))) return;   // aún sin entregar: no es venta
+    const vs = vPor[p.id] || [];
+    const pago = vs.map(v => String(v.fecha_pago || '').slice(0, 10)).filter(Boolean).sort()[0];
+    if (pago && pago < CONT_ARRANQUE) return;   // se cobró antes de que arrancara la contabilidad
+    if (st.includes('pagado') && !vs.length) return;   // figura pagado pero no hay venta registrada: no hay cobro que cerrar la cuenta
+    let monto = vs.reduce((s, v) => s + (Number(v.total) || 0), 0);
+    if (!(monto > 0)) { const sub = (linPor[p.id] || []).reduce((s, l) => s + (parseFloat(l.precio_applied) || 0) * (Number(l.cantidad) || 1), 0); monto = pmTotalDesde(sub, Number(p.envio_monto) > 0 ? Number(p.envio_monto) : 0); }
+    if (!(monto > 0)) return;   // donaciones y pedidos en ₡0
+    const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10);
+    _cont.movs.push({ f: f < CONT_ARRANQUE ? CONT_ARRANQUE : f, tipo: 'entrega', det: 'Entrega ' + (p.numero_pedido || '') + ' · ' + (p.cliente_nom || ''), monto: -monto });
+  });
 }
