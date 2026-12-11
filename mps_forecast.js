@@ -16,6 +16,8 @@
 let _mpfRows = [];        // mps_forecast
 let _mpfReal = {};        // 'AAAA-MM' → { producto_id: unidades reales }
 let _mpfReq = 0;
+let _mpfEdit = false;     // true = pantalla de Mercadeo (se cambia el forecast); false = lectura (MPS en Producción)
+function _mpfRoot() { return document.getElementById(_mpfEdit ? 'mpf-root-mkt' : 'mpf-root'); }
 
 const _MPF_CEL = 'padding:4px 6px;border-bottom:1px solid #E2E8F0;font-size:12px';
 const _MPF_MONO = ";text-align:right;font-family:'DM Mono',monospace;white-space:nowrap";
@@ -68,9 +70,12 @@ async function mpfDatosBase() {
 }
 
 // ── Carga ───────────────────────────────────────────────────
-async function mpfCargar() {
-  const root = document.getElementById('mpf-root');
+async function mpfCargar(edit) {
+  if (edit !== undefined) _mpfEdit = !!edit;   // sin argumento conserva el modo (navegación de meses, etc.)
+  const root = _mpfRoot();
   if (!root) return;
+  const otro = document.getElementById(_mpfEdit ? 'mpf-root' : 'mpf-root-mkt');
+  if (otro) otro.innerHTML = '';              // evita ids repetidos entre las dos pantallas
   const req = ++_mpfReq;
   try { _cstBudInicio = localStorage.getItem(CST_BUD_LS) || _cstBudInicio; } catch (e) { /* ok */ }
   if (!/^\d{4}-\d{2}$/.test(_cstBudInicio)) _cstBudInicio = _cstBudMesHoy();
@@ -113,7 +118,7 @@ function mpfHoy() { mpfSetInicio(_cstBudMesHoy()); }
 
 // ── Pintado ─────────────────────────────────────────────────
 function mpfRender() {
-  const root = document.getElementById('mpf-root');
+  const root = _mpfRoot();
   if (!root) return;
   if (!_cstRutProd.length) { root.innerHTML = '<div class="ph"><span class="ph-icon">🍞</span>No hay productos activos en Maestros</div>'; return; }
   const meses = _mpfMeses();
@@ -148,6 +153,7 @@ function mpfRender() {
       ${pmOrdenSelHTML('matriz', 'nombre', 'mpfOrden')}
       <button class="btn btn-out btn-sm" onclick="mpfSolo()" title="Oculta los panes con todos los meses en cero">${_mpfSolo ? '👁 Solo con números (' + ocultos + ' ocultos) · ver todos' : '👁 Ocultar panes en cero'}</button>
     </div>
+    ${_mpfEdit ? '' : `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#B45309"><span style="font-size:12px">👁 <b>Solo lectura.</b> El rolling forecast lo cambia Mercadeo; aquí se consulta para producir.</span><span style="flex:1"></span><button class="btn btn-out btn-sm" onclick="showTab('pg-rolling-forecast')">🎯 Ir a Mercadeo › Rolling forecast</button></div>`}
     <div id="mfr-barra"></div>
     <div class="stats" id="mpf-stats"></div>
     <div id="mpf-avisos"></div>
@@ -164,7 +170,7 @@ function mpfRender() {
         </tfoot>
       </table>
     </div>
-    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Los meses con «real» son lo <b>realmente vendido</b> y no se editan. Cada celda muestra lo <b>vigente</b> del forecast (en negrita lo que ya se corrigió; el número gris de fondo es el budget). Los meses congelados no se tocan; los demás se cambian en el borrador respetando el % de su cerca y se emiten como una <b>revisión numerada</b>. El budget no cambia solo. El reparto por canal sigue en «Estimado del mes».</div>
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px 0">Los meses con «real» son lo <b>realmente vendido</b> y no se editan. Cada celda muestra lo <b>vigente</b> del forecast (en negrita lo que ya se corrigió). ${_mpfEdit ? 'Los meses congelados no se tocan; los demás se cambian en el borrador respetando el % de su cerca y se emiten como una <b>revisión numerada</b>.' : 'Las revisiones se emiten en <b>Mercadeo › Rolling forecast</b>.'} El budget no cambia solo. El reparto por canal sigue en «Estimado del mes».</div>
     <div id="mfr-lista"></div>`;
   mfrBarra();
   mfrListaRender();

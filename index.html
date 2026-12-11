@@ -192,7 +192,7 @@
         <button class="ntab" data-tab="pg-tienda" onclick="showTab('pg-tienda');pmCloseNav()">🛒 Tienda web</button>
         <div class="drop-h">Ventas</div>
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
-        <button class="ntab" onclick="mpsAbrirTab('for');pmCloseNav()">🔭 Rolling forecast</button>
+        <button class="ntab" data-tab="pg-rolling-forecast" onclick="showTab('pg-rolling-forecast');pmCloseNav()">🔭 Rolling forecast</button>
         <button class="ntab" data-tab="pg-reporte-ventas" onclick="showTab('pg-reporte-ventas');pmCloseNav()">📊 Reporte de ventas</button>
         <button class="ntab" data-tab="pg-portafolio-cli" onclick="showTab('pg-portafolio-cli');pmCloseNav()">👥 Portafolio de clientes</button>
         <button class="ntab" data-tab="pg-ventas-reales" onclick="showTab('pg-ventas-reales');pmCloseNav()">💰 Ventas reales</button>
@@ -1776,6 +1776,13 @@
   </div>
 </div>
 
+<!-- ═══ 🔭 Rolling forecast (Mercadeo: aquí se cambia; el MPS de Producción lo lee) ═══ -->
+<div class="page" id="pg-rolling-forecast">
+  <div class="pg-title">🔭 Rolling forecast</div>
+  <div class="pg-sub">Mercadeo revisa y cambia el forecast de 12 meses con cercas de tiempo; cada cambio se emite como revisión numerada. Producción (MPS) solo lo lee</div>
+  <div id="mpf-root-mkt"></div>
+</div>
+
 <!-- ═══ 🎯 Mercadeo ═══ -->
 <div class="page" id="pg-mercadeo">
   <div class="pg-title">🎯 Mercadeo y ventas</div>
@@ -2921,8 +2928,8 @@
 <script src="costos_vervta.js?v=20261203a"></script>
 <script src="costos_unitarios.js?v=20261205a"></script>
 <script src="costos_informe.js?v=20261205b"></script>
-<script src="mps_forecast.js?v=20261211a"></script>
-<script src="mps_forecast_rev.js?v=20261211b"></script>
+<script src="mps_forecast.js?v=20261211b"></script>
+<script src="mps_forecast_rev.js?v=20261211c"></script>
 <script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261209a"></script>
