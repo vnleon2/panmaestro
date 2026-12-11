@@ -260,9 +260,34 @@ async function pvAnular(kind, id) {
   pmToast('✓ Pedido anulado');
 }
 
+// ── Abonos (recibos vigentes) por pedido: el «por cobrar» del resumen es pedido − abonos ──
+// Mapa pedido_id (Supabase) → monto cobrado. Se refresca solo, sin bloquear la pantalla.
+let _pvAbonos = {}, _pvAbonosTs = 0, _pvAbonosCargando = false;
+function pvAbonosRefrescar() { _pvAbonosTs = 0; try { ['pan', 'galleta', 'com'].forEach(k => { if (document.getElementById(PV_CFG[k].ids.barra)) pvRenderBarra(k, pvLista(k)); }); } catch (e) {} }
+async function _pvCargarAbonos() {
+  if (_pvAbonosCargando || !pmDB.disponible()) return;
+  _pvAbonosCargando = true; _pvAbonosTs = Date.now();
+  try {
+    const rows = (await pmDB.get('recibo', { estado: 'vigente' }, 'pedido_id,monto&limit=5000')) || [];
+    const m = {};
+    rows.forEach(r => { m[r.pedido_id] = (m[r.pedido_id] || 0) + (Number(r.monto) || 0); });
+    const cambio = JSON.stringify(m) !== JSON.stringify(_pvAbonos);
+    _pvAbonos = m;
+    _pvAbonosCargando = false;
+    if (cambio) ['pan', 'galleta', 'com'].forEach(k => { if (document.getElementById(PV_CFG[k].ids.barra)) pvRenderBarra(k, pvLista(k), true); });
+  } catch (e) { console.warn('[pvAbonos]', e.message); _pvAbonosCargando = false; }
+}
+// Saldo de un pedido = total − abonos vigentes (nunca negativo).
+function pvSaldo(kind, p) {
+  const tot = PV_CFG[kind].total(p);
+  const ab = p._sbId ? (_pvAbonos[p._sbId] || 0) : 0;
+  return Math.max(0, Math.round((tot - ab) * 100) / 100);
+}
+
 // ── Barra de consulta + resumen ─────────────────────────────────────────────
-function pvRenderBarra(kind, lista) {
+function pvRenderBarra(kind, lista, sinRecargar) {
   const cfg = PV_CFG[kind], st = _pvEstado[kind];
+  if (!sinRecargar && Date.now() - _pvAbonosTs > 3000) _pvCargarAbonos();
   const el = document.getElementById(cfg.ids.barra);
   if (!el) return;
   const hoy = pmHoy();
@@ -300,14 +325,15 @@ function pvRenderBarra(kind, lista) {
   const unid = pvUnidades(lista);
   const total = lista.reduce((s, p) => s + cfg.total(p), 0);
   const porCobrar = lista.filter(p => !pmEstaPagado(p.status));
-  const montoCobrar = porCobrar.reduce((s, p) => s + cfg.total(p), 0);
+  const montoCobrar = porCobrar.reduce((s, p) => s + pvSaldo(kind, p), 0);   // saldo = pedido − abonos
+  const abonado = porCobrar.reduce((s, p) => s + Math.min(cfg.total(p), p._sbId ? (_pvAbonos[p._sbId] || 0) : 0), 0);
   const atrasados = lista.filter(p => pmDiasAtraso(p) > 0).length;
 
   const resumen = `<div style="font-size:12px;color:var(--cream2);margin-top:10px;line-height:1.7">
       Mostrando <strong style="color:var(--cream)">${pvEtiquetaVista(kind)}</strong>
       ${_pvCargando[kind] ? '<span style="color:var(--gold)"> · ⏳ actualizando…</span>' : ''}<br>
       <strong style="color:var(--cream)">${n}</strong> pedido(s)${st.estado === 'anulados' ? ' anulado(s) · no cuentan en ningún total ni reporte' : ` · <strong style="color:var(--gold)">${unid}</strong> unidad(es) · total <strong style="color:var(--cream)">${pmMoney(total)}</strong>
-      ${porCobrar.length ? ` · <span style="color:var(--red)">💰 por cobrar ${pmMoney(montoCobrar)} (${porCobrar.length})</span>` : ''}
+      ${porCobrar.length ? ` · <span style="color:var(--red)">💰 por cobrar ${pmMoney(montoCobrar)} (${porCobrar.length})${abonado > 0 ? ` <span style="color:var(--cream2)" title="Ya descontados los abonos">· abonado ${pmMoney(abonado)}</span>` : ''}</span>` : ''}
       ${atrasados ? ` · <span style="color:var(--red)">⚠️ ${atrasados} atrasado(s)</span>` : ''}`}
     </div>`;
 
