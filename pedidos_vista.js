@@ -830,7 +830,7 @@ function pvNombreProd(kind, pid) {
 }
 // ── Precio por línea (Pan y Galletas) ──────────────────────────────
 // El precio de la línea es el de lista (maestro) salvo que se escriba otro: entonces se pregunta POR QUÉ y queda la nota en la
-// línea. Si el motivo es «Donación», la línea se cobra ₡0 y su valor a precio de lista pasa a gastos de promoción cuando el
+// línea. Si el motivo es «Donación», la línea se cobra ₡0 y su valor a costo estándar pasa a gastos de promoción cuando el
 // pedido se entrega/cierra (categoría «Promoción (donación)»: es gasto, NO salida de caja).
 const PV_CAT_DONACION = 'Promoción (donación)';
 const PV_MOTIVOS_PRECIO = [
@@ -906,13 +906,30 @@ function pvPedidoCerrado(status) {
   const n = String(status || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
   return PV_CIERRA.includes(n);
 }
+// Costo estándar por unidad de un pan: el de su OP más reciente no anulada (costo_std_total ÷ unidades). 0 si no hay.
+async function pvCostoStd(pid) {
+  try {
+    const pr = (await pmDB.get('productos_terminados', {}, 'codigo&id=eq.' + pid + '&limit=1')) || [];
+    const cod = pr[0] && pr[0].codigo; if (!cod) return 0;
+    const ops = (await pmDB.get('op_ordenes', {}, 'numero,unidades,costo_std_total,estado&producto_cod=eq.' + encodeURIComponent(cod) + '&estado=neq.anulada&costo_std_total=gt.0&order=numero.desc&limit=20')) || [];
+    const o = ops.find(x => Number(x.unidades) > 0);
+    return o ? Number(o.costo_std_total) / Number(o.unidades) : 0;
+  } catch (e) { return 0; }
+}
 async function pvSincDonacion(kind, p, opt) {
   try {
     if (!p || !pmDB.disponible() || !p.numPed) return;
     const don = (p.lineas || []).filter(l => l.donacion);
     if (!don.length && !p._donGasto && !(opt && opt.quitar)) return;
     const marca = 'DON-' + p.numPed;
-    const monto = Math.round(don.reduce((s, l) => s + (Number(l.precioLista) || 0) * (Number(l.cant) || 1), 0));
+    const cstd = {};   // costo estándar por unidad de cada pan donado (OP más reciente); sin OP → cae al precio de lista
+    for (const l of don) { if (!(l.pid in cstd)) cstd[l.pid] = await pvCostoStd(l.pid); }
+    const sinOP = [];
+    const monto = Math.round(don.reduce((s, l) => {
+      const c = cstd[l.pid];
+      if (!(c > 0)) sinOP.push(l.pid);
+      return s + (c > 0 ? c : (Number(l.precioLista) || 0)) * (Number(l.cant) || 1);
+    }, 0));
     const quiere = !(opt && opt.quitar) && !p.anulado && pvPedidoCerrado(p.status) && monto > 0;
     const ex = (await pmDB.get('gastos', {}, 'id,monto,fecha,proveedor_nom,detalle&detalle=ilike.*' + marca + '*&limit=5')) || [];
     if (!quiere) {
@@ -925,7 +942,7 @@ async function pvSincDonacion(kind, p, opt) {
       return;
     }
     const cli = kind === 'com' ? (p.cliNom || '') : (p.cli || '');
-    const detalle = '[' + marca + '] Donación' + (cli ? ' a ' + cli : '') + ': ' + don.map(l => pvNombreProd(kind, l.pid) + ' ×' + l.cant).join(', ') + ' (a precio de lista)';
+    const detalle = '[' + marca + '] Donación' + (cli ? ' a ' + cli : '') + ': ' + don.map(l => pvNombreProd(kind, l.pid) + ' ×' + l.cant).join(', ') + ' (a costo estándar' + (sinOP.length ? '; sin OP previa de ' + sinOP.map(x => pvNombreProd(kind, x)).join(', ') + ' → precio de lista' : '') + ')';
     if (ex.length) {
       if (Math.round(Number(ex[0].monto)) !== monto || ex[0].detalle !== detalle) await pmDB.update('gastos', ex[0].id, { monto, detalle });
     } else {
