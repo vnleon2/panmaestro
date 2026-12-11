@@ -196,6 +196,7 @@
         <button class="ntab" data-tab="pg-tienda" onclick="showTab('pg-tienda');pmCloseNav()">🛒 Tienda web</button>
         <div class="drop-h">Estrategia de venta</div>
         <button class="ntab" data-tab="pg-rolling-forecast" onclick="showTab('pg-rolling-forecast');pmCloseNav()">🔭 Rolling forecast</button>
+        <button class="ntab" data-tab="pg-estimacion-clientes" onclick="showTab('pg-estimacion-clientes');pmCloseNav()">👥 Estimación por cliente</button>
         <button class="ntab" onclick="mpsAbrirVentas();pmCloseNav()">⚖ Reparto de ventas por canal</button>
         <div class="drop-h">Ventas</div>
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
@@ -1779,6 +1780,13 @@
   </div>
 </div>
 
+<!-- ═══ 👥 Estimación por cliente (Mercadeo › Estrategia de venta) ═══ -->
+<div class="page" id="pg-estimacion-clientes">
+  <div class="pg-title">👥 Estimación por cliente</div>
+  <div class="pg-sub">Estimas lo que venderás a cada cliente por pan y mes; el resultado por producto arma el borrador del Rolling forecast, que se revisa contra las cercas de tiempo y se emite como revisión numerada</div>
+  <div id="ecl-root"></div>
+</div>
+
 <!-- ═══ 🔭 Rolling forecast (Mercadeo: aquí se cambia; el MPS de Producción lo lee) ═══ -->
 <div class="page" id="pg-rolling-forecast">
   <div class="pg-title">🔭 Rolling forecast</div>
@@ -2932,7 +2940,8 @@
 <script src="costos_unitarios.js?v=20261205a"></script>
 <script src="costos_informe.js?v=20261205b"></script>
 <script src="mps_forecast.js?v=20261211b"></script>
-<script src="mps_forecast_rev.js?v=20261211c"></script>
+<script src="mps_forecast_rev.js?v=20261211d"></script>
+<script src="estimacion_clientes.js?v=20261211a"></script>
 <script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261209a"></script>

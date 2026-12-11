@@ -123,7 +123,9 @@ function mfrCelda(p, ym, CEL) {
   let tip = `Vigente: ${_cstNum(base, 0)} · Budget: ${_cstNum(bud, 0)}` + (ym === _mpfHoy() ? ` · Real a hoy: ${_cstNum(_mpfReal_(p.id, ym), 0)}` : '');
   if (cerr || r.tipo === 'congelado') {
     tip += cerr ? ' · Mes cerrado' : ' · Congelado';
-    return `<td style="${CEL};background:#F1F5F9" title="${tip}"><input type="number" value="${sh}" disabled style="${_mfrCssInput('', 'opacity:.6;cursor:not-allowed;' + (corr ? 'font-weight:700' : ''))}"></td>`;
+    const stc = d !== undefined ? _mfrEstiloCelda(p.id, ym) : { cls: '', tip: '' };   // cambio del borrador en mes congelado → rojo
+    if (stc.tip) tip += ' · ' + stc.tip;
+    return `<td style="${CEL};background:#F1F5F9" title="${tip}"><input type="number" value="${sh}" disabled style="${_mfrCssInput(stc.cls, 'opacity:' + (stc.cls ? '1' : '.6') + ';cursor:not-allowed;' + (corr || stc.cls ? 'font-weight:700' : ''))}"></td>`;
   }
   const g = mfrRango(p.id, ym);
   if (r.tipo === 'excepcion') tip += ' · 🔓 Excepción ejecutiva: sin tope de %';
