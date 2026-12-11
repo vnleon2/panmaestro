@@ -40,6 +40,7 @@ function contAsientos(movs, manuales) {
   (manuales || []).forEach(a => { if (a.anulado) return; const m = Number(a.monto) || 0; if (m > 0) out.push({ f: a.fecha, det: a.concepto, tipo: 'manual', debe: a.debe_codigo, haber: a.haber_codigo, monto: m, id: a.id }); });
   (movs || []).forEach(m => {
     if (m.f < CONT_ARRANQUE || m.manual) return;   // los manuales entran por cont_asientos (no duplicar)
+    if (m.tipo === 'directo') { const mt = Math.abs(Number(m.monto) || 0); if (mt > 0) out.push({ f: m.f, det: m.det, tipo: 'directo', debe: m.debe, haber: m.haber, monto: mt }); return; }   // asiento ya armado (inventarios)
     const mp = CONT_MAP[m.rec ? 'cobro' : m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
@@ -190,6 +191,7 @@ async function contApeGuardar() {
 // antes del arranque de la contabilidad no se reconoce; si se entregó antes pero se cobró después, se reconoce el día del arranque.
 async function contDevengar() {
   const [peds, lins, vtas] = await Promise.all([_cajTodo('pedidos', 'created_at'), _cajTodo('pedido_lineas', 'id'), _cajTodo('ventas', 'created_at')]);
+  _cont.pd = { peds, lins, vtas };
   const anul = new Set(peds.filter(p => p.anulado).map(p => p.id));
   const vAnul = new Set(vtas.filter(v => v.pedido_id && anul.has(v.pedido_id)).map(v => String(v.id).slice(0, 8)));
   _cont.movs = _cont.movs.filter(m => {
@@ -218,9 +220,75 @@ async function contDevengar() {
 // Carga todo lo que alimenta el balance (solo lectura) — también lo usa el aplicativo Throughput
 async function contCargarBal() {
   if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
-  // Donaciones (gastos de categoría «Promoción (donación)»): la Caja las salta; aquí entran como Debe 6103 / Haber 5102
-  try { const dons = (await pmDB.get('gastos', {}, 'fecha,detalle,monto&categoria=eq.' + encodeURIComponent('Promoción (donación)') + '&limit=5000')) || [];
-    dons.forEach(g => _cont.movs.push({ f: String(g.fecha || '').slice(0, 10), tipo: 'donacion', det: g.detalle || 'Donación', monto: -(Number(g.monto) || 0) })); } catch (e) { console.warn('[cont] donaciones', e.message); }
   _cont.manuales = (await pmDB.get('cont_asientos')) || [];
   await contDevengar();
+  await contInventarios();
+}
+
+// ── Inventarios (etapa 4) ──
+// Desde INV_ARRANQUE la compra de materia prima ya NO es gasto: entra a inventario (1301) a costo estándar; la diferencia contra lo pagado va a 5107.
+//   compra       → Debe 1301 / Haber caja·banco (lo pagado) · variación de precio a 5107
+//   consumo OP   → Debe 1302 En proceso / Haber 1301 (g × costo estándar del ingrediente)
+//   OP terminada → Debe 1303 Producto terminado / Haber 1302 (costo estándar de la OP: materiales); la diferencia contra lo consumido va a 5104
+//   pedido entregado → Debe 5103 Costo de ventas / Haber 1303 (costo estándar unitario de la OP más reciente); si la línea es donación → Debe 6103
+//   ajuste ± / devolución a proveedor → 5104 / 5107 contra 1301 · mano de obra y carga fabril NO se inventarían (son gasto operativo, Goldratt)
+function contInvAsientos(d, arranque) {
+  const out = [], R = n => Math.round(n * 100) / 100;
+  const ing = {}; (d.ings || []).forEach(i => { ing[i.id] = (i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0; });
+  const prod = {}; (d.prods || []).forEach(p => { prod[p.id] = p; });
+  const docs = {}; (d.docs || []).forEach(x => { docs[x.id] = x; });
+  const cajaDe = x => String(x.metodo_pago || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
+  const ops = (d.ops || []).filter(o => o.estado !== 'anulada');
+  const consumoOP = {};   // OP → valor de lo realmente consumido
+  const lineasVal = l => (Number(l.cantidad_g) || 0) * (l.item_tipo === 'ingrediente' ? (ing[l.item_id] || 0) : 0);
+  const porDoc = {}; (d.lineas || []).forEach(l => { (porDoc[l.doc_id] = porDoc[l.doc_id] || []).push(l); });
+  (d.docs || []).forEach(x => {
+    if (x.anulado || String(x.fecha) < arranque) return;
+    const f = String(x.fecha).slice(0, 10), ls = porDoc[x.id] || [];
+    if (x.tipo === 'compra') {
+      const std = ls.reduce((s, l) => s + lineasVal(l), 0), real = ls.reduce((s, l) => s + (Number(l.costo_real_total) || 0), 0), cj = cajaDe(x);
+      const det = x.numero + ' · ' + [x.proveedor, x.factura ? 'fact. ' + x.factura : ''].filter(Boolean).join(' · ');
+      if (Math.min(std, real) > 0) out.push({ f, tipo: 'directo', det: 'Compra ' + det, debe: '1301', haber: cj, monto: R(Math.min(std, real)) });
+      if (real > std) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '5107', haber: cj, monto: R(real - std) });
+      else if (std > real) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '1301', haber: '5107', monto: R(std - real) });
+    } else if (x.tipo === 'devolucion') {
+      const v = ls.reduce((s, l) => s + lineasVal(l), 0); if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución a proveedor ' + x.numero, debe: '5107', haber: '1301', monto: R(v) });
+    } else if (x.tipo === 'consumo') {
+      const v = ls.reduce((s, l) => s + lineasVal(l), 0);
+      if (v > 0) { out.push({ f, tipo: 'directo', det: 'Consumo ' + (x.origen_ref || x.numero), debe: '1302', haber: '1301', monto: R(v) }); consumoOP[x.origen_ref] = (consumoOP[x.origen_ref] || 0) + v; }
+    } else if (x.tipo === 'ajuste') {
+      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l); if (!v) return;
+        out.push({ f, tipo: 'directo', det: 'Ajuste ' + x.numero + (x.concepto ? ' · ' + x.concepto : ''), debe: v > 0 ? '1301' : '5104', haber: v > 0 ? '5104' : '1301', monto: R(Math.abs(v)) }); });
+    }
+  });
+  // OP terminadas → producto terminado (y cierre de la diferencia de materiales)
+  const unitCosts = {};   // código de producto → [{f, c}] por fecha de terminación
+  ops.filter(o => o.estado === 'terminada' && o.fecha_terminacion && String(o.fecha_terminacion) >= arranque).forEach(o => {
+    const f = String(o.fecha_terminacion).slice(0, 10), std = Number(o.costo_std_total) || 0, un = Number(o.unidades_producidas) || Number(o.unidades) || 0;
+    if (std > 0) { out.push({ f, tipo: 'directo', det: 'OP terminada ' + o.numero + ' → producto terminado', debe: '1303', haber: '1302', monto: R(std) }); (unitCosts[o.producto_cod] = unitCosts[o.producto_cod] || []).push({ f, c: un > 0 ? std / un : 0 }); }
+    const cons = consumoOP[o.numero];
+    if (cons != null && std > 0 && Math.abs(cons - std) >= 0.5) out.push({ f, tipo: 'directo', det: 'Diferencia de materiales ' + o.numero, debe: cons > std ? '5104' : '1302', haber: cons > std ? '1302' : '5104', monto: R(Math.abs(cons - std)) });
+  });
+  // Ventas entregadas → costo de ventas (o gasto de promoción si es donación)
+  const costoUn = (cod, f) => { const l = (unitCosts[cod] || []).slice().sort((a, b) => a.f.localeCompare(b.f)); if (!l.length) return 0; const antes = l.filter(x => x.f <= f); return (antes.length ? antes[antes.length - 1] : l[0]).c; };
+  const linPor = {}; (d.lins || []).forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
+  (d.peds || []).forEach(p => {
+    if (p.anulado) return;
+    const st = String(p.status || '').toLowerCase(); if (!(st.includes('entregado') || st.includes('pagado'))) return;
+    const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10); if (f < arranque) return;
+    let cv = 0, cd = 0;
+    (linPor[p.id] || []).forEach(l => { const pr = prod[l.producto_id]; if (!pr) return; const v = costoUn(pr.codigo, f) * (Number(l.cantidad) || 1); if (l.donacion) cd += v; else cv += v; });
+    const det = ' ' + (p.numero_pedido || '') + ' · ' + (p.cliente_nom || '');
+    if (cv > 0) out.push({ f, tipo: 'directo', det: 'Costo de ventas' + det, debe: '5103', haber: '1303', monto: R(cv) });
+    if (cd > 0) out.push({ f, tipo: 'directo', det: 'Donación' + det, debe: '6103', haber: '1303', monto: R(cd) });
+  });
+  return out;
+}
+async function contInventarios() {
+  const arr = (typeof INV_ARRANQUE === 'string') ? INV_ARRANQUE : '2026-12-08';
+  // lo que antes de INV_ARRANQUE se compró sigue siendo gasto (5101); desde ahí, la compra va a inventario
+  _cont.movs = _cont.movs.filter(m => !(m.tipo === 'compra' && !m.manual && m.f >= arr));
+  const [docs, lineas, ings, prods, ops] = await Promise.all([_cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('ingredientes', 'created_at'), _cajTodo('productos_terminados', 'created_at'), _cajTodo('op_ordenes', 'created_at')]);
+  const pd = _cont.pd || { peds: [], lins: [] };
+  contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins }, arr).forEach(a => _cont.movs.push(a));
 }
