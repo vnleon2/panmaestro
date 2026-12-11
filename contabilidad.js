@@ -6,7 +6,7 @@
 //   · Compra inventario  → Debe Compras 5101 · Haber Caja 1101      (monto realmente pagado, todo al contado)
 //   · Pago de servicios  → Debe Gastos 6101 · Haber Caja 1101
 // Reusa cajCargarMovs() de caja.js. Más adelante se agregan asientos manuales y más cuentas sobre la marcha.
-const CONT_MAP = { cobro: { debe: '1101', haber: '2101' }, aplic: { debe: '2101', haber: '4101' }, venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' } };
+const CONT_MAP = { cobro: { debe: '1101', haber: '2101' }, aplic: { debe: '2101', haber: '4101' }, venta: { debe: '1101', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' }, donacion: { debe: '6103', haber: '5102' } };   // donación: gasto de promoción, sin tocar Caja
 const CONT_TIPOS = { activo: 'Activo', pasivo: 'Pasivo', patrimonio: 'Patrimonio', ingreso: 'Ingreso', costo: 'Costo', gasto: 'Gasto' };
 const CONT_ARRANQUE = '2026-12-01'; // la contabilidad arranca este día; lo anterior no entra (la caja inicia con su asiento de apertura)
 let _cont = { vista: 'bal', cuentas: [], movs: [], manuales: [], desde: '', hasta: '', q: '', ver: 'bal' };
@@ -24,6 +24,9 @@ async function contInit(vista) {
     _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
     if (_cont.vista === 'bal') {
       if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
+      // Donaciones (gastos de categoría «Promoción (donación)»): la Caja las salta; aquí entran como Debe 6103 / Haber 5102
+      try { const dons = (await pmDB.get('gastos', {}, 'fecha,detalle,monto&categoria=eq.' + encodeURIComponent('Promoción (donación)') + '&limit=5000')) || [];
+        dons.forEach(g => _cont.movs.push({ f: String(g.fecha || '').slice(0, 10), tipo: 'donacion', det: g.detalle || 'Donación', monto: -(Number(g.monto) || 0) })); } catch (e) { console.warn('[cont] donaciones', e.message); }
       _cont.manuales = (await pmDB.get('cont_asientos')) || [];
     }
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
