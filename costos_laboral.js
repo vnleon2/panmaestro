@@ -231,7 +231,7 @@ function cstLabResumen() {
       const d = _cstDeps.find(x => x.id === r.depto_id);
       if (!d) return;
       if (!porDepto[d.id]) porDepto[d.id] = { depto: d, costo: 0, hh: 0 };
-      const parte = monto * r.pct / 100;
+      const parte = cstParteColab(c, monto / meses, r.pct, d.tipo) * meses;   // propia: costo × % · contratada: tarifa por hora × horas del reparto (sin ocioso)
       const hh = cstHHDepto(c, r) * meses;
       porDepto[d.id].costo += parte;
       porDepto[d.id].hh += hh;
