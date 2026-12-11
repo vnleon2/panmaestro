@@ -338,6 +338,7 @@ function ppCard(p) {
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="ppToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="ppListo(${p.id})">✓ Listo</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('pan', p) : ''}
+        <button class="btn btn-out btn-sm" title="Historial de cambios del pedido" onclick="pvHistorial('pan',${p.id})">📜</button>
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="ppImprimirPedido(${p.id})">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('pan',${p.id})">🚫 Anular</button>
       </div>
@@ -483,6 +484,7 @@ function ppSetEntrega(id, v) {
     setTimeout(() => { const b = document.getElementById('pb-' + id); if (b) b.style.display = 'block'; }, 20);
     return;
   }
+  pvLog('pan', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v);
   p.fechaEntrega = v;
   pmSave('pedidos');
   ppRender();
@@ -557,6 +559,7 @@ async function ppChgStatus(id, st) {
   if (!p) return;
   if (pvPagadoBloqueaCambio(p.status, st)) { ppRender(); return; }
   const prevSt = p.status;
+  pvLog('pan', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+id); if(b) b.style.display='block'; },20);
   if (pmDB.disponible()) {
@@ -707,6 +710,7 @@ function ppAddLinea(pedId) {
   }
   cantEl.value = 1;
   cantEl.focus();
+  pvLog('pan', ped, 'Línea agregada', pmNombrePan(pid) + ' ×' + cant);
   pmToast('Línea agregada ✓');
   // Supabase — agregar línea
   // FIX: antes la condición era `pmDB.disponible() && ped._sbId` — si el
@@ -802,6 +806,7 @@ function ppSaveLinea(pedId, lid) {
   if (!l) return;
   const cantNueva = pvCantValida(document.getElementById('ep-cant-' + lid).value);
   if (cantNueva === null) return;
+  const antesTxt = pmNombrePan(l.pid) + ' ×' + l.cant;
   const pidNuevo = document.getElementById('ep-pan-'  + lid).value;
   if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioPan(pidNuevo);   // solo se reprecia si cambia el pan; si no, se conserva el precio congelado
   l.pid  = pidNuevo;
@@ -809,6 +814,7 @@ function ppSaveLinea(pedId, lid) {
   l.inst = document.getElementById('ep-inst-' + lid).value;
   pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; },20);
+  pvLog('pan', ped, 'Línea editada', antesTxt + ' → ' + pmNombrePan(l.pid) + ' ×' + l.cant);
   pmToast('Línea actualizada ✓');
 
   // FIX: antes editar una línea nunca se sincronizaba a Supabase — el
@@ -859,6 +865,7 @@ function ppDelLinea(pedId, lid) {
   if (!p) return;
   if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x=>String(x.lid)===String(lid));
+  if (l) pvLog('pan', p, 'Línea quitada', pmNombrePan(l.pid) + ' ×' + l.cant);
   p.lineas = p.lineas.filter(x=>String(x.lid)!==String(lid));
   pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; },20);

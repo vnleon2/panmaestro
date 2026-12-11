@@ -255,6 +255,7 @@ async function pvAnular(kind, id) {
       return;
     }
   }
+  pvLog(kind, p, 'Anulado', motivo.trim());
   // Sale de la lista de trabajo (queda en la vista «🚫 Anulados»)
   cfg.setArr(cfg.arr().filter(x => x !== p));
   pmSave(cfg.saveKey || 'pedidos');
@@ -820,6 +821,52 @@ function pvAvisarSiOculto(kind, ped) {
 // ── Envío de un pedido de Pan / Galletas (cargo propio, no un producto) ──────
 // Fila con monto y nota, más el desglose productos + envío (+ IVA) si aplica.
 // Los comerciales tienen su propia versión en comercial.js (pcSetEnvio).
+function pvNombreProd(kind, pid) {
+  try {
+    if (kind === 'galleta') return pmNombreGall(pid);
+    if (kind === 'com') { const t = [...(G.tiposPan || []), ...(G.tiposGalleta || [])].find(x => x.id === pid); return t ? t.nombre : pid; }
+    return pmNombrePan(pid);
+  } catch (e) { return pid; }
+}
+// ── Historial de cambios del pedido (quién cambió qué y cuándo) ──
+// Tabla pedido_historial (sql_pedido_historial.sql). Se escribe en segundo plano: nunca frena ni rompe la operación.
+async function pvUsuario() {
+  try {
+    const c = window._sbAuthClient;
+    if (c) { const { data } = await c.auth.getSession(); const m = data && data.session && data.session.user && data.session.user.email; if (m) return m; }
+  } catch (e) { /* sin sesión */ }
+  try { return localStorage.getItem('pm_tr_agente') || ''; } catch (e) { return ''; }
+}
+function pvLog(kind, p, accion, detalle) {
+  if (!p || !pmDB.disponible()) return;
+  (async () => {
+    try {
+      if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
+      if (!p._sbId) return;   // el pedido nunca llegó a Supabase: no hay dónde colgar el historial
+      await pmDB.insert('pedido_historial', { pedido_id: p._sbId, accion, detalle: String(detalle || '').slice(0, 500) || null, usuario: (await pvUsuario()) || null }, false);
+    } catch (e) { console.warn('[pvLog]', e.message); }
+  })();
+}
+async function pvHistorial(kind, id) {
+  const p = PV_CFG[kind].arr().find(x => String(x.id) === String(id));
+  if (!p) return;
+  if (!p._sbId) { pmToast('Este pedido todavía no está en Supabase: aún no tiene historial', 'err'); return; }
+  let rows = [];
+  try { rows = (await pmDB.get('pedido_historial', { pedido_id: p._sbId }, '*&order=created_at.asc&limit=500')) || []; }
+  catch (e) { pmToast(/pedido_historial|PGRST205|does not exist/i.test(e.message) ? 'Falta correr sql_pedido_historial.sql en Supabase' : 'No se pudo leer el historial: ' + e.message, 'err', 6000); return; }
+  const f = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  const filas = rows.length ? rows.map(r => `<tr><td style="white-space:nowrap;padding:5px 8px">${pmEsc(f(r.created_at))}</td><td style="padding:5px 8px"><b>${pmEsc(r.accion)}</b></td><td style="padding:5px 8px">${pmEsc(r.detalle || '')}</td><td style="padding:5px 8px;color:var(--cream2)">${pmEsc(r.usuario || '')}</td></tr>`).join('')
+    : '<tr><td colspan="4" style="padding:14px;color:var(--cream2)">Sin cambios registrados todavía (el historial empieza desde que se activó).</td></tr>';
+  const m = document.createElement('div');
+  m.id = 'pv-hist-modal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto';
+  m.onclick = e => { if (e.target === m) m.remove(); };
+  m.innerHTML = `<div style="background:var(--bg,#fff);color:var(--cream,#222);border:1px solid var(--border,#ccc);border-radius:12px;max-width:760px;width:100%;padding:18px 20px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:16px">📜 Historial · ${pmEsc(p.numPed || '#' + p.id)} · ${pmEsc(kind === 'com' ? (p.cliNom || '') : (p.cli || ''))}</b><button class="btn btn-out btn-sm" onclick="document.getElementById('pv-hist-modal').remove()">Cerrar</button></div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:rgba(200,146,42,.1)"><th style="text-align:left;padding:5px 8px">Cuándo</th><th style="text-align:left;padding:5px 8px">Qué</th><th style="text-align:left;padding:5px 8px">Detalle</th><th style="text-align:left;padding:5px 8px">Quién</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+  document.body.appendChild(m);
+}
+
 // ── Datos de entrega y toma del pedido: nota, hora, dirección, canal, tomado por ──
 // (columnas en sql_pedido_datos_entrega.sql; no son dinero, así que se pueden editar aunque esté pagado)
 const PV_CANALES = ['WhatsApp', 'Teléfono', 'Web', 'En persona', 'Feria', 'Otro'];
@@ -858,6 +905,7 @@ function pvSetDato(kind, id, k, valor) {
   const p = cfg.arr().find(x => String(x.id) === String(id));
   if (!p || !d) return;
   const v = String(valor == null ? '' : valor).trim().slice(0, 300);
+  pvLog(kind, p, 'Dato del pedido', k + ': ' + (p[d.prop] || '—') + ' → ' + (v || '—'));
   if (v) p[d.prop] = v; else delete p[d.prop];
   pmSave(cfg.saveKey || 'pedidos');
   pmToast('Guardado ✓');
@@ -931,6 +979,7 @@ function pvSetEntrega(kind, id, v) {
     setTimeout(() => { const b = document.getElementById(cfg.bodyPrefix + id); if (b) b.style.display = 'block'; }, 20);
     return;
   }
+  pvLog(kind, p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v);
   p.fechaEntrega = v;
   pmSave(cfg.saveKey || 'pedidos');
   pvRender(kind);

@@ -224,6 +224,7 @@ function pcSetEntrega(pedId, v) {
     setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
     return;
   }
+  pvLog('com', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v);
   p.fechaEntrega = v;
   pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
@@ -351,6 +352,7 @@ function pcCard(p) {
         <select onchange="pcChgSt('${p.id}',this.value)" style="flex:1;font-size:12px"${pmEstaPagado(p.status) ? ' disabled title="Pedido pagado: no se reabre; se corrige con nota de crédito"' : ''}>${estOpts}</select>
         ${pmEstaPagado(p.status) ? `<button class="btn btn-red btn-sm" title="Pedido pagado: se corrige con nota de crédito" onclick="pvNotaCredito('com','${p.id}')">↩️ Nota de crédito</button>` : `<button class="btn btn-out btn-sm" onclick="pcOpenLinea('${p.id}')">+ Producto</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('com', p) : ''}
+        <button class="btn btn-out btn-sm" title="Historial de cambios del pedido" onclick="pvHistorial('com','${p.id}')">📜</button>
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pcImprimirPedido('${p.id}')">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('com','${p.id}')">🚫 Anular</button>
       </div>
@@ -364,6 +366,7 @@ async function pcChgSt(pedId, st) {
   if (!p) return;
   if (pvPagadoBloqueaCambio(p.status, st)) { pcRender(); return; }
   const prevSt = p.status;
+  pvLog('com', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
   // Si el cambio lo saca de la vista actual (p. ej. se cerró estando en
@@ -533,6 +536,7 @@ function lcSave() {
 
   const lid = pmId();
   p.lineas.push({ lid, pid, sbId, cant, precio, desc, _sbId: null });
+  pvLog('com', p, 'Línea agregada', pvNombreProd('com', pid) + ' ×' + cant);
   pmSave('comercial');
   mClose('m-lc'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
@@ -592,6 +596,7 @@ function pcSetCant(pedId, lid, valor) {
   const cant = parseInt(valor, 10);
   if (!(cant >= 1)) { pmToast('La cantidad debe ser al menos 1', 'err'); pcRender(); reabrir(); return; }
   if (cant === Number(l.cant)) return;
+  pvLog('com', p, 'Cantidad editada', pvNombreProd('com', l.pid) + ': ' + l.cant + ' → ' + cant);
   l.cant = cant;
   pmSave('comercial'); pcRender(); reabrir();
 
@@ -617,6 +622,7 @@ function pcDelLinea(pedId, lid) {
   if (!p) return;
   if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x => String(x.lid) === String(lid));
+  if (l) pvLog('com', p, 'Línea quitada', pvNombreProd('com', l.pid) + ' ×' + l.cant);
   p.lineas = p.lineas.filter(x => String(x.lid) !== String(lid));
   pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
