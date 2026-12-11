@@ -329,11 +329,11 @@ function trRenderCarga() {
     + (cap > 0 ? ` · límite ${cap}${pasa ? ' — <b>⚠️ se pasa del límite, avisa antes de prometer</b>' : ''}` : '')
     + ` · <a href="#" onclick="trFijarLimite();return false" style="color:var(--gold)">${cap > 0 ? 'cambiar límite' : 'fijar límite diario'}</a>`;
 }
-function trFijarLimite() {
+async function trFijarLimite() {
   let actual = 0; try { actual = Number(localStorage.getItem(TR_CAP_KEY)) || 0; } catch (e) { /* */ }
-  const v = prompt('Límite diario de unidades (panes + galletas) para avisar al tomar pedidos.\nDeja vacío o 0 para quitarlo.', actual || '');
-  if (v === null) return;
-  const n = Math.max(0, Math.round(Number(String(v).replace(',', '.')) || 0));
+  const d = await pmDialogo({ titulo: 'Límite diario', info: 'Unidades (panes + galletas) a partir de las cuales avisa al tomar pedidos. Vacío o 0 para quitarlo.', ok: 'Guardar', campos: [{ id: 'n', label: 'Unidades por día', tipo: 'numero', valor: actual || '' }] });
+  if (!d) return;
+  const n = Math.max(0, Math.round(d.n || 0));
   try { localStorage.setItem(TR_CAP_KEY, String(n)); } catch (e) { /* */ }
   trRenderCarga();
 }

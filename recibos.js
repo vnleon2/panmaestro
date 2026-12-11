@@ -159,16 +159,21 @@ async function rcbAbonar(tipo, id, prepago) {   // prepago=true: registra la pla
   try {
     const { total, cobrado, saldo } = await rcbSaldoDe(tipo, p);
     if (saldo <= 0) { pmToast('Este pedido no tiene saldo pendiente', 'err', 3500); return; }
-    const m = prompt((prepago ? 'Monto del prepago (₡) — el pedido NO cambia de estado' : 'Monto del abono (₡)') + '\nTotal ' + _rcbMon(total) + ' · abonado ' + _rcbMon(cobrado) + ' · saldo ' + _rcbMon(saldo), String(saldo));
-    if (m === null) return;
-    const monto = Math.round(_rcbN(String(m).replace(/[^\d.,-]/g, '').replace(',', '.')) * 100) / 100;
-    if (!(monto > 0)) { pmToast('Monto inválido', 'err', 3000); return; }
-    if (monto > saldo + 0.009) { pmToast('El abono (' + _rcbMon(monto) + ') supera el saldo (' + _rcbMon(saldo) + ')', 'err', 5000); return; }
-    const met = (prompt('Método de pago: sinpe / efectivo / transferencia / otro', p.metodoPago || 'sinpe') || '').trim().toLowerCase();
-    if (!met) return;
-    const metodo = ['sinpe', 'efectivo', 'transferencia', 'otro'].includes(met) ? met : 'sinpe';
-    const ref = prompt('Referencia del pago (comprobante SINPE, opcional):', '');
-    if (ref === null) return;
+    const d = await pmDialogo({
+      titulo: prepago ? 'Prepago (el pedido NO cambia de estado)' : 'Abono al pedido',
+      info: 'Total <b>' + _rcbMon(total) + '</b> · abonado <b>' + _rcbMon(cobrado) + '</b> · saldo <b>' + _rcbMon(saldo) + '</b>',
+      ok: 'Emitir recibo',
+      campos: [
+        { id: 'monto', label: 'Monto (₡)', tipo: 'monto', valor: saldo, requerido: true },
+        { id: 'metodo', label: 'Método de pago', tipo: 'botones', valor: p.metodoPago || 'sinpe', opciones: [{v:'sinpe',t:'SINPE'},{v:'efectivo',t:'Efectivo'},{v:'transferencia',t:'Transferencia'},{v:'otro',t:'Otro'}] },
+        { id: 'ref', label: 'Referencia (comprobante SINPE, opcional)', tipo: 'texto' }
+      ],
+      validar: v => !(v.monto > 0) ? 'El monto debe ser mayor que 0' : v.monto > saldo + 0.009 ? 'El abono (' + _rcbMon(v.monto) + ') supera el saldo (' + _rcbMon(saldo) + ')' : ''
+    });
+    if (!d) return;
+    const monto = d.monto;
+    const metodo = ['sinpe', 'efectivo', 'transferencia', 'otro'].includes(d.metodo) ? d.metodo : 'sinpe';
+    const ref = d.ref;
     const cierra = !prepago && monto >= saldo - 0.009;
     const rec = await _rcbCrear(tipo, p, { monto, metodo, referencia: ref, esAbono: true, notas: prepago ? 'Prepago (anticipo)' : null });
     pmToast('Recibo ' + rec.numero + ' emitido ✓', 'ok');
@@ -193,17 +198,20 @@ async function rcbModificar(reciboId) {
   const otros = rcbCobrado((await rcbDePedido(r.pedido_id)).filter(x => x.id !== r.id));
   const total = p ? Math.round(t.total(p)) : _rcbN(r.total_pedido);
   const tope = Math.max(0, total - otros);
-  const m = prompt('Monto del recibo ' + r.numero + ' (₡) — máximo ' + _rcbMon(tope), String(r.monto));
-  if (m === null) return;
-  const monto = Math.round(_rcbN(String(m).replace(/[^\d.,-]/g, '').replace(',', '.')) * 100) / 100;
-  if (!(monto > 0)) { pmToast('Monto inválido', 'err', 3000); return; }
-  if (total && monto > tope + 0.009) { pmToast('El monto supera el saldo disponible (' + _rcbMon(tope) + ')', 'err', 5000); return; }
-  const fecha = (prompt('Fecha del pago (AAAA-MM-DD)', String(r.fecha).slice(0, 10)) || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { pmToast('Fecha inválida', 'err', 3000); return; }
-  const met = (prompt('Método: sinpe / efectivo / transferencia / otro', r.metodo_pago) || '').trim().toLowerCase();
-  if (!['sinpe', 'efectivo', 'transferencia', 'otro'].includes(met)) { pmToast('Método inválido', 'err', 3000); return; }
-  const ref = prompt('Referencia (opcional)', r.referencia || '');
-  if (ref === null) return;
+  const d = await pmDialogo({
+    titulo: 'Modificar recibo ' + r.numero,
+    info: 'Máximo permitido: <b>' + _rcbMon(tope) + '</b>',
+    ok: 'Guardar cambios',
+    campos: [
+      { id: 'monto', label: 'Monto (₡)', tipo: 'monto', valor: r.monto, requerido: true },
+      { id: 'fecha', label: 'Fecha del pago', tipo: 'fecha', valor: String(r.fecha).slice(0, 10), requerido: true },
+      { id: 'metodo', label: 'Método de pago', tipo: 'botones', valor: r.metodo_pago, opciones: [{v:'sinpe',t:'SINPE'},{v:'efectivo',t:'Efectivo'},{v:'transferencia',t:'Transferencia'},{v:'otro',t:'Otro'}] },
+      { id: 'ref', label: 'Referencia (opcional)', tipo: 'texto', valor: r.referencia || '' }
+    ],
+    validar: v => !(v.monto > 0) ? 'El monto debe ser mayor que 0' : (total && v.monto > tope + 0.009) ? 'El monto supera el saldo disponible (' + _rcbMon(tope) + ')' : !/^\d{4}-\d{2}-\d{2}$/.test(v.fecha) ? 'Fecha inválida' : ''
+  });
+  if (!d) return;
+  const monto = d.monto, fecha = d.fecha, met = d.metodo, ref = d.ref;
   try {
     await pmDB.update('recibo', r.id, { monto, fecha, metodo_pago: met, referencia: ref.trim() || null });
     pmToast('Recibo ' + r.numero + ' modificado ✓', 'ok');
@@ -219,9 +227,8 @@ function _rcbPedidoLocal(r) {
 async function rcbAnular(reciboId) {
   const r = (await pmDB.get('recibo', { id: reciboId }))[0];
   if (!r || r.estado === 'anulado') return;
-  const motivo = prompt('Motivo para anular el recibo ' + r.numero + ' (' + _rcbMon(r.monto) + '):', '');
+  const motivo = await pmPedirMotivo('Anular el recibo ' + r.numero, 'Monto <b>' + _rcbMon(r.monto) + '</b>. No se borra: conserva su número y este motivo.');
   if (motivo === null) return;
-  if (!motivo.trim()) { pmToast('Escribí el motivo de la anulación', 'err', 3500); return; }
   try {
     await pmDB.update('recibo', r.id, { estado: 'anulado', anulado_at: new Date().toISOString(), anulado_motivo: motivo.trim() });
     pmToast('Recibo ' + r.numero + ' anulado (conserva su número)', 'ok');
@@ -229,7 +236,7 @@ async function rcbAnular(reciboId) {
     const p = _rcbPedidoLocal(r);
     if (p && _rcbEsPagado(p.status)) {
       const { saldo } = await rcbSaldoDe(r.tipo, p);
-      if (saldo > 0 && confirm('Con este recibo anulado el pedido queda con saldo de ' + _rcbMon(saldo) + '.\n¿Sacarlo de "Pagado" (entregado por pagar)? Se anula también su venta.')) {
+      if (saldo > 0 && await pmConfirmar('Con este recibo anulado el pedido queda con saldo de ' + _rcbMon(saldo) + '.\n¿Sacarlo de "Pagado" (entregado por pagar)? Se anula también su venta.', { ok: 'Sí, sacarlo de Pagado' })) {
         await RCB_TIPOS[r.tipo].cambiarEstado(p.id, 'Entregado por pagar');
       }
     }

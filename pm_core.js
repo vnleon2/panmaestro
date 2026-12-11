@@ -381,6 +381,86 @@ function pmHoy() {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+// ── Diálogo propio (reemplaza prompt()/confirm() nativos) ─────────────
+// pmDialogo({titulo, info, ok, peligro, campos:[{id,label,tipo,valor,opciones,requerido,ayuda,placeholder}], validar(v)})
+//   tipo: 'texto' | 'area' | 'monto' | 'numero' | 'fecha' | 'select' | 'botones'   (botones = opciones como píldoras)
+//   → Promise<objeto con los valores | null si cancela>. Enter acepta, Esc cancela.
+function pmDialogo(cfg) {
+  return new Promise(resolve => {
+    const old = document.getElementById('pm-dlg'); if (old) old.remove();
+    const campos = cfg.campos || [];
+    const val = {};
+    campos.forEach(f => { val[f.id] = f.valor == null ? '' : String(f.valor); });
+    const m = document.createElement('div');
+    m.id = 'pm-dlg';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10050;display:flex;align-items:center;justify-content:center;padding:14px';
+    const inp = 'width:100%;box-sizing:border-box;padding:10px 12px;font-size:16px;border:1px solid var(--border,#bbb);border-radius:8px;background:var(--bg,#fff);color:var(--cream,#222)';
+    const campoHtml = f => {
+      const lab = '<label style="display:block;font-size:12px;font-weight:700;margin:12px 0 4px">' + pmEsc(f.label || '') + (f.requerido ? ' <span style="color:#c0392b">*</span>' : '') + '</label>';
+      let ctl = '';
+      if (f.tipo === 'area') ctl = '<textarea data-f="' + f.id + '" rows="3" placeholder="' + pmEsc(f.placeholder || '') + '" style="' + inp + ';resize:vertical">' + pmEsc(val[f.id]) + '</textarea>';
+      else if (f.tipo === 'select') ctl = '<select data-f="' + f.id + '" style="' + inp + '">' + (f.opciones || []).map(o => { const v = typeof o === 'object' ? o.v : o, t = typeof o === 'object' ? o.t : o; return '<option value="' + pmEsc(v) + '"' + (String(v) === val[f.id] ? ' selected' : '') + '>' + pmEsc(t) + '</option>'; }).join('') + '</select>';
+      else if (f.tipo === 'botones') ctl = '<div data-b="' + f.id + '" style="display:flex;gap:6px;flex-wrap:wrap">' + (f.opciones || []).map(o => { const v = typeof o === 'object' ? o.v : o, t = typeof o === 'object' ? o.t : o; return '<button type="button" data-v="' + pmEsc(v) + '" style="flex:1;min-width:84px;padding:10px 8px;font-size:14px;border-radius:8px;border:1px solid var(--border,#bbb);cursor:pointer"></button>'.replace('></button>', '>' + pmEsc(t) + '</button>'); }).join('') + '</div>';
+      else ctl = '<input data-f="' + f.id + '" type="' + (f.tipo === 'fecha' ? 'date' : 'text') + '"' + (f.tipo === 'monto' || f.tipo === 'numero' ? ' inputmode="decimal"' : '') + ' value="' + pmEsc(val[f.id]) + '" placeholder="' + pmEsc(f.placeholder || '') + '" style="' + inp + '">';
+      return lab + ctl + (f.ayuda ? '<div style="font-size:11px;opacity:.7;margin-top:3px">' + pmEsc(f.ayuda) + '</div>' : '');
+    };
+    m.innerHTML = '<div style="background:var(--bg,#fff);color:var(--cream,#222);border:1px solid var(--border,#ccc);border-radius:14px;max-width:440px;width:100%;max-height:92vh;overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.4)">'
+      + '<div style="font-size:16px;font-weight:800">' + pmEsc(cfg.titulo || '') + '</div>'
+      + (cfg.info ? '<div style="font-size:12px;opacity:.8;margin-top:6px;line-height:1.45">' + cfg.info + '</div>' : '')
+      + campos.map(campoHtml).join('')
+      + '<div id="pm-dlg-err" style="color:#c0392b;font-size:12px;min-height:16px;margin-top:10px"></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button type="button" id="pm-dlg-no" class="btn btn-out">Cancelar</button><button type="button" id="pm-dlg-ok" class="btn ' + (cfg.peligro ? 'btn-red' : 'btn-gold') + '">' + pmEsc(cfg.ok || 'Aceptar') + '</button></div></div>';
+    document.body.appendChild(m);
+    const q = s => m.querySelector(s);
+    const pintarBotones = id => m.querySelectorAll('[data-b="' + id + '"] button').forEach(b => {
+      const on = b.dataset.v === val[id];
+      b.style.background = on ? 'var(--gold,#c8922a)' : 'transparent'; b.style.color = on ? '#fff' : 'inherit'; b.style.fontWeight = on ? '800' : '400';
+    });
+    campos.filter(f => f.tipo === 'botones').forEach(f => {
+      pintarBotones(f.id);
+      m.querySelectorAll('[data-b="' + f.id + '"] button').forEach(b => { b.onclick = () => { val[f.id] = b.dataset.v; pintarBotones(f.id); }; });
+    });
+    const cerrar = r => { document.removeEventListener('keydown', onKey, true); m.remove(); resolve(r); };
+    const aceptar = () => {
+      m.querySelectorAll('[data-f]').forEach(el => { val[el.dataset.f] = el.value; });
+      const err = q('#pm-dlg-err'); err.textContent = '';
+      const salida = {};
+      for (const f of campos) {
+        let v = String(val[f.id] == null ? '' : val[f.id]).trim();
+        if (f.requerido && !v) { err.textContent = 'Falta: ' + (f.label || f.id); return; }
+        if (f.tipo === 'monto' || f.tipo === 'numero') {
+          if (v === '') { salida[f.id] = f.requerido ? 0 : null; continue; }
+          const n = Number(v.replace(/[^\d.,-]/g, '').replace(',', '.'));
+          if (!isFinite(n)) { err.textContent = (f.label || f.id) + ': número no válido'; return; }
+          salida[f.id] = f.tipo === 'monto' ? Math.round(n * 100) / 100 : n;
+        } else salida[f.id] = v;
+      }
+      if (cfg.validar) { const e = cfg.validar(salida); if (e) { err.textContent = e; return; } }
+      cerrar(salida);
+    };
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); cerrar(null); }
+      else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') { e.preventDefault(); aceptar(); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    q('#pm-dlg-no').onclick = () => cerrar(null);
+    q('#pm-dlg-ok').onclick = aceptar;
+    m.addEventListener('mousedown', e => { if (e.target === m) cerrar(null); });
+    const first = m.querySelector('[data-f]'); if (first) { first.focus(); if (first.select) first.select(); }
+  });
+}
+// Confirmación propia: pmConfirmar('texto', {ok:'Sí, anular', peligro:true}) → Promise<boolean>
+async function pmConfirmar(texto, o) {
+  o = o || {};
+  const r = await pmDialogo({ titulo: o.titulo || 'Confirmar', info: pmEsc(texto).replace(/\n/g, '<br>'), ok: o.ok || 'Aceptar', peligro: !!o.peligro, campos: [] });
+  return r !== null;
+}
+// Dos motivos de anulación estándar
+async function pmPedirMotivo(titulo, info) {
+  const r = await pmDialogo({ titulo, info, ok: 'Anular', peligro: true, campos: [{ id: 'motivo', label: 'Motivo de la anulación', tipo: 'area', requerido: true, placeholder: 'Ej.: el cliente canceló, pedido duplicado…' }] });
+  return r ? r.motivo : null;
+}
+
 function pmMoney(n) { return '₡' + Number(n||0).toLocaleString('es-CR'); }
 
 // Escapa texto libre antes de insertarlo en innerHTML (nombres de cliente,
