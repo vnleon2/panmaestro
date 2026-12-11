@@ -50,7 +50,7 @@ function cstRbCalcular() {
     const soloBud = _cstUnSoloBudget; _cstUnSoloBudget = false;
     const u = cstUnCalcular();
     _cstUnSoloBudget = soloBud;
-    if (u) u.filas.forEach(f => { precios[f.p.id] = _cstRbPrecio === 'sugerido' ? f.sugerido : (f.precio > 0 ? f.precio / (1 + (Number(f.iva) || 0) / 100) : null); });
+    if (u) u.filas.forEach(f => { precios[f.p.id] = _cstRbPrecio === 'sugerido' ? f.sugerido : f.precioSin; });   // el precio del maestro ya es SIN IVA (cstPrecioNeto): no se divide otra vez
   } catch (e) { /* sin precios: ingresos en cero */ }
   const sinPrecio = [];
   const cols = meses.map((ym, i) => {
@@ -58,7 +58,10 @@ function cstRbCalcular() {
     _cstRutProd.forEach(p => {
       const un = _cstBudUn(p.id, ym);
       if (!(un > 0)) return;
-      if (precios[p.id] > 0) ingresos += un * precios[p.id];
+      // precio de la matriz de precios de venta del mes (Presupuesto › Precios de venta); si no hay, el precio actual del maestro
+      const pm = _cstRbPrecio === 'actual' && typeof ppvPrecioMes === 'function' ? ppvPrecioMes(p.id, ym) : null;
+      const pr = pm || precios[p.id];
+      if (pr > 0) ingresos += un * pr;
       else if (!sinPrecio.includes(p.nombre)) sinPrecio.push(p.nombre);
     });
     const f = nom.filas[i] || { kg: 0, directa: 0, fijaProd: 0, ociosa: 0, apoyo: 0 };
@@ -101,6 +104,7 @@ async function cstRbInit() {
   if (!(await cstBudAsegurarCostos())) return;
   await cstBudCargarDatos();
   await cstGbCargarDatos();
+  if (typeof ppvCargar === 'function') await ppvCargar();
   cstPerLlenarSelectId('cstrb-periodo', '— Sin períodos —');
   const ini = document.getElementById('cstrb-inicio');
   if (ini) ini.value = _cstBudInicio;

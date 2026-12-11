@@ -127,6 +127,7 @@
           <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()"><span class="pres-n">1</span> 🗂 Presupuesto maestro</button>
           <button class="ntab" data-tab="pg-pres-matriz" onclick="showTab('pg-pres-matriz');pmCloseNav()">📋 Matriz de 12 meses (todo junto)</button>
           <button class="ntab" data-tab="pg-pres-stdcong" onclick="showTab('pg-pres-stdcong');pmCloseNav()">🏷️ Costo estándar congelado</button>
+          <button class="ntab" data-tab="pg-pres-precios" onclick="showTab('pg-pres-precios');pmCloseNav()">💲 Precios de venta y margen</button>
           <button class="ntab" data-tab="pg-pres-param" onclick="showTab('pg-pres-param');pmCloseNav()"><span class="pres-n">2</span> 📐 Políticas y parámetros</button>
           <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()"><span class="pres-n">3</span> 📈 Budget de ventas</button>
           <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()"><span class="pres-n">4</span> 📊 Producción · MPS 12 meses</button>
@@ -1683,6 +1684,12 @@
   <div id="scg-main"></div>
 </div>
 
+<div class="page" id="pg-pres-precios">
+  <div class="pg-title">💲 Presupuesto · precios de venta (12 meses) y margen</div>
+  <div class="pg-sub">Matriz de precios de venta sin IVA por pan y por mes — base de la venta presupuestada en colones — y el margen contra el costo estándar congelado</div>
+  <div id="ppv-main"></div>
+</div>
+
 <div class="page" id="pg-ing-equipos">
   <div class="pg-title">⚙️ Equipos y capacidad</div>
   <div class="pg-sub">Horno, batidora y demás equipos con sus horas útiles por día y su capacidad, y qué equipo usa cada etapa — alimenta el plan de capacidad del MPS</div>
@@ -2908,7 +2915,7 @@
 <script src="contab_nomina.js?v=20261211a"></script>
 <script src="throughput.js?v=20261211c"></script>
 <script src="costos_gasbud.js?v=20261209a"></script>
-<script src="costos_resbud.js?v=20261209d"></script>
+<script src="costos_resbud.js?v=20261211b"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
 <script src="costos_varmat.js?v=20261203a"></script>
 <script src="costos_vervta.js?v=20261203a"></script>
@@ -2918,9 +2925,10 @@
 <script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261209a"></script>
-<script src="presupuesto_parametros.js?v=20261211a"></script>
+<script src="presupuesto_parametros.js?v=20261211b"></script>
 <script src="presupuesto_matriz.js?v=20261211a"></script>
 <script src="presupuesto_std_congelado.js?v=20261211a"></script>
+<script src="presupuesto_precios.js?v=20261211a"></script>
 <script src="presupuesto_produccion.js?v=20261209b"></script>
 <script src="presupuesto_caja.js?v=20261209a"></script>
 <script src="presupuesto_variaciones.js?v=20261209a"></script>

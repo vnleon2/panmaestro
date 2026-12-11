@@ -280,7 +280,7 @@ async function pppAsegurarCostos() {
   try {
     if (!(await _cstGbAsegurar())) return 'No se pudo cargar el presupuesto de gastos de Costos';
     if (!(await cstBudAsegurarCostos())) return 'No se pudo cargar Costos (período, tarifas y rutas)';
-    await cstBudCargarDatos(); await cstGbCargarDatos(); await pppCargarPrecios();
+    await cstBudCargarDatos(); await cstGbCargarDatos(); await pppCargarPrecios(); if (typeof ppvCargar === 'function') await ppvCargar();
   } catch (e) { return e.message || 'Error al cargar Costos'; }
   return '';
 }
