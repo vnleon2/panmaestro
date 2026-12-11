@@ -9,7 +9,7 @@
 const CONT_MAP = { cobro: { debe: '1101', haber: '2101' }, aplic: { debe: '2101', haber: '1201' }, venta: { debe: '1101', haber: '1201' }, entrega: { debe: '1201', haber: '4101' }, compra: { debe: '5101', haber: '1101' }, gasto: { debe: '6101', haber: '1101' }, donacion: { debe: '6103', haber: '5102' } };   // donación: gasto de promoción, sin tocar Caja
 const CONT_TIPOS = { activo: 'Activo', pasivo: 'Pasivo', patrimonio: 'Patrimonio', ingreso: 'Ingreso', costo: 'Costo', gasto: 'Gasto' };
 const CONT_ARRANQUE = '2026-12-01'; // la contabilidad arranca este día; lo anterior no entra (la caja inicia con su asiento de apertura)
-let _cont = { vista: 'bal', cuentas: [], movs: [], manuales: [], desde: '', hasta: '', q: '', ver: 'bal' };
+let _cont = { iva: { declara: false, tasa: 13, desde: '' }, vista: 'bal', cuentas: [], movs: [], manuales: [], desde: '', hasta: '', q: '', ver: 'bal' };
 const _contEsc = t => typeof pmEsc === 'function' ? pmEsc(t) : String(t == null ? '' : t);
 const _contM = n => (typeof pmMoney === 'function' ? pmMoney(Math.round(n)) : '₡' + Math.round(n));
 
@@ -51,7 +51,44 @@ function contAsientos(movs, manuales) {
     if (m.tipo === 'gasto' && String(m.cat || '').toLowerCase() === 'servicios') dB = '5106';   // servicios de fábrica (luz, agua, internet, alquiler…) = carga fabril real
     out.push(inv ? { f: m.f, det: m.det, tipo: m.tipo, debe: '4901', haber: cj, monto } : { f: m.f, det: m.det, tipo: m.tipo, debe: dB, haber: hB, monto });
   });
-  return out;
+  return contIvaSplit(out);
+}
+
+// ── IVA (etapa 6) ──
+// Por defecto PanMaestro NO declara IVA: no cambia ningún asiento. Si se activa (Balance de comprobación → IVA), desde la fecha elegida lo que se vende
+// (entrega de pedido) ya trae el IVA incluido: se parte en Ventas (4101, neto) y IVA por pagar (2301). Un reverso/nota de crédito devuelve ambos.
+// El IVA de las compras (1401 IVA crédito fiscal) se registra con un asiento manual por la factura del proveedor.
+function contIvaSplit(out) {
+  const c = _cont.iva || {}; if (!c.declara) return out;
+  const t = Number(c.tasa) || 0; if (!(t > 0)) return out;
+  const desde = c.desde || CONT_ARRANQUE, res = [];
+  out.forEach(a => {
+    const esVenta = a.haber === '4101', esRev = a.debe === '4901';
+    if (a.tipo === 'manual' || a.f < desde || !(esVenta || esRev)) { res.push(a); return; }
+    const neto = Math.round(a.monto / (1 + t / 100) * 100) / 100, iva = Math.round((a.monto - neto) * 100) / 100;
+    res.push(Object.assign({}, a, { monto: neto }), Object.assign({}, a, { monto: iva, det: 'IVA · ' + a.det, haber: esVenta ? '2301' : a.haber, debe: esRev ? '2301' : a.debe }));
+  });
+  return res;
+}
+function contIvaPanel(per) {
+  const c = _cont.iva || {}, deb = per.reduce((s, a) => s + (a.haber === '2301' ? a.monto : 0) - (a.debe === '2301' ? a.monto : 0), 0), cre = per.reduce((s, a) => s + (a.debe === '1401' ? a.monto : 0) - (a.haber === '1401' ? a.monto : 0), 0);
+  return `<div class="card"><div class="ctitle">IVA</div><div class="row" style="align-items:flex-end"><div class="col"><label><input type="checkbox" ${c.declara ? 'checked' : ''} onchange="contIvaGuardar({declara:this.checked})"> Declaro IVA</label></div>
+    <div class="col"><label>Tasa (%)</label><input type="number" min="0" step="0.5" value="${Number(c.tasa) || 13}" onchange="contIvaGuardar({tasa:this.value})"></div>
+    <div class="col"><label>Desde</label><input type="date" value="${_contEsc(c.desde || '')}" onchange="contIvaGuardar({desde:this.value})"></div></div>
+    <div style="font-size:11px;opacity:.75;margin-top:6px">${c.declara ? `En el período: IVA cobrado (débito fiscal) ${_contM(deb)} · IVA de compras (crédito fiscal, 1401) ${_contM(cre)} · <b>IVA a pagar ${_contM(deb - cre)}</b>.` : 'Hoy PanMaestro no declara IVA: la contabilidad no separa IVA y los precios se manejan sin IVA. Si activas esto, desde la fecha elegida lo entregado se parte en Ventas (neto) e IVA por pagar (2301).'}</div></div>`;
+}
+async function contIvaGuardar(cambio) {
+  const c = Object.assign({ declara: false, tasa: 13, desde: '' }, _cont.iva, cambio); _cont.iva = c;
+  const filas = { iva_declara: String(!!c.declara), iva_tasa: String(Number(c.tasa) || 13), iva_desde: c.desde || '' };
+  try {
+    const ex = (await pmDB.get('cont_config')) || [];
+    for (const [clave, valor] of Object.entries(filas)) { const r = ex.find(x => x.clave === clave); if (r) await pmDB.update('cont_config', r.id, { valor }); else await pmDB.insert('cont_config', { clave, valor }, false); }
+    pmToast('IVA guardado'); contRender();
+  } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function contCargarIva() {
+  try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; }
+  catch (e) { _cont.iva = { declara: false, tasa: 13, desde: '' }; }
 }
 
 // ── Plan de cuentas ──
@@ -107,7 +144,7 @@ function contRenderBal() {
     cuerpo = `<div class="card"><div class="ctitle">${lista.length} asientos</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Fecha</th><th class="l">Detalle</th><th class="l">Debe (cargo)</th><th class="l">Haber (abono)</th><th>Monto</th><th></th></tr></thead><tbody>` +
       (lista.map(a => `<tr><td class="l">${_contEsc(a.f)}</td><td class="l">${_contEsc(a.det)}${a.tipo === 'manual' ? ' <span style="font-size:10px;opacity:.6">(manual)</span>' : ''}</td><td class="l">${_contEsc(a.debe)} ${_contEsc(nombre(a.debe))}</td><td class="l">${_contEsc(a.haber)} ${_contEsc(nombre(a.haber))}</td><td>${_contM(a.monto)}</td><td>${a.tipo === 'manual' ? `<button class="btn btn-sm btn-out" onclick="contAsientoAnular('${a.id}')">Anular</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>') + '</tbody></table></div></div>' + contFormManual();
   }
-  root.innerHTML = _contEstilo + tabs + filtros + cuerpo;
+  root.innerHTML = _contEstilo + tabs + filtros + contIvaPanel(per) + cuerpo;
 }
 
 // ── Asientos manuales (cargo/abono entre dos cuentas del plan) ──
@@ -222,6 +259,7 @@ async function contDevengar() {
 async function contCargarBal() {
   if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
   _cont.manuales = (await pmDB.get('cont_asientos')) || [];
+  await contCargarIva();
   await contDevengar();
   await contInventarios();
 }
