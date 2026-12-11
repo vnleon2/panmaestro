@@ -255,6 +255,7 @@ async function pvAnular(kind, id) {
     }
   }
   pvLog(kind, p, 'Anulado', motivo.trim());
+  pvSincDonacion(kind, p, { quitar: true });
   // Sale de la lista de trabajo (queda en la vista «🚫 Anulados»)
   cfg.setArr(cfg.arr().filter(x => x !== p));
   pmSave(cfg.saveKey || 'pedidos');
@@ -582,7 +583,7 @@ function pvConstruir(sb, lineasSb, local, cfg) {
   const lineas = (lineasSb || []).map(l => {
     const pid = (typeof _sbProdMapInv !== 'undefined' && _sbProdMapInv) ? (_sbProdMapInv[l.producto_id] || '') : '';
     return { lid: l.id, _sbId: l.id, pid, cant: l.cantidad || 1, inst: l.instruccion || '',
-      ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {}) };   // precio congelado del pedido
+      ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {}), ...pvPrecioDesdeSb(l) };   // precio congelado del pedido
   }).filter(l => l.pid);
   // Vínculo con el cliente: Supabase manda si lo tiene; si no, se conserva lo local.
   const cliId = sb.cliente_id || (local && local.cliId) || null;
@@ -827,6 +828,115 @@ function pvNombreProd(kind, pid) {
     return pmNombrePan(pid);
   } catch (e) { return pid; }
 }
+// ── Precio por línea (Pan y Galletas) ──────────────────────────────
+// El precio de la línea es el de lista (maestro) salvo que se escriba otro: entonces se pregunta POR QUÉ y queda la nota en la
+// línea. Si el motivo es «Donación», la línea se cobra ₡0 y su valor a precio de lista pasa a gastos de promoción cuando el
+// pedido se entrega/cierra (categoría «Promoción (donación)»: es gasto, NO salida de caja).
+const PV_CAT_DONACION = 'Promoción (donación)';
+const PV_MOTIVOS_PRECIO = [
+  { v: 'Descuento acordado con el cliente', t: 'Descuento acordado con el cliente' },
+  { v: 'Cliente frecuente', t: 'Cliente frecuente' },
+  { v: 'Cortesía de la casa', t: 'Cortesía de la casa' },
+  { v: 'Precio de lista desactualizado', t: 'Precio de lista desactualizado' },
+  { v: 'Donación', t: 'Donación (se cobra ₡0 · va a gastos de promoción)' },
+  { v: 'Otro', t: 'Otro (escribir el motivo)' }
+];
+function pvListaDe(kind, pid) { return kind === 'galleta' ? pmPrecioGall(pid) : pmPrecioPan(pid); }
+function pvSugerirPrecio(inputId, kind, pid) {            // cb del buscador: pone el precio de lista en el campo
+  const el = document.getElementById(inputId);
+  if (el) el.value = pvListaDe(kind, pid);
+}
+// Resuelve el precio de una línea: vacío o igual a la lista → sin nota; distinto → pregunta el motivo.
+// previo = la línea tal como estaba (para no volver a preguntar si el precio no cambió). → objeto o null si cancela.
+async function pvResolverPrecio(kind, pid, cant, valorTxt, previo) {
+  const lista = Number(pvListaDe(kind, pid)) || 0;
+  const txt = String(valorTxt == null ? '' : valorTxt).trim().replace(',', '.');
+  const nuevo = txt === '' ? lista : Number(txt);
+  if (!isFinite(nuevo) || nuevo < 0) { pmToast('El precio no es válido', 'err'); return null; }
+  // Precio sin tocar en una línea que ya existía (aunque la lista haya cambiado desde entonces): no se pregunta nada
+  if (previo && previo.pid === pid && previo.precio != null && nuevo === Number(previo.precio) && txt !== '') {
+    return { precio: nuevo, precioLista: previo.precioLista != null ? previo.precioLista : null, notaPrecio: previo.notaPrecio || null, donacion: !!previo.donacion };
+  }
+  if (nuevo === lista) return { precio: lista, precioLista: lista, notaPrecio: null, donacion: false };
+  const nom = pvNombreProd(kind, pid);
+  const dif = nuevo - lista;
+  const d = await pmDialogo({
+    titulo: '¿Por qué cambia el precio?',
+    info: '<b>' + pmEsc(nom) + '</b> × ' + cant + '<br>Precio de lista <b>' + pmMoney(lista) + '</b> → <b>' + pmMoney(nuevo) + '</b> (' + (dif < 0 ? '−' : '+') + pmMoney(Math.abs(dif)) + ' por unidad)',
+    ok: 'Guardar precio',
+    campos: [
+      { id: 'motivo', label: 'Motivo', tipo: 'select', valor: 'Descuento acordado con el cliente', opciones: PV_MOTIVOS_PRECIO },
+      { id: 'detalle', label: 'Nota (queda en la línea del pedido)', tipo: 'area', placeholder: 'Opcional, salvo con «Otro»' }
+    ],
+    validar: v => (v.motivo === 'Otro' && v.detalle.length < 3) ? 'Con «Otro» escribe el motivo' : ''
+  });
+  if (!d) return null;
+  const nota = d.motivo + (d.detalle ? ' — ' + d.detalle : '');
+  if (d.motivo === 'Donación') return { precio: 0, precioLista: lista, notaPrecio: nota, donacion: true };
+  return { precio: nuevo, precioLista: lista, notaPrecio: nota, donacion: false };
+}
+// Celdas «Precio» y «Total» de una línea (la nota y la donación se ven sin abrir nada)
+function pvCeldasPrecio(kind, l) {
+  const lista = l.precioLista != null ? Number(l.precioLista) : null;
+  const unit = kind === 'galleta' ? pmPrecioLineaGall(l) : pmPrecioLineaPan(l);
+  const cant = Number(l.cant) || 1;
+  const nota = l.notaPrecio ? ' title="' + pmEsc(l.notaPrecio) + '"' : '';
+  let precio;
+  if (l.donacion) precio = '<span' + nota + ' style="color:var(--gold)">🎁 Donación</span><div style="font-size:10px;color:var(--cream2)">lista ' + pmMoney(lista || 0) + '</div>';
+  else if (lista != null && unit !== lista) precio = '<span' + nota + '>' + pmMoney(unit) + ' <span style="font-size:10px">📝</span></span><div style="font-size:10px;color:var(--cream2);text-decoration:line-through">' + pmMoney(lista) + '</div>';
+  else precio = pmMoney(unit);
+  const nt = l.notaPrecio ? '<div style="font-size:10px;color:var(--cream2);max-width:200px">' + pmEsc(l.notaPrecio) + '</div>' : '';
+  return '<td style="padding:6px 10px;white-space:nowrap">' + precio + nt + '</td><td style="padding:6px 10px;font-weight:600;white-space:nowrap">' + pmMoney(unit * cant) + '</td>';
+}
+// Campos extra de la línea para Supabase
+function pvCamposPrecio(l) {
+  return { precio_lista: l.precioLista != null ? l.precioLista : null, nota_precio: l.notaPrecio || null, donacion: !!l.donacion };
+}
+// Lo que viene de Supabase a la línea local
+function pvPrecioDesdeSb(l) {
+  return Object.assign(
+    l.precio_lista != null ? { precioLista: Number(l.precio_lista) } : {},
+    l.nota_precio ? { notaPrecio: l.nota_precio } : {},
+    l.donacion ? { donacion: true } : {});
+}
+
+// Donaciones → gastos de promoción (idempotente por pedido; se llama al cambiar de estado y al tocar líneas)
+const PV_CIERRA = ['pagado', 'entregado por pagar', 'en recepcion pagado'];
+function pvPedidoCerrado(status) {
+  const n = String(status || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+  return PV_CIERRA.includes(n);
+}
+async function pvSincDonacion(kind, p, opt) {
+  try {
+    if (!p || !pmDB.disponible() || !p.numPed) return;
+    const don = (p.lineas || []).filter(l => l.donacion);
+    if (!don.length && !p._donGasto && !(opt && opt.quitar)) return;
+    const marca = 'DON-' + p.numPed;
+    const monto = Math.round(don.reduce((s, l) => s + (Number(l.precioLista) || 0) * (Number(l.cant) || 1), 0));
+    const quiere = !(opt && opt.quitar) && !p.anulado && pvPedidoCerrado(p.status) && monto > 0;
+    const ex = (await pmDB.get('gastos', {}, 'id,monto,fecha,proveedor_nom,detalle&detalle=ilike.*' + marca + '*&limit=5')) || [];
+    if (!quiere) {
+      for (const g of ex) {   // el pedido ya no cierra / se anuló / sin donaciones: el gasto sale (queda en Anulados)
+        await pmDB.insert('gastos_anulados', { gasto_id: g.id, fecha: g.fecha, proveedor_nom: g.proveedor_nom, detalle: g.detalle || '', monto: g.monto, motivo: 'Pedido ' + p.numPed + ': ya no aplica la donación', original: g });
+        await pmDB.gastos.eliminar(g.id);
+      }
+      p._donGasto = false;
+      if (ex.length && typeof gastosSincSB === 'function') gastosSincSB(true);
+      return;
+    }
+    const cli = kind === 'com' ? (p.cliNom || '') : (p.cli || '');
+    const detalle = '[' + marca + '] Donación' + (cli ? ' a ' + cli : '') + ': ' + don.map(l => pvNombreProd(kind, l.pid) + ' ×' + l.cant).join(', ') + ' (a precio de lista)';
+    if (ex.length) {
+      if (Math.round(Number(ex[0].monto)) !== monto || ex[0].detalle !== detalle) await pmDB.update('gastos', ex[0].id, { monto, detalle });
+    } else {
+      await pmDB.gastos.crear({ fecha: String(p.fechaEntrega || pmHoy()).slice(0, 10), proveedor_nom: 'Gastos de promoción', detalle, monto, categoria: PV_CAT_DONACION });
+      pmToast('🎁 ' + pmMoney(monto) + ' pasan a gastos de promoción (donación)', 'ok', 4500);
+    }
+    p._donGasto = true;
+    if (typeof gastosSincSB === 'function') gastosSincSB(true);
+  } catch (e) { console.warn('[pvSincDonacion]', e.message); pmToast('⚠️ No se pudo registrar la donación en gastos: ' + e.message, 'err', 6000); }
+}
+
 // ── Historial de cambios del pedido (quién cambió qué y cuándo) ──
 // Tabla pedido_historial (sql_pedido_historial.sql). Se escribe en segundo plano: nunca frena ni rompe la operación.
 async function pvUsuario() {

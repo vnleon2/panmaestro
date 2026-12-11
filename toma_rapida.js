@@ -533,7 +533,7 @@ async function trGuardar() {
   ped.canal = _tr.canal || ''; if (_tr.nota) ped.nota = _tr.nota; if (_tr.agente) ped.tomadoPor = _tr.agente;
   if (!ped.canal) delete ped.canal;
   if (_tr.cli) { ped.cliId = _tr.cli.id; ped.cliCod = _tr.cli.codigo; ped.cliNom = _tr.cli.nombre; }
-  sel.forEach((pid, i) => ped.lineas.push({ lid: pmId() + i, pid, cant: _tr.qty[pid], inst: '', precio: pmPrecioPan(pid) }));
+  sel.forEach((pid, i) => ped.lineas.push({ lid: pmId() + i, pid, cant: _tr.qty[pid], inst: '', precio: pmPrecioPan(pid), precioLista: pmPrecioPan(pid) }));
   G.pedidosPan.push(ped);
   pmSave('pedidos');
   if (typeof ppRender === 'function') { try { ppRender(); } catch (e) { console.warn('[tr] ppRender:', e.message); } }
@@ -554,7 +554,7 @@ async function trGuardar() {
         let uuid = _sbProdMap && _sbProdMap[l.pid];
         if (!uuid) { await _sbProdEnsureMap(true); uuid = _sbProdMap && _sbProdMap[l.pid]; }
         if (!uuid) throw new Error('el producto ' + l.pid + ' no está en Supabase');
-        const rows = await pmDB.pedidos.lineas.agregar({ pedido_id: ped._sbId, producto_id: uuid, cantidad: l.cant, precio_applied: l.precio, instruccion: null });
+        const rows = await pmDB.pedidos.lineas.agregar({ pedido_id: ped._sbId, producto_id: uuid, cantidad: l.cant, precio_applied: l.precio, instruccion: null, precio_lista: l.precioLista != null ? l.precioLista : l.precio });
         if (rows && rows[0]) l._sbId = rows[0].id;
       }
       pmSave('pedidos');

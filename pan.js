@@ -97,7 +97,7 @@ async function pedSincronizarToSb() {
           const prodUuid = _sbProdMap?.[l.pid];
           const precio = l.precio != null ? l.precio : ((ped.tipo==='pan' ? G.tiposPan : G.tiposGalleta).find(x=>x.id===l.pid)?.precio || 0);
           if (prodUuid) {
-            await pmDB.pedidos.lineas.agregar({ pedido_id:sbId, producto_id:prodUuid, cantidad:l.cant, precio_applied:precio, instruccion:l.inst||null });
+            await pmDB.pedidos.lineas.agregar({ pedido_id:sbId, producto_id:prodUuid, cantidad:l.cant, precio_applied:precio, instruccion:l.inst||null, ...pvCamposPrecio(l) });
           }
         }
         ok++;
@@ -265,6 +265,7 @@ function ppCard(p) {
       <thead><tr style="background:rgba(200,146,42,.1)">
         <th style="padding:6px 10px;text-align:left">Pan</th>
         <th style="padding:6px 10px;text-align:left">Cant.</th>
+        <th style="padding:6px 10px;text-align:left">Precio</th><th style="padding:6px 10px;text-align:left">Total</th>
         <th style="padding:6px 10px;text-align:left">Instrucción</th>
         <th style="padding:6px 10px" colspan="2">${locked?'Estado':'Acciones'}</th>
       </tr></thead>
@@ -274,6 +275,7 @@ function ppCard(p) {
       lineasHtml += `<tr id="lr-${l.lid}" style="border-bottom:1px solid var(--border)">
         <td style="padding:6px 10px;font-weight:600">${nom}</td>
         <td style="padding:6px 10px"><strong>${l.cant}</strong></td>
+        ${pvCeldasPrecio('pan', l)}
         <td style="padding:6px 10px">${l.inst?`<span style="font-size:11px;color:var(--blue)">📌 ${pmEsc(l.inst)}</span>`:''}</td>
         ${locked
           ? `<td colspan="2" style="padding:6px 10px;font-size:11px;color:var(--cream2)">🔒 Bloqueado</td>`
@@ -283,16 +285,16 @@ function ppCard(p) {
       </tr>`;
     });
     lineasHtml += `<tr style="background:rgba(200,146,42,.08);font-weight:700" id="ltot-${p.id}">
-      <td style="padding:6px 10px">TOTAL</td><td style="padding:6px 10px">${totCli}</td>
-      <td colspan="3" style="padding:6px 10px;text-align:right">${pmMoney(pmTotalPan(p))}</td>
+      <td style="padding:6px 10px">TOTAL</td><td style="padding:6px 10px">${totCli}</td><td></td>
+      <td style="padding:6px 10px;white-space:nowrap">${pmMoney(pmTotalPan(p))}</td><td colspan="3"></td>
     </tr></tbody></table></div>`;
   } else {
     lineasHtml = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="background:rgba(200,146,42,.1)">
-        <th style="padding:6px 10px;text-align:left">Pan</th><th>Cant.</th><th>Instrucción</th><th colspan="2">Acciones</th>
+        <th style="padding:6px 10px;text-align:left">Pan</th><th>Cant.</th><th>Precio</th><th>Total</th><th>Instrucción</th><th colspan="2">Acciones</th>
       </tr></thead>
       <tbody id="ltbody-${p.id}">
-        <tr id="lempty-${p.id}"><td colspan="5" style="padding:14px 10px;color:var(--cream2);font-size:12px">Sin líneas — usá el formulario de abajo para agregar productos.</td></tr>
+        <tr id="lempty-${p.id}"><td colspan="7" style="padding:14px 10px;color:var(--cream2);font-size:12px">Sin líneas — usá el formulario de abajo para agregar productos.</td></tr>
       </tbody></table></div>`;
   }
 
@@ -302,11 +304,15 @@ function ppCard(p) {
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Pan</label>
-          ${pmPickHTML({ id: 'lp-pan-' + p.id, ph: 'Buscar pan…', items: G.tiposPan.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })) })}
+          ${pmPickHTML({ id: 'lp-pan-' + p.id, ph: 'Buscar pan…', items: G.tiposPan.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })), cb: v => pvSugerirPrecio('lp-precio-' + p.id, 'pan', v) })}
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;width:80px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Cant.</label>
           <input type="number" id="lp-cant-${p.id}" min="1" value="1" onkeydown="if(event.key==='Enter')ppAddLinea(${p.id})" style="padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;width:100%">
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;width:100px">
+          <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Precio ₡</label>
+          <input type="number" id="lp-precio-${p.id}" min="0" step="any" placeholder="Lista" onkeydown="if(event.key==='Enter')ppAddLinea(${p.id})" style="padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;width:100%">
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Instrucción</label>
@@ -528,7 +534,7 @@ async function ppCargarPorEntrega(fecha) {
         lineas = (lins||[]).map(l => ({
           lid: l.id, _sbId: l.id, pid: _sbProdMapInv?.[l.producto_id] || '',
           cant: l.cantidad||1, inst: l.instruccion||'',
-          ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {})
+          ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {}), ...pvPrecioDesdeSb(l)
         })).filter(l => l.pid);
       } catch(e) { console.warn('[ppCargarPorEntrega] lineas:', e.message); }
       const nuevoPed = {
@@ -561,6 +567,7 @@ async function ppChgStatus(id, st) {
   const prevSt = p.status;
   pvLog('pan', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('pedidos'); ppRender();
+  pvSincDonacion('pan', p);
   setTimeout(()=>{ const b=document.getElementById('pb-'+id); if(b) b.style.display='block'; },20);
   if (pmDB.disponible()) {
     // Actualizar status en Supabase si tiene _sbId
@@ -662,55 +669,29 @@ async function _ppSyncVentaTotal(ped) {
   }
 }
 
-function ppAddLinea(pedId) {
+async function ppAddLinea(pedId) {
   const ped = G.pedidosPan.find(p=>p.id===pedId);
   if (!ped) return;
   if (pvPagadoNoEdita(ped)) return;
   const selEl  = document.getElementById('lp-pan-'  + pedId);
   const cantEl = document.getElementById('lp-cant-' + pedId);
   const instEl = document.getElementById('lp-inst-' + pedId);
+  const prEl   = document.getElementById('lp-precio-' + pedId);
   const pid  = selEl.value;
   const cant = pvCantValida(cantEl.value);
   if (cant === null) return;
   const inst = instEl ? instEl.value : '';
   if (!pid) { pmToast('Seleccioná un pan','err'); return; }
+  const pr = await pvResolverPrecio('pan', pid, cant, prEl ? prEl.value : '', null);   // precio de lista, o pregunta el motivo si se cambió
+  if (!pr) return;
   const lid = pmId();
-  ped.lineas.push({ lid, pid, cant, inst, precio: pmPrecioPan(pid) });   // precio congelado al tomar el pedido
+  ped.lineas.push({ lid, pid, cant, inst, precio: pr.precio, precioLista: pr.precioLista, notaPrecio: pr.notaPrecio, donacion: pr.donacion });   // precio congelado al tomar el pedido
   pmSave('pedidos');
-
-  // Update DOM directly (no full re-render)
-  const totCli = ped.lineas.reduce((s,l)=>s+l.cant, 0);
-  let tbody = document.getElementById('ltbody-' + pedId);
-  if (!tbody) {
-    ppRender();
-    setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; },20);
-  } else {
-    const empty = document.getElementById('lempty-' + pedId);
-    if (empty) empty.remove();
-    const totRow = document.getElementById('ltot-' + pedId);
-    if (totRow) totRow.remove();
-    const tr = document.createElement('tr');
-    tr.id = 'lr-' + lid;
-    tr.style.borderBottom = '1px solid var(--border)';
-    tr.innerHTML = `
-      <td style="padding:6px 10px;font-weight:600">${pmNombrePan(pid)}</td>
-      <td style="padding:6px 10px"><strong>${cant}</strong></td>
-      <td style="padding:6px 10px">${inst?`<span style="font-size:11px;color:var(--blue)">📌 ${inst}</span>`:''}</td>
-      <td style="padding:6px 4px"><button class="btn btn-out btn-sm" onclick="ppEditLinea(${pedId},'${lid}')">✏</button></td>
-      <td style="padding:6px 4px"><button class="btn btn-red btn-sm" onclick="ppDelLinea(${pedId},'${lid}')">✕</button></td>`;
-    tbody.appendChild(tr);
-    const totTr = document.createElement('tr');
-    totTr.id = 'ltot-' + pedId;
-    totTr.style.cssText = 'background:rgba(200,146,42,.08);font-weight:700';
-    totTr.innerHTML = `<td style="padding:6px 10px">TOTAL</td><td style="padding:6px 10px">${totCli}</td><td colspan="3" style="padding:6px 10px;text-align:right">${pmMoney(pmTotalPan(ped))}</td>`;
-    tbody.appendChild(totTr);
-    const ctEl = document.getElementById('ct-' + pedId);
-    if (ctEl) ctEl.textContent = totCli + ' unidad(es)';
-    pvActualizarBadge('pan');
-  }
-  cantEl.value = 1;
-  cantEl.focus();
-  pvLog('pan', ped, 'Línea agregada', pmNombrePan(pid) + ' ×' + cant);
+  ppRender();
+  setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; const c=document.getElementById('lp-cant-'+pedId); if(c){ c.value=1; c.focus(); } },20);
+  pvActualizarBadge('pan');
+  pvLog('pan', ped, 'Línea agregada', pmNombrePan(pid) + ' ×' + cant + (pr.notaPrecio ? ' · precio ' + pmMoney(pr.precio) + ' (' + pr.notaPrecio + ')' : ''));
+  pvSincDonacion('pan', ped);
   pmToast('Línea agregada ✓');
   // Supabase — agregar línea
   // FIX: antes la condición era `pmDB.disponible() && ped._sbId` — si el
@@ -731,7 +712,8 @@ function ppAddLinea(pedId) {
       }
       await _sbProdEnsureMap();
       let prodUuid = _sbProdMap?.[pid];
-      const precio = G.tiposPan.find(x=>x.id===pid)?.precio || 0;   // = el congelado en la línea (se acaba de tomar)
+      const lnX = ped.lineas.find(x => x.lid === lid) || {};
+      const precio = lnX.precio != null ? lnX.precio : 0;   // = el congelado en la línea (se acaba de tomar)
       if (!prodUuid) {
         // FIX: antes se daba por vencido de una — si el mapa cacheado
         // estaba desactualizado (producto sincronizado después de la
@@ -749,7 +731,8 @@ function ppAddLinea(pedId) {
         producto_id: prodUuid,
         cantidad: cant,
         precio_applied: precio,
-        instruccion: inst || null
+        instruccion: inst || null,
+        ...pvCamposPrecio(lnX)
       });
       if (rows?.[0]) {
         const lineaLocal = ped.lineas.find(x => x.lid === lid);
@@ -791,6 +774,8 @@ function ppEditLinea(pedId, lid) {
     <td style="padding:4px 6px">
       <input type="number" id="ep-cant-${lid}" value="${l.cant}" min="1" style="width:56px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">
     </td>
+    <td style="padding:4px 6px"><input type="number" id="ep-precio-${lid}" min="0" step="any" value="${pmPrecioLineaPan(l)}" style="width:84px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"></td>
+    <td style="padding:4px 6px;font-size:10px;color:var(--cream2)">${l.notaPrecio ? pmEsc(l.notaPrecio) : ''}</td>
     <td style="padding:4px 6px">
       <select id="ep-inst-${lid}" style="font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${ppInstOpts(l.inst)}</select>
     </td>
@@ -798,7 +783,7 @@ function ppEditLinea(pedId, lid) {
     <td style="padding:4px 4px"><button class="btn btn-out btn-sm" onclick="ppRender()">✕</button></td>`;
 }
 
-function ppSaveLinea(pedId, lid) {
+async function ppSaveLinea(pedId, lid) {
   const ped = G.pedidosPan.find(p=>p.id===pedId);
   if (!ped) return;
   if (pvPagadoNoEdita(ped)) return;
@@ -808,13 +793,20 @@ function ppSaveLinea(pedId, lid) {
   if (cantNueva === null) return;
   const antesTxt = pmNombrePan(l.pid) + ' ×' + l.cant;
   const pidNuevo = document.getElementById('ep-pan-'  + lid).value;
-  if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioPan(pidNuevo);   // solo se reprecia si cambia el pan; si no, se conserva el precio congelado
+  // Precio: se conserva el congelado; si cambió el pan y el precio no se tocó, se reprecia con la lista del pan nuevo;
+  // si se escribió otro precio, se pregunta el motivo (y queda la nota en la línea)
+  const prTxt = document.getElementById('ep-precio-' + lid).value;
+  const txtPrecio = (pidNuevo !== l.pid && Number(String(prTxt).replace(',', '.')) === pmPrecioLineaPan(l)) ? '' : prTxt;
+  const pr = await pvResolverPrecio('pan', pidNuevo, cantNueva, txtPrecio, l);
+  if (!pr) return;
+  Object.assign(l, { precio: pr.precio, precioLista: pr.precioLista, notaPrecio: pr.notaPrecio, donacion: pr.donacion });
   l.pid  = pidNuevo;
   l.cant = cantNueva;
   l.inst = document.getElementById('ep-inst-' + lid).value;
   pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; },20);
   pvLog('pan', ped, 'Línea editada', antesTxt + ' → ' + pmNombrePan(l.pid) + ' ×' + l.cant);
+  pvSincDonacion('pan', ped);
   pmToast('Línea actualizada ✓');
 
   // FIX: antes editar una línea nunca se sincronizaba a Supabase — el
@@ -838,12 +830,12 @@ function ppSaveLinea(pedId, lid) {
       if (!prodUuid) throw new Error('producto no encontrado en Supabase (mapa desactualizado)');
       if (l._sbId) {
         return pmDB.pedidos.lineas.editar(l._sbId, {
-          producto_id: prodUuid, cantidad: l.cant, precio_applied: precio, instruccion: l.inst || null
+          producto_id: prodUuid, cantidad: l.cant, precio_applied: precio, instruccion: l.inst || null, ...pvCamposPrecio(l)
         });
       } else {
         const rows = await pmDB.pedidos.lineas.agregar({
           pedido_id: ped._sbId, producto_id: prodUuid, cantidad: l.cant,
-          precio_applied: precio, instruccion: l.inst || null
+          precio_applied: precio, instruccion: l.inst || null, ...pvCamposPrecio(l)
         });
         if (rows?.[0]) l._sbId = rows[0].id;
         return rows;
@@ -865,7 +857,7 @@ function ppDelLinea(pedId, lid) {
   if (!p) return;
   if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x=>String(x.lid)===String(lid));
-  if (l) pvLog('pan', p, 'Línea quitada', pmNombrePan(l.pid) + ' ×' + l.cant);
+  if (l) { pvLog('pan', p, 'Línea quitada', pmNombrePan(l.pid) + ' ×' + l.cant); if (l.donacion) setTimeout(() => pvSincDonacion('pan', p), 150); }
   p.lineas = p.lineas.filter(x=>String(x.lid)!==String(lid));
   pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; },20);

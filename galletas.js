@@ -188,6 +188,7 @@ function pgCard(p) {
       <thead><tr style="background:rgba(200,146,42,.1)">
         <th style="padding:6px 10px;text-align:left">Galleta</th>
         <th style="padding:6px 10px;text-align:left">Cant.</th>
+        <th style="padding:6px 10px;text-align:left">Precio</th><th style="padding:6px 10px;text-align:left">Total</th>
         <th style="padding:6px 10px;text-align:left">Instrucción</th>
         <th style="padding:6px 10px" colspan="2">${locked?'Estado':'Acciones'}</th>
       </tr></thead>
@@ -196,6 +197,7 @@ function pgCard(p) {
       lineasHtml += `<tr id="lgr-${l.lid}" style="border-bottom:1px solid var(--border)">
         <td style="padding:6px 10px;font-weight:600">${pmNombreGall(l.pid)}</td>
         <td style="padding:6px 10px"><strong>${l.cant}</strong></td>
+        ${pvCeldasPrecio('galleta', l)}
         <td style="padding:6px 10px">${l.inst?`<span style="font-size:11px;color:var(--blue)">📌 ${pmEsc(l.inst)}</span>`:''}</td>
         ${locked
           ? `<td colspan="2" style="padding:6px 10px;font-size:11px;color:var(--cream2)">🔒 Bloqueado</td>`
@@ -205,16 +207,16 @@ function pgCard(p) {
       </tr>`;
     });
     lineasHtml += `<tr style="background:rgba(200,146,42,.08);font-weight:700" id="lgtot-${p.id}">
-      <td style="padding:6px 10px">TOTAL</td><td style="padding:6px 10px">${totCli}</td>
-      <td colspan="3" style="padding:6px 10px;text-align:right">${pmMoney(pmTotalGall(p))}</td>
+      <td style="padding:6px 10px">TOTAL</td><td style="padding:6px 10px">${totCli}</td><td></td>
+      <td style="padding:6px 10px;white-space:nowrap">${pmMoney(pmTotalGall(p))}</td><td colspan="3"></td>
     </tr></tbody></table></div>`;
   } else {
     lineasHtml = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="background:rgba(200,146,42,.1)">
-        <th style="padding:6px 10px;text-align:left">Galleta</th><th>Cant.</th><th>Instrucción</th><th colspan="2">Acciones</th>
+        <th style="padding:6px 10px;text-align:left">Galleta</th><th>Cant.</th><th>Precio</th><th>Total</th><th>Instrucción</th><th colspan="2">Acciones</th>
       </tr></thead>
       <tbody id="lgtbody-${p.id}">
-        <tr id="lgempty-${p.id}"><td colspan="5" style="padding:14px 10px;color:var(--cream2);font-size:12px">Sin líneas — usá el formulario de abajo.</td></tr>
+        <tr id="lgempty-${p.id}"><td colspan="7" style="padding:14px 10px;color:var(--cream2);font-size:12px">Sin líneas — usá el formulario de abajo.</td></tr>
       </tbody></table></div>`;
   }
 
@@ -224,11 +226,15 @@ function pgCard(p) {
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Galleta</label>
-          ${pmPickHTML({ id: 'lgc-pan-' + p.id, ph: 'Buscar galleta…', items: G.tiposGalleta.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })) })}
+          ${pmPickHTML({ id: 'lgc-pan-' + p.id, ph: 'Buscar galleta…', items: G.tiposGalleta.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })), cb: v => pvSugerirPrecio('lgc-precio-' + p.id, 'galleta', v) })}
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;width:80px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Cant.</label>
           <input type="number" id="lgc-cant-${p.id}" min="1" value="1" onkeydown="if(event.key==='Enter')pgAddLinea(${p.id})" style="padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;width:100%">
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;width:100px">
+          <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Precio ₡</label>
+          <input type="number" id="lgc-precio-${p.id}" min="0" step="any" placeholder="Lista" onkeydown="if(event.key==='Enter')pgAddLinea(${p.id})" style="padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;width:100%">
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Instrucción</label>
@@ -396,6 +402,7 @@ async function pgChgSt(id, st) {
   const prevSt = p.status;
   pvLog('galleta', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('pedidos'); pgRender();
+  pvSincDonacion('galleta', p);
   if (pmDB.disponible()) {
     // Si el pedido aún se está guardando en el servidor, se espera (ver pan.js).
     if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
@@ -457,54 +464,29 @@ async function _pgSyncVentaTotal(ped) {
   }
 }
 
-function pgAddLinea(pedId) {
+async function pgAddLinea(pedId) {
   const ped = G.pedidosGalletas.find(p=>p.id===pedId);
   if (!ped) return;
   if (pvPagadoNoEdita(ped)) return;
   const selEl  = document.getElementById('lgc-pan-'  + pedId);
   const cantEl = document.getElementById('lgc-cant-' + pedId);
   const instEl = document.getElementById('lgc-inst-' + pedId);
+  const prEl   = document.getElementById('lgc-precio-' + pedId);
   const pid  = selEl.value;
   const cant = pvCantValida(cantEl.value);
   if (cant === null) return;
   const inst = instEl ? instEl.value : '';
   if (!pid) { pmToast('Seleccioná una galleta','err'); return; }
+  const pr = await pvResolverPrecio('galleta', pid, cant, prEl ? prEl.value : '', null);   // precio de lista, o pregunta el motivo si se cambió
+  if (!pr) return;
   const lid = pmId();
-  ped.lineas.push({ lid, pid, cant, inst, precio: pmPrecioGall(pid) });   // precio congelado al tomar el pedido
+  ped.lineas.push({ lid, pid, cant, inst, precio: pr.precio, precioLista: pr.precioLista, notaPrecio: pr.notaPrecio, donacion: pr.donacion });   // precio congelado al tomar el pedido
   pmSave('pedidos');
-
-  const totCli = ped.lineas.reduce((s,l)=>s+l.cant,0);
-  let tbody = document.getElementById('lgtbody-' + pedId);
-  if (!tbody) {
-    pgRender();
-    setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; },20);
-  } else {
-    const empty = document.getElementById('lgempty-' + pedId);
-    if (empty) empty.remove();
-    const totRow = document.getElementById('lgtot-' + pedId);
-    if (totRow) totRow.remove();
-    const tr = document.createElement('tr');
-    tr.id = 'lgr-' + lid;
-    tr.style.borderBottom = '1px solid var(--border)';
-    tr.innerHTML = `
-      <td style="padding:6px 10px;font-weight:600">${pmNombreGall(pid)}</td>
-      <td style="padding:6px 10px"><strong>${cant}</strong></td>
-      <td style="padding:6px 10px">${inst?`<span style="font-size:11px;color:var(--blue)">📌 ${inst}</span>`:''}</td>
-      <td style="padding:6px 4px"><button class="btn btn-out btn-sm" onclick="pgEditLinea(${pedId},'${lid}')">✏</button></td>
-      <td style="padding:6px 4px"><button class="btn btn-red btn-sm" onclick="pgDelLinea(${pedId},'${lid}')">✕</button></td>`;
-    tbody.appendChild(tr);
-    const totTr = document.createElement('tr');
-    totTr.id = 'lgtot-' + pedId;
-    totTr.style.cssText = 'background:rgba(200,146,42,.08);font-weight:700';
-    totTr.innerHTML = `<td style="padding:6px 10px">TOTAL</td><td style="padding:6px 10px">${totCli}</td><td colspan="3" style="padding:6px 10px;text-align:right">${pmMoney(pmTotalGall(ped))}</td>`;
-    tbody.appendChild(totTr);
-    const ctEl = document.getElementById('pgct-' + pedId);
-    if (ctEl) ctEl.textContent = totCli + ' unidad(es)';
-    pvActualizarBadge('galleta');
-  }
-  cantEl.value = 1;
-  cantEl.focus();
-  pvLog('galleta', ped, 'Línea agregada', pvNombreProd('galleta', pid) + ' ×' + cant);
+  pgRender();
+  setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; const c=document.getElementById('lgc-cant-'+pedId); if(c){ c.value=1; c.focus(); } },20);
+  pvActualizarBadge('galleta');
+  pvLog('galleta', ped, 'Línea agregada', pvNombreProd('galleta', pid) + ' ×' + cant + (pr.notaPrecio ? ' · precio ' + pmMoney(pr.precio) + ' (' + pr.notaPrecio + ')' : ''));
+  pvSincDonacion('galleta', ped);
   pmToast('Línea agregada ✓');
 
   // Supabase — agregar línea (FIX A2: antes esto no existía — pgAddLinea
@@ -523,7 +505,8 @@ function pgAddLinea(pedId) {
       }
       await _sbProdEnsureMap();
       let prodUuid = _sbProdMap?.[pid];
-      const precio = G.tiposGalleta.find(x=>x.id===pid)?.precio || 0;
+      const lnX = ped.lineas.find(x => x.lid === lid) || {};
+      const precio = lnX.precio != null ? lnX.precio : 0;
       if (!prodUuid) {
         await _sbProdEnsureMap(true);
         prodUuid = _sbProdMap?.[pid];
@@ -536,7 +519,8 @@ function pgAddLinea(pedId) {
         producto_id: prodUuid,
         cantidad: cant,
         precio_applied: precio,
-        instruccion: inst || null
+        instruccion: inst || null,
+        ...pvCamposPrecio(lnX)
       });
       if (rows?.[0]) {
         const lineaLocal = ped.lineas.find(x => x.lid === lid);
@@ -568,11 +552,13 @@ function pgEditLinea(pedId, lid) {
   tr.innerHTML = `
     <td style="padding:4px 6px">${pmPickHTML({ id: 'eg-pan-' + lid, value: l.pid, ph: 'Buscar galleta…', items: G.tiposGalleta.map(x => ({ v: x.id, label: x.nombre, orden: x.nombre })) })}</td>
     <td style="padding:4px 6px"><input type="number" id="eg-cant-${lid}" value="${l.cant}" min="1" style="width:56px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"></td>
+    <td style="padding:4px 6px"><input type="number" id="eg-precio-${lid}" min="0" step="any" value="${pmPrecioLineaGall(l)}" style="width:84px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"></td>
+    <td style="padding:4px 6px;font-size:10px;color:var(--cream2)">${l.notaPrecio ? pmEsc(l.notaPrecio) : ''}</td>
     <td style="padding:4px 6px"><select id="eg-inst-${lid}" style="font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">${pgInstOpts(l.inst)}</select></td>
     <td style="padding:4px 4px"><button class="btn btn-gold btn-sm" onclick="pgSaveLinea(${pedId},'${lid}')">💾</button></td>
     <td style="padding:4px 4px"><button class="btn btn-out btn-sm" onclick="pgRender()">✕</button></td>`;
 }
-function pgSaveLinea(pedId, lid) {
+async function pgSaveLinea(pedId, lid) {
   const ped = G.pedidosGalletas.find(p=>p.id===pedId);
   if (!ped) return;
   if (pvPagadoNoEdita(ped)) return;
@@ -582,13 +568,20 @@ function pgSaveLinea(pedId, lid) {
   if (cantNueva === null) return;
   const antesTxt = pvNombreProd('galleta', l.pid) + ' ×' + l.cant;
   const pidNuevo = document.getElementById('eg-pan-'  + lid).value;
-  if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioGall(pidNuevo);   // solo se reprecia si cambia la galleta
+  // Precio: se conserva el congelado; si cambió la galleta y el precio no se tocó, se reprecia con la lista nueva;
+  // si se escribió otro precio, se pregunta el motivo (y queda la nota en la línea)
+  const prTxt = document.getElementById('eg-precio-' + lid).value;
+  const txtPrecio = (pidNuevo !== l.pid && Number(String(prTxt).replace(',', '.')) === pmPrecioLineaGall(l)) ? '' : prTxt;
+  const pr = await pvResolverPrecio('galleta', pidNuevo, cantNueva, txtPrecio, l);
+  if (!pr) return;
+  Object.assign(l, { precio: pr.precio, precioLista: pr.precioLista, notaPrecio: pr.notaPrecio, donacion: pr.donacion });
   l.pid  = pidNuevo;
   l.cant = cantNueva;
   l.inst = document.getElementById('eg-inst-' + lid).value;
   pmSave('pedidos'); pgRender();
   setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; },20);
   pvLog('galleta', ped, 'Línea editada', antesTxt + ' → ' + pvNombreProd('galleta', l.pid) + ' ×' + l.cant);
+  pvSincDonacion('galleta', ped);
   pmToast('Línea actualizada ✓');
 
   // FIX: mismo patrón que ppSaveLinea — antes editar una línea de
@@ -609,12 +602,12 @@ function pgSaveLinea(pedId, lid) {
       if (!prodUuid) throw new Error('producto no encontrado en Supabase (mapa desactualizado)');
       if (l._sbId) {
         return pmDB.pedidos.lineas.editar(l._sbId, {
-          producto_id: prodUuid, cantidad: l.cant, precio_applied: precio, instruccion: l.inst || null
+          producto_id: prodUuid, cantidad: l.cant, precio_applied: precio, instruccion: l.inst || null, ...pvCamposPrecio(l)
         });
       } else {
         const rows = await pmDB.pedidos.lineas.agregar({
           pedido_id: ped._sbId, producto_id: prodUuid, cantidad: l.cant,
-          precio_applied: precio, instruccion: l.inst || null
+          precio_applied: precio, instruccion: l.inst || null, ...pvCamposPrecio(l)
         });
         if (rows?.[0]) l._sbId = rows[0].id;
         return rows;
@@ -635,7 +628,7 @@ function pgDelLinea(pedId, lid) {
   if (!p) return;
   if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x=>String(x.lid)===String(lid));
-  if (l) pvLog('galleta', p, 'Línea quitada', pvNombreProd('galleta', l.pid) + ' ×' + l.cant);
+  if (l) { pvLog('galleta', p, 'Línea quitada', pvNombreProd('galleta', l.pid) + ' ×' + l.cant); if (l.donacion) setTimeout(() => pvSincDonacion('galleta', p), 150); }
   p.lineas = p.lineas.filter(x=>String(x.lid)!==String(lid));
   pmSave('pedidos'); pgRender();
   setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; },20);
