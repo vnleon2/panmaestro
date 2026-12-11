@@ -25,12 +25,7 @@ async function contInit(vista) {
     if (_cont.vista === 'ape') {
       _cont.manuales = (await pmDB.get('cont_asientos')) || [];
     } else if (_cont.vista === 'bal') {
-      if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
-      // Donaciones (gastos de categoría «Promoción (donación)»): la Caja las salta; aquí entran como Debe 6103 / Haber 5102
-      try { const dons = (await pmDB.get('gastos', {}, 'fecha,detalle,monto&categoria=eq.' + encodeURIComponent('Promoción (donación)') + '&limit=5000')) || [];
-        dons.forEach(g => _cont.movs.push({ f: String(g.fecha || '').slice(0, 10), tipo: 'donacion', det: g.detalle || 'Donación', monto: -(Number(g.monto) || 0) })); } catch (e) { console.warn('[cont] donaciones', e.message); }
-      _cont.manuales = (await pmDB.get('cont_asientos')) || [];
-      await contDevengar();
+      await contCargarBal();
     }
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
   contRender();
@@ -218,4 +213,14 @@ async function contDevengar() {
     const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10);
     _cont.movs.push({ f: f < CONT_ARRANQUE ? CONT_ARRANQUE : f, tipo: 'entrega', det: 'Entrega ' + (p.numero_pedido || '') + ' · ' + (p.cliente_nom || ''), monto: -monto });
   });
+}
+
+// Carga todo lo que alimenta el balance (solo lectura) — también lo usa el aplicativo Throughput
+async function contCargarBal() {
+  if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
+  // Donaciones (gastos de categoría «Promoción (donación)»): la Caja las salta; aquí entran como Debe 6103 / Haber 5102
+  try { const dons = (await pmDB.get('gastos', {}, 'fecha,detalle,monto&categoria=eq.' + encodeURIComponent('Promoción (donación)') + '&limit=5000')) || [];
+    dons.forEach(g => _cont.movs.push({ f: String(g.fecha || '').slice(0, 10), tipo: 'donacion', det: g.detalle || 'Donación', monto: -(Number(g.monto) || 0) })); } catch (e) { console.warn('[cont] donaciones', e.message); }
+  _cont.manuales = (await pmDB.get('cont_asientos')) || [];
+  await contDevengar();
 }

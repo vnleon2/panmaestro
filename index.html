@@ -114,6 +114,7 @@
       <div class="group-drop">
         <div class="drop-h">Caja</div>
         <button class="ntab" data-tab="pg-caja" onclick="showTab('pg-caja');pmCloseNav()">💵 Movimiento de caja</button>
+        <button class="ntab" data-tab="pg-throughput" onclick="showTab('pg-throughput');pmCloseNav()">📈 Throughput (Goldratt)</button>
         <div class="drop-h">Contabilidad</div>
         <button class="ntab" data-tab="pg-cont-plan" onclick="showTab('pg-cont-plan');pmCloseNav()">📚 Plan de cuentas</button>
         <button class="ntab" data-tab="pg-cont-ape" onclick="showTab('pg-cont-ape');pmCloseNav()">🏁 Saldos de apertura</button>
@@ -241,6 +242,7 @@
   </div>
   <div class="stats" id="dash-stats"></div>
   <div id="dash-kilos"></div>
+  <div id="dash-thr"></div>
   <div class="sec" style="margin-bottom:10px">
     <h2>Pedidos de hoy</h2>
     <button class="btn btn-out btn-sm" onclick="pmOpenModule('panmaestro_pedidos.html')">Ver todos →</button>
@@ -2488,6 +2490,13 @@
   <div id="contbal-root"></div>
 </div>
 
+<!-- ═══ 💲 Finanzas · Throughput (solo lectura) ═══ -->
+<div class="page" id="pg-throughput">
+  <div class="pg-title">📈 Throughput</div>
+  <div class="pg-sub">Contabilidad de throughput de Goldratt: T, gasto operativo, inversión, utilidad neta y ROI — solo lee, no guarda nada</div>
+  <div id="thr-root"></div>
+</div>
+
 <!-- ═══ 💲 Finanzas · Movimiento de caja ═══ -->
 <div class="page" id="pg-caja">
   <div class="pg-title">💵 Movimiento de caja</div>
@@ -2792,7 +2801,7 @@
 <script src="pm_filtro.js?v=20261204d"></script>
 <script src="pm_picker.js?v=20261201a"></script>
 
-<script src="dashboard.js?v=20261206a"></script>
+<script src="dashboard.js?v=20261211a"></script>
 <script src="dashboard_kilos.js?v=20261205b"></script>
 
 <script src="pan.js?v=20261210h"></script>
@@ -2870,7 +2879,8 @@
 <script src="listado_produccion.js?v=20261205a"></script>
 <script src="costos_compras.js?v=20261209b"></script>
 <script src="caja.js?v=20261211b"></script>
-<script src="contabilidad.js?v=20261211d"></script>
+<script src="contabilidad.js?v=20261211e"></script>
+<script src="throughput.js?v=20261211a"></script>
 <script src="costos_gasbud.js?v=20261209a"></script>
 <script src="costos_resbud.js?v=20261209d"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
