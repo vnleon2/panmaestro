@@ -197,7 +197,7 @@ function mpsTab(tab, btn) {
   document.querySelectorAll('#mps-pills .pill').forEach(p => p.classList.remove('on'));
   if (btn) btn.classList.add('on');
   if (tab === 'cal') mpsCalRender();
-  if (tab === 'for' && typeof mpfCargar === 'function') mpfCargar();
+  if (tab === 'for' && typeof mpfCargar === 'function') mpfCargar(false);   // en MPS el forecast es solo lectura
   if (tab === 'pro' && typeof mppCargar === 'function') mppCargar();
   if (tab === 'cap' && typeof mpcCargar === 'function') mpcCargar();
   if (tab === 'ven' && typeof mpvCargar === 'function') mpvCargar();

@@ -111,6 +111,10 @@ function _mfrCssInput(cls, extra) {
 }
 function mfrCelda(p, ym, CEL) {
   const base = mfrBase(p.id, ym), bud = _cstBudUn(p.id, ym), r = mfrRegla(ym);
+  if (!_mpfEdit) {   // lectura (MPS en Producción): solo el número vigente
+    const corr0 = !!_mpfFila(p.id, ym);
+    return `<td style="${CEL};text-align:right;font-family:'DM Mono',monospace;${corr0 ? 'font-weight:700' : ''}" title="Vigente: ${_cstNum(base, 0)} · Budget: ${_cstNum(bud, 0)}">${base > 0 ? _cstNum(base, 0) : '—'}</td>`;
+  }
   const cerr = cstBudMesCerrado(ym);
   const d = mfrBorr(p.id, ym);
   const val = d !== undefined ? d : base;
@@ -155,6 +159,7 @@ function _mfrErrores() {
 function mfrBarra() {
   const el = document.getElementById('mfr-barra');
   if (!el) return;
+  if (!_mpfEdit) { el.innerHTML = ''; return; }
   const hoy = _mpfHoy();
   const m = n => _cstBudMesTxt(_cstBudSumarMes(hoy, n));
   const pol = _mfrP();
@@ -238,8 +243,8 @@ function mfrListaRender() {
     <td style="${TD}">${pmEsc(r.nota || '')}${r.excepcion ? `<br><span style="color:#B45309">🔓 EXCEPCIÓN EJECUTIVA${r.excepcion_motivo ? ': ' + pmEsc(r.excepcion_motivo) : ''}</span>` : ''}${r.anulada ? `<br><span style="color:var(--red)">ANULADA${r.anulada_motivo ? ': ' + pmEsc(r.anulada_motivo) : ''}</span>` : ''}</td>
     <td style="${TD};white-space:nowrap">
       <button class="btn btn-out btn-sm" onclick="mfrVer('${r.id}')">Ver</button>
-      ${r.anulada ? '' : `<button class="btn btn-out btn-sm" onclick="mfrEditarNota('${r.id}')">Nota</button>`}
-      ${!r.anulada && r.numero === ult ? `<button class="btn btn-out btn-sm" onclick="mfrAnular('${r.id}')">Anular</button>` : ''}
+      ${!_mpfEdit || r.anulada ? '' : `<button class="btn btn-out btn-sm" onclick="mfrEditarNota('${r.id}')">Nota</button>`}
+      ${_mpfEdit && !r.anulada && r.numero === ult ? `<button class="btn btn-out btn-sm" onclick="mfrAnular('${r.id}')">Anular</button>` : ''}
     </td></tr>`).join('');
   el.innerHTML = `<div class="card" style="margin-top:10px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
