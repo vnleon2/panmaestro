@@ -52,6 +52,28 @@ function cstCostoCargado(colab) {
   return { total: lineas.reduce((a, l) => a + l.monto, 0), lineas };
 }
 
+// ── Modalidad de nómina (una u otra, nunca las dos) ──
+// · NÓMINA PROPIA (casilla sin marcar): su costo cargado se distribuye COMPLETO a sus departamentos (fijo o variable según el departamento).
+// · NÓMINA CONTRATADA (casilla marcada): su costo se aplica estrictamente como TARIFA POR HORA × horas que consumen los productos (MOD).
+//   La tarifa por hora = costo cargado del mes ÷ horas legales por mes en Costa Rica; el tiempo sin trabajo no se paga ni se costea.
+// En ambos casos el costo estándar del producto sale de HH × tasa del departamento, que es lo que pide el costeo estándar.
+const CST_HORAS_LEGALES = 190.67;   // 44 h/semana × 52 ÷ 12
+function cstEsContratada(c) { return !!(c && c.nomina_contratada); }
+function cstTarifaHora(costoMes) { return Number(costoMes) / CST_HORAS_LEGALES; }
+// Parte del costo mensual de una persona que va a una fila de su reparto (pct % de su tiempo en un departamento de ese tipo)
+function cstParteColab(colab, costoMes, pct, tipoDep) {
+  if (!cstEsContratada(colab)) return costoMes * pct / 100;
+  if (tipoDep === 'ociosa') return 0;   // lo contratado no se paga si no se trabaja
+  const car = _cstCargos.find(x => x.id === colab.cargo_id), util = car ? Number(car.pct_utilizacion) : 0;
+  return cstTarifaHora(costoMes) * Number(colab.horas_mes) * util / 100 * pct / 100;
+}
+// Costo mensual por tratamiento ({MOD, MOI, GASTO, OCIOSA}) de una persona, según su modalidad
+function cstCostoMesPorTrat(c) {
+  const cc = cstCostoCargado(c).total, r = { MOD: 0, MOI: 0, GASTO: 0, OCIOSA: 0 };
+  cstRepartoDe(c.id).forEach(x => { const d = _cstDeps.find(y => y.id === x.depto_id); const tipo = d ? d.tipo : ''; r[cstTratamiento(tipo)] += cstParteColab(c, cc, Number(x.pct), tipo); });
+  return r;
+}
+
 function cstRepartoDe(colabId) { return _cstColabDep[colabId] || []; }
 function cstRepartoSuma(colabId) { return cstRepartoDe(colabId).reduce((a, r) => a + Number(r.pct), 0); }
 function _cstRepartoOk(colabId) { return Math.abs(cstRepartoSuma(colabId) - 100) < 0.005; }
@@ -427,16 +449,15 @@ function cstColRender() {
   // Resumen mensual del personal activo
   const tot = { MOD: 0, MOI: 0, GASTO: 0, OCIOSA: 0 };
   activos.forEach(c => {
-    const cc = cstCostoCargado(c).total;
-    const t = cstTratamientoDe(c.id);
-    ['MOD', 'MOI', 'GASTO', 'OCIOSA'].forEach(k => { tot[k] += cc * t[k] / 100; });
+    const t = cstCostoMesPorTrat(c);
+    ['MOD', 'MOI', 'GASTO', 'OCIOSA'].forEach(k => { tot[k] += t[k]; });
   });
   const stat = (lbl, val, sub) => `<div class="stat"><div class="stat-lbl">${lbl}</div><div class="stat-val" style="font-size:17px">${val}</div>${sub ? `<div class="stat-sub">${sub}</div>` : ''}</div>`;
   const statsEl = document.getElementById('cstcol-stats');
   if (statsEl) {
     statsEl.innerHTML = activos.length
       ? stat('Personal activo', activos.length, '') +
-        stat('MOD por mes', cstMoney(tot.MOD), 'costo cargado') +
+        stat('MOD por mes', cstMoney(tot.MOD), 'propia: costo cargado · contratada: tarifa × horas') +
         stat('MOI por mes', cstMoney(tot.MOI), 'costo cargado') +
         stat('Gasto del período', cstMoney(tot.GASTO), 'venta · mercadeo · admin.') +
         (tot.OCIOSA > 0 ? stat('Capacidad ociosa', cstMoney(tot.OCIOSA), 'sin trabajo · no va a las piezas') : '') +
@@ -462,6 +483,7 @@ function cstColCardHtml(c) {
       <div style="flex:1;min-width:150px">
         <div class="item-name">${pmEsc(c.nombre)}${inactivo ? ' <span style="font-size:10px;color:var(--red)">(inactivo)</span>' : ''}</div>
         <div style="font-size:11px;color:var(--cream2)">${car ? pmEsc(car.nombre) : '—'} · ${_cstTratamientoHtml(c.id) || 'sin departamento'} ${alerta}</div>
+        <div style="font-size:10px;color:${cstEsContratada(c) ? 'var(--gold3)' : 'var(--cream2)'}">${cstEsContratada(c) ? '🧾 Nómina contratada · tarifa ' + cstMoney(cstTarifaHora(cc.total), 2) + ' por hora' : '👥 Nómina propia · su costo se distribuye completo'}</div>
       </div>
       <div style="text-align:right">
         <div style="font-family:'DM Mono',monospace;font-size:13px;color:var(--gold2);white-space:nowrap">${cstMoney(cc.total)}</div>
@@ -491,6 +513,7 @@ function cstColDetalleHtml(c, cc) {
         <div style="font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2);margin-bottom:4px">Costo cargado por mes</div>
         ${cc.lineas.map(filaConcepto).join('') || '<div style="font-size:12px;color:var(--cream2)">Sin conceptos activos</div>'}
         <div style="display:flex;justify-content:space-between;padding-top:5px;font-size:13px"><b>Total</b><b style="font-family:'DM Mono',monospace;color:var(--gold2)">${cstMoney(cc.total)}</b></div>
+        <div style="font-size:11px;color:var(--cream2);margin-top:6px">${cstEsContratada(c) ? `<b>Nómina contratada:</b> tarifa por hora = ${cstMoney(cc.total)} ÷ ${CST_HORAS_LEGALES.toLocaleString('es-CR')} h legales/mes = <b>${cstMoney(cstTarifaHora(cc.total), 2)}</b>; se aplica solo por las horas que consumen los productos (el tiempo sin trabajo no se costea).` : '<b>Nómina propia:</b> su costo cargado se distribuye completo a sus departamentos según su reparto de tiempo.'}</div>
         <div style="font-size:11px;color:var(--cream2);margin-top:6px">Sueldo base ${cstMoney(c.sueldo_base)} · ${Number(c.horas_mes).toLocaleString('es-CR', { maximumFractionDigits: 2 })} h pagadas por mes${car ? ' · utilización ' + _cstFmtPct(car.pct_utilizacion) : ''}${hhTot ? ' · ' + hhTot.toLocaleString('es-CR', { maximumFractionDigits: 1 }) + ' HH productivas/mes' : ''}</div>
       </div>
       <div style="flex:1;min-width:260px">${cstColRepHtml(c)}</div>
@@ -615,11 +638,11 @@ function _cstLeerColab(leer, idActual) {
   if (!cargo || !_cstCargos.some(c => c.id === cargo)) return { error: 'Elegí el cargo' };
   if (sueldoTxt === '' || isNaN(sueldo) || sueldo < 0) return { error: 'Ingresá el sueldo base mensual (0 o más)' };
   if (!(horas > 0 && horas <= 744)) return { error: 'Las horas pagadas por mes van entre 1 y 744' };
-  return { datos: { codigo, nombre, cargo_id: cargo, sueldo_base: sueldo, horas_mes: horas } };
+  return { datos: { codigo, nombre, cargo_id: cargo, sueldo_base: sueldo, horas_mes: horas, nomina_contratada: !!leer('contratada') } };
 }
 
 async function cstColAdd() {
-  const r = _cstLeerColab(k => _cstVal('cstcol-' + k), null);
+  const r = _cstLeerColab(k => k === 'contratada' ? !!(document.getElementById('cstcol-contratada') || {}).checked : _cstVal('cstcol-' + k), null);
   if (r.error) { pmToast(r.error, 'err'); return; }
   const car = _cstCargos.find(c => c.id === r.datos.cargo_id);
   try {
@@ -636,6 +659,7 @@ async function cstColAdd() {
     ['cstcol-codigo', 'cstcol-nombre', 'cstcol-sueldo'].forEach(i => { document.getElementById(i).value = ''; });
     document.getElementById('cstcol-cargo').value = '';
     document.getElementById('cstcol-horas').value = '208';
+    const ctr = document.getElementById('cstcol-contratada'); if (ctr) ctr.checked = false;
     pmToast('Colaborador agregado ✓ (100 % de su tiempo en el departamento del cargo)');
     await cstPersRecargar();
   } catch (e) {
@@ -657,6 +681,7 @@ function cstColEdit(id) {
     <select id="cco-cargo-${id}" style="width:170px;${_CST_ST_EDIT}">${opts}</select>
     <input type="number" id="cco-sueldo-${id}" value="${c.sueldo_base}" min="0" step="any" style="width:110px;${_CST_ST_EDIT}" title="Sueldo base mensual">
     <input type="number" id="cco-horas-${id}" value="${c.horas_mes}" min="1" max="744" step="any" style="width:72px;${_CST_ST_EDIT}" title="Horas pagadas por mes">
+    <label style="font-size:11px;display:flex;align-items:center;gap:4px;white-space:nowrap" title="Marcada: se aplica solo como tarifa por hora × horas consumidas. Sin marcar: su costo se distribuye completo a sus departamentos."><input type="checkbox" id="cco-contratada-${id}" ${cstEsContratada(c) ? 'checked' : ''}> Nómina contratada</label>
     <button class="btn btn-gold btn-xs" onclick="cstColEditSave('${id}')">💾</button>
     <button class="btn btn-out btn-xs" onclick="cstColRender()">✕</button>`;
 }
@@ -664,7 +689,7 @@ function cstColEdit(id) {
 async function cstColEditSave(id) {
   const c = _cstColabs.find(x => x.id === id);
   if (!c) return;
-  const r = _cstLeerColab(k => _cstVal('cco-' + k + '-' + id), id);
+  const r = _cstLeerColab(k => k === 'contratada' ? !!(document.getElementById('cco-contratada-' + id) || {}).checked : _cstVal('cco-' + k + '-' + id), id);
   if (r.error) { pmToast(r.error, 'err'); return; }
   // Si cambia de cargo y todo su tiempo estaba en el departamento del cargo anterior, se mueve al del nuevo
   let mover = null;
