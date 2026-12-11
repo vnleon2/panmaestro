@@ -47,7 +47,7 @@ async function cajCargarTodo() {
     if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t, met: v.metodo_pago, vid: v.id, notas: v.notas });
   });
   gas.forEach(g => { if (g.categoria === 'Promoción (donación)') return;   // donación = gasto de promoción, no sale plata de Caja
-    const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0), met: g.metodo_pago }); });
+    const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0), met: g.metodo_pago, cat: g.categoria }); });
   const inicio = typeof INV_ARRANQUE === 'string' ? INV_ARRANQUE : '2026-12-08';
   const pagado = {}; lins.forEach(l => { pagado[l.doc_id] = (pagado[l.doc_id] || 0) + (Number(l.costo_real_total) || 0); });
   docs.filter(d => d.tipo === 'compra' && !d.anulado && String(d.fecha) >= inicio).forEach(d => {
@@ -74,7 +74,7 @@ async function _cajTodo(tabla, orden) {
   return out;
 }
 function cajSet(k, v) { _caj[k] = v; cajRender(); }
-// Pago de sueldo: asiento Debe 6102 Remuneración del propietario / Haber 1101 Caja (cont_asientos)
+// Pago de sueldo: asiento Debe 5105 Mano de obra directa (real; se compara con la aplicada al estándar) / Haber 1101 Caja (cont_asientos)
 async function cajSueldo() {
   const f = document.getElementById('caj-s-f').value, m = Number(document.getElementById('caj-s-m').value), n = document.getElementById('caj-s-n').value.trim();
   const cajaCta = (document.getElementById('caj-s-met') || {}).value === 'efectivo' ? '1101' : '1102';
@@ -82,7 +82,7 @@ async function cajSueldo() {
   const saldo = (_caj.movs || []).filter(x => x.f <= f).reduce((a, x) => a + x.monto, 0);
   if (m > saldo && !confirm('El monto (' + _cajM(m) + ') supera el saldo de Caja a esa fecha (' + _cajM(saldo) + ').\n¿Registrarlo de todos modos?')) return;
   try {
-    await pmDB.insert('cont_asientos', { fecha: f, concepto: 'Sueldo — remuneración del propietario' + (n ? ' · ' + n : ''), debe_codigo: '6102', haber_codigo: cajaCta, monto: m }, false);
+    await pmDB.insert('cont_asientos', { fecha: f, concepto: 'Sueldo — remuneración del propietario' + (n ? ' · ' + n : ''), debe_codigo: '5105', haber_codigo: cajaCta, monto: m }, false);
     pmToast('Pago de sueldo registrado'); await cajInit();
   } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
@@ -107,7 +107,7 @@ function cajRender() {
       <div class="col"><label>Monto (₡)</label><input type="number" id="caj-s-m" min="0" step="1"></div>
       <div class="col"><label>Sale de</label><select id="caj-s-met"><option value="sinpe">Banco / SINPE</option><option value="efectivo">Efectivo</option></select></div>
       <div class="col" style="flex:2"><label>Nota (opcional)</label><input type="text" id="caj-s-n" placeholder="Ej.: sueldo diciembre, quincena…"></div></div>
-      <div style="margin-top:8px"><button class="btn btn-gold" onclick="cajSueldo()">Registrar pago de sueldo</button> <span style="font-size:11px;opacity:.7">Sale de Caja y sube el gasto «Remuneración del propietario» (6102). Se anula desde Contabilidad → Asientos.</span></div></div>
+      <div style="margin-top:8px"><button class="btn btn-gold" onclick="cajSueldo()">Registrar pago de sueldo</button> <span style="font-size:11px;opacity:.7">Sale de Caja y sube la mano de obra directa real (5105), que se compara con la aplicada al estándar. Se anula desde Contabilidad → Asientos.</span></div></div>
     <div class="card"><div class="ctitle">Período</div><div class="row">
       <div class="col"><label>Desde</label><input type="date" value="${_caj.desde}" onchange="cajSet('desde',this.value)"></div>
       <div class="col"><label>Hasta</label><input type="date" value="${_caj.hasta}" onchange="cajSet('hasta',this.value)"></div>
