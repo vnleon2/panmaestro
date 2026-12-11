@@ -23,7 +23,7 @@ let _cstRepRows = [];   // cost_reparto_maestro: bases por departamento, fijas d
 
 // Criterio de Victor (3 dic 2026): los sueldos de los colaboradores van SOLO a la mano de obra directa (tarifa por hora × horas de las etapas).
 // Los gastos de venta, mercadeo y administración son únicamente los gastos reales/presupuestados de esas cuentas, sin sueldos.
-const CST_NOMINA_SOLO_MOD = true;
+// (Reemplazado el 11 dic 2026: ahora depende de cada colaborador — nómina propia se distribuye completa, nómina contratada solo es MOD; ver cstEsContratada.)
 const CST_DRV_SIN_REPARTO = ['DIRECTO', 'PCT_VENTA'];   // bases que no sirven para repartir
 
 // ── Utilidades ──────────────────────────────────────────────
@@ -360,9 +360,8 @@ function cstRepartoCalc() {
   Object.values(rs.porDepto).forEach(x => {
     const d = get(x.depto.id);
     const trat = cstTratamiento(x.depto.tipo);
-    if (trat === 'MOD') d.mod += x.costo;
-    else if (trat === 'OCIOSA' || !CST_NOMINA_SOLO_MOD) d.nomF += x.costo;
-    // Con CST_NOMINA_SOLO_MOD el sueldo solo va a la mano de obra productiva (tarifa por hora): la parte del tiempo en venta, mercadeo, administración y apoyo no se carga al costo
+    if (trat === 'MOD') d.mod += x.costo;   // propia y contratada: la mano de obra directa
+    else d.nomF += x.costoPropia || 0;      // NÓMINA PROPIA: todo su sueldo se distribuye (apoyo, ocioso, venta, mercadeo, administración). NÓMINA CONTRATADA: solo tarifa × horas consumidas (MOD); lo demás no se costea
   });
 
   // 3. Departamentos de apoyo → producción (directo)
@@ -425,8 +424,8 @@ function cstRepartoCalc() {
   if (sinRepartir.f + sinRepartir.v > 0) avisos.push(`Quedan ${cstMoney(sinRepartir.f + sinRepartir.v)} sin repartir: ${sinRepartir.detalle.join('; ')}`);
   if (!_cstLineas.length) avisos.push('El período no tiene nómina: MOD y MOI no están incluidos — generala en Costo laboral');
   // Nómina cuyo costo no llega a los departamentos (sin reparto de tiempo o reparto distinto de 100 %)
-  const nomTotal = Object.values(rs.porColab).reduce((a, x) => a + x, 0);
-  const nomDist = rs.tot.MOD + rs.tot.MOI + rs.tot.GASTO + rs.tot.OCIOSA;
+  const nomTotal = Object.values(rs.porColab).reduce((a, x) => a + x, 0) - rs.tot.contrMonto;
+  const nomDist = rs.tot.MOD + rs.tot.MOI + rs.tot.GASTO + rs.tot.OCIOSA - rs.tot.contrParte;   // la nómina contratada se compara aparte: se costea por horas, no por monto
   if (Math.abs(nomTotal - nomDist) > 0.005) {
     avisos.push(`Nómina: ${cstMoney(Math.abs(nomTotal - nomDist))} de la nómina ${nomDist < nomTotal ? 'no llega' : 'se cuenta de más'} a los departamentos (cargada ${cstMoney(nomTotal)}, repartida ${cstMoney(nomDist)}) — revisá el reparto de tiempo de cada colaborador en Personal`);
     rs.avisos.filter(a => /reparto de tiempo|reparto suma/i.test(a)).forEach(a => avisos.push('Nómina: ' + a));
