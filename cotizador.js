@@ -621,9 +621,8 @@ async function cotGuardar() {
 async function cotAnular() {
   const c = _cot.cab;
   if (!c || !c.id) return;
-  const motivo = prompt('Anular la cotización ' + c.numero + '. No se borra: queda con su número y este motivo.\n\nMotivo de la anulación:');
+  const motivo = await pmPedirMotivo('Anular la cotización ' + c.numero, 'No se borra: queda con su número y este motivo.');
   if (motivo === null) return;
-  if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
   try {
     await pmDB.update('cotizacion', c.id, { estado: 'anulada', anulado_motivo: motivo.trim(), anulado_at: new Date().toISOString() });
     pmToast('Cotización anulada');

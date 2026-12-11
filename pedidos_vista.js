@@ -242,9 +242,8 @@ async function pvAnular(kind, id) {
     return;
   }
   const etiqueta = (p.numPed ? '#' + p.numPed + ' · ' : '') + (p.cli || 'sin cliente');
-  const motivo = prompt('Anular el pedido ' + etiqueta + '.\nEl pedido no se borra: queda con su número y este motivo, y deja de contar en reportes, producción y cartera.\n\nMotivo de la anulación:');
+  const motivo = await pmPedirMotivo('Anular el pedido ' + etiqueta, 'El pedido no se borra: queda con su número y este motivo, y deja de contar en reportes, producción y cartera.');
   if (motivo === null) return;
-  if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
   if (!p._sbId && p._sbCreatePromise) { try { await p._sbCreatePromise; } catch (e) { /* si no llegó a la base, es solo local */ } }
   if (p._sbId) {
     if (!pmDB.disponible()) { pmToast('Hace falta conexión con Supabase para anular el pedido', 'err'); return; }

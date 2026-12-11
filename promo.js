@@ -240,10 +240,9 @@ function prmRenderLista() {
 
 // ── Teléfono SINPE (config_pago) ───────────────────────────────
 async function prmConfigSinpe() {
-  const v = prompt('Teléfono SINPE Móvil para los pedidos NUEVOS (los pedidos ya creados conservan el suyo):', _prm.sinpe || '');
-  if (v === null) return;
-  const tel = v.trim();
-  if (!tel) { pmToast('El teléfono no puede quedar vacío', 'err'); return; }
+  const d = await pmDialogo({ titulo: 'Teléfono SINPE Móvil', info: 'Se usa en los pedidos NUEVOS; los ya creados conservan el suyo.', ok: 'Guardar', campos: [{ id: 'tel', label: 'Teléfono', tipo: 'texto', valor: _prm.sinpe || '', requerido: true }] });
+  if (!d) return;
+  const tel = d.tel;
   try {
     await pmDB.upsert('config_pago', { clave: 'sinpe_telefono', valor: tel });
     _prm.sinpe = tel;
@@ -614,7 +613,7 @@ async function prmCambiarEstado(nuevo) {
       const t = _prmTotales();
       let msg = 'Confirmar este pedido?\n\n• Entra a la planificación (comercial).\n• Se congela el costo de receta de cada línea.\n• Ya no se podrá editar (podés reabrirlo a borrador).';
       if (t.sinCosto > 0) msg += '\n\n⚠ ' + t.sinCosto + ' línea(s) quedarán sin costo de receta.';
-      if (!confirm(msg)) return;
+      if (!(await pmConfirmar(msg, { ok: 'Sí, continuar' }))) return;
       // Congelar costo unitario por línea (precio de hoy)
       for (const l of _prm.lineas) {
         const costo = _prmCostoReceta(_prmProd(l.producto_id));
@@ -627,16 +626,15 @@ async function prmCambiarEstado(nuevo) {
       return;
     }
     if (nuevo === 'borrador') {
-      if (!confirm('Reabrir a borrador? Sale de la planificación hasta que lo confirmes otra vez, y el costo se recalculará al confirmar.')) return;
+      if (!(await pmConfirmar('¿Reabrir a borrador? Sale de la planificación hasta que lo confirmes otra vez, y el costo se recalculará al confirmar.', { ok: 'Reabrir' }))) return;
       _prm.lineas.forEach(l => { l.costo_unit_estandar = null; });
       await pmDB.updateWhere('pedido_promo_det', { pedido_id: p.id }, { costo_unit_estandar: null });
       await _prmSetEstado('borrador');
       return;
     }
     if (nuevo === 'anulado') {
-      const motivo = prompt('Anular este pedido. No se borra: queda con su número y este motivo, y sale de la planificación y del cobro.\n\nMotivo de la anulación:');
+      const motivo = await pmPedirMotivo('Anular este pedido', 'No se borra: queda con su número y este motivo, y sale de la planificación y del cobro.');
       if (motivo === null) return;
-      if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
       await _prmSetEstado('anulado', { anulado_motivo: motivo.trim(), anulado_at: new Date().toISOString() });
       return;
     }
@@ -651,13 +649,21 @@ async function prmCobrar() {
   if (!p || !p.id) return;
   const t = _prmTotales();
   const sugerido = Math.round(t.total);   // neto + envío
-  const m = prompt('Monto cobrado (₡). Total del pedido (neto + envío): ' + pmMoney(sugerido), String(sugerido));
-  if (m === null) return;
-  const monto = _prmN(m);
-  if (!(monto >= 0) || m.trim() === '') { pmToast('Monto no válido', 'err'); return; }
-  const met = (prompt('Método de pago: sinpe / efectivo / transferencia / otro', 'sinpe') || 'sinpe').trim().toLowerCase();
-  const metodo = ['sinpe', 'efectivo', 'transferencia', 'otro'].includes(met) ? met : 'sinpe';
-  const ref = prompt('Referencia del pago (comprobante SINPE, opcional):', '') || '';
+  const d = await pmDialogo({
+    titulo: 'Registrar cobro del pedido',
+    info: 'Total del pedido (neto + envío): <b>' + pmMoney(sugerido) + '</b>',
+    ok: 'Registrar cobro',
+    campos: [
+      { id: 'monto', label: 'Monto cobrado (₡)', tipo: 'monto', valor: sugerido, requerido: true },
+      { id: 'metodo', label: 'Método de pago', tipo: 'botones', valor: 'sinpe', opciones: [{v:'sinpe',t:'SINPE'},{v:'efectivo',t:'Efectivo'},{v:'transferencia',t:'Transferencia'},{v:'otro',t:'Otro'}] },
+      { id: 'ref', label: 'Referencia (comprobante SINPE, opcional)', tipo: 'texto' }
+    ],
+    validar: v => v.monto >= 0 ? '' : 'Monto no válido'
+  });
+  if (!d) return;
+  const monto = d.monto;
+  const metodo = ['sinpe', 'efectivo', 'transferencia', 'otro'].includes(d.metodo) ? d.metodo : 'sinpe';
+  const ref = d.ref;
   try {
     await _prmSetEstado('cobrado', { monto_cobrado: monto, fecha_cobro: pmHoy(), referencia_pago: ref.trim() || null });
     const dif = monto - sugerido;
