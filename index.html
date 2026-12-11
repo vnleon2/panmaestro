@@ -74,6 +74,11 @@
         <button class="ntab" data-tab="pg-toma-rapida" onclick="showTab('pg-toma-rapida');pmCloseNav()">⚡ Toma rápida</button>
         <button class="ntab" data-tab="pg-reversos" onclick="showTab('pg-reversos');pmCloseNav()">↩️ Reversar venta</button>
         <button class="ntab" data-tab="pg-inv-pt" onclick="showTab('pg-inv-pt');pmCloseNav()">📦 Producto terminado disponible</button>
+        <div class="drop-h">Consultas y reportes</div>
+        <button class="ntab" onclick="pcqAbrir('cxc');pmCloseNav()">💼 Estado de cuenta</button>
+        <button class="ntab" onclick="pcqAbrir('prod');pmCloseNav()">🛍 Pedidos por producto</button>
+        <button class="ntab" onclick="showTab('pg-rep');repTab('pedfechas');pmCloseNav()">📅 Pedidos por fecha</button>
+        <button class="ntab" onclick="showTab('pg-rep');repTab('nopagados');pmCloseNav()">🔴 Pedidos no pagados</button>
       </div>
     </div>
 
@@ -490,6 +495,11 @@
 </div>
 
 <!-- ═══ ↩️ Reversar venta ═══ -->
+<div class="page" id="pg-ped-consultas">
+  <div class="pg-title">💼 Consultas y reportes de pedidos</div>
+  <div class="pg-sub">Estado de cuenta por cliente y pedidos por producto (categoría de mercadeo primero), con filtros de fechas</div>
+  <div id="pcq-root"></div>
+</div>
 <div class="page" id="pg-reversos">
   <div class="pg-title">↩️ Reversar venta</div>
   <div class="pg-sub">Reversa una venta pagada, total o por producto, con un movimiento negativo (no se borra nada)</div>
@@ -2892,10 +2902,11 @@
 <script src="promo.js?v=20261210g"></script>
 <script src="reversos.js?v=20261210b"></script>
 <script src="recibos.js?v=20261210g"></script>
+<script src="consultas_pedidos.js?v=20261210a"></script>
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 
-<script src="pm_app.js?v=20261210a"></script>
+<script src="pm_app.js?v=20261210b"></script>
 <script src="pm_menu.js?v=20261210b"></script>
 
 </body>
