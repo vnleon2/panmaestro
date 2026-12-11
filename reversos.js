@@ -209,6 +209,7 @@ async function rvsAbrir(id) {
     l.disp = _rvs.saldo <= 0.5 || yaCant.total ? 0 : Math.max(0, _rvsR2(l.cant - l.ya));
   });
   rvsRenderDetalle();
+  rvsTipoCambio();
 }
 
 function rvsRenderDetalle() {
@@ -247,12 +248,16 @@ function rvsRenderDetalle() {
       '<div class="rvs-scroll"><table class="rvs-t"><thead><tr><th>Concepto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th><th class="n">Ya reversado</th><th class="n">Reversar</th><th class="n">Monto</th></tr></thead>' +
       '<tbody>' + filas + '</tbody></table></div>' +
       '<div class="rvs-hint" style="margin-top:6px">La regalía no se lista: nunca fue venta (es gasto de mercadeo).</div>' +
-      '<div class="rvs-bar" style="margin-top:12px"><input type="text" id="rvs-motivo" placeholder="Motivo (obligatorio): ej. devolución, error de captura, pedido ficticio" style="flex:1;min-width:220px"' + (bloqueado ? ' disabled' : '') + '></div>' +
-      '<div class="rvs-bar"><label style="font-size:12px;color:var(--cream2)">Tipo de reverso</label>' +
-        '<select id="rvs-tipo" style="flex:1;min-width:220px"' + (bloqueado ? ' disabled' : '') + '>' +
-          '<option value="nc">Nota de crédito (prorrateo / vencimiento) — el costo NO se revierte</option>' +
-          '<option value="dev">Devolución sin daños — el costo SÍ se revierte</option>' +
+      '<div class="rvs-bar" style="margin-top:12px"><label style="font-size:12px;color:var(--cream2)">Tipo de nota de crédito</label>' +
+        '<select id="rvs-tipo" style="flex:1;min-width:240px" onchange="rvsTipoCambio()"' + (bloqueado ? ' disabled' : '') + '>' +
+          '<option value="dev">① Reversa cantidades y monto (devolución) — vuelve el producto y el costo SÍ se revierte</option>' +
+          '<option value="nc">② Solo mueve monto (ajuste, prorrateo, vencimiento) — las cantidades no cambian, el costo NO se revierte</option>' +
         '</select></div>' +
+      '<div class="rvs-bar"><label style="font-size:12px;color:var(--cream2)">Motivo</label>' +
+        '<select id="rvs-motivo-cat" style="flex:1;min-width:220px"' + (bloqueado ? ' disabled' : '') + '></select>' +
+        '<input type="text" id="rvs-motivo" placeholder="Detalle (obligatorio si el motivo es «Otro»)" style="flex:1;min-width:220px"' + (bloqueado ? ' disabled' : '') + '></div>' +
+      '<div class="rvs-bar" id="rvs-libre-bar" style="display:none"><label style="font-size:12px;color:var(--cream2)">Monto a mover (₡)</label>' +
+        '<input type="number" id="rvs-monto-libre" min="0" step="1" placeholder="Ej. 2000 — si lo dejas vacío se usan las líneas marcadas" style="flex:1;min-width:220px;text-align:left"' + (bloqueado ? ' disabled' : '') + '></div>' +
       '<div class="rvs-bar">' +
         '<span id="rvs-tot" style="font-size:15px"><b>Reverso: ₡0</b></span><span class="sp"></span>' +
         '<button class="btn btn-gold" onclick="rvsReversarSeleccion()"' + (bloqueado ? ' disabled' : '') + '>↩️ Reversar lo seleccionado</button>' +
@@ -287,13 +292,36 @@ function _rvsCalc() {
   if (el) el.innerHTML = '<b>Reverso: ' + pmMoney(Math.round(tot)) + '</b>' + (tot > _rvs.saldo + 0.5 ? ' <span class="rvs-neg">supera el saldo</span>' : '');
 }
 
+// ── Motivos de la nota de crédito (catálogo por tipo) ─────────────
+const RVS_MOTIVOS = {
+  dev: ['Devolución del cliente', 'Producto dañado o defectuoso', 'Entregado de más / no pedido', 'Pedido duplicado o ficticio', 'Error de captura de cantidades', 'Otro'],
+  nc:  ['Error de precio', 'Descuento o promoción acordada', 'Prorrateo / vencimiento', 'Faltante o incumplimiento de entrega', 'Ajuste de envío', 'Otro']
+};
+function rvsTipoCambio() {
+  const t = ((document.getElementById('rvs-tipo') || {}).value) || 'dev';
+  const sel = document.getElementById('rvs-motivo-cat');
+  if (sel) sel.innerHTML = '<option value="">— elige el motivo —</option>' + RVS_MOTIVOS[t].map(m => '<option>' + pmEsc(m) + '</option>').join('');
+  const libre = document.getElementById('rvs-libre-bar');
+  if (libre) libre.style.display = t === 'nc' ? 'flex' : 'none';
+}
+
 function _rvsMotivo() {
-  const m = ((document.getElementById('rvs-motivo') || {}).value || '').trim();
-  if (m.length < 3) { pmToast('Escribí el motivo del reverso', 'err', 3500); return null; }
-  return m;
+  const cat = ((document.getElementById('rvs-motivo-cat') || {}).value || '').trim();
+  const det = ((document.getElementById('rvs-motivo') || {}).value || '').trim();
+  if (!cat) { pmToast('Elige el motivo de la nota de crédito', 'err', 3500); return null; }
+  if (cat === 'Otro' && det.length < 3) { pmToast('Con el motivo «Otro» escribe el detalle', 'err', 3500); return null; }
+  return det ? cat + ' — ' + det : cat;
 }
 
 async function rvsReversarSeleccion() {
+  const tipo2 = ((document.getElementById('rvs-tipo') || {}).value) === 'nc';
+  const libre = _rvsR2(_rvsN((document.getElementById('rvs-monto-libre') || {}).value));
+  if (tipo2 && libre > 0) {
+    if (libre > _rvs.saldo + 0.5) { pmToast('El monto supera el saldo de la venta', 'err', 4000); return; }
+    const motivoL = _rvsMotivo(); if (!motivoL) return;
+    await _rvsGuardar(libre, motivoL, [{ k: 'monto', nombre: 'Ajuste de monto (sin mover cantidades)', cant: 1, monto: libre }]);
+    return;
+  }
   const sel = _rvsSeleccion();
   if (!sel.length) { pmToast('Indicá la cantidad a reversar en al menos una línea', 'err', 3500); return; }
   const monto = _rvsR2(sel.reduce((a, s) => a + s.monto, 0));

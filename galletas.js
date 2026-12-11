@@ -256,7 +256,7 @@ function pgCard(p) {
       </div>
       <div style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
         ${locked?'':`<select title="Método de pago" style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="pgSetMetodoPago(${p.id},this.value)">${pmMetodoPagoOpts(p.metodoPago)}</select>`}
-        ${locked?`<button class="btn btn-out btn-sm" onclick="pgDesbloquear(${p.id})">🔓</button>`:`<select style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="pgChgSt(${p.id},this.value)">${estOpts}</select>`}
+        ${locked?`<button class="btn btn-out btn-sm" title="Pedido pagado: se corrige con nota de crédito" onclick="pvNotaCredito('galleta',${p.id})">↩️ Nota de crédito</button>`:`<select style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="pgChgSt(${p.id},this.value)">${estOpts}</select>`}
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="pgToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="pgListo(${p.id})">✓ Listo</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('galleta', p) : ''}
@@ -390,6 +390,7 @@ function pgSetMetodoPago(id, v) {
 async function pgChgSt(id, st) {
   const p = G.pedidosGalletas.find(x=>x.id===id);
   if (!p) return;
+  if (pvPagadoBloqueaCambio(p.status, st)) { pgRender(); return; }
   const prevSt = p.status;
   p.status = st; pmSave('pedidos'); pgRender();
   if (pmDB.disponible()) {
@@ -427,21 +428,7 @@ async function pgChgSt(id, st) {
         }
       }
     }
-    // Anular venta al desmarcar Pagado
-    if (prevSt === 'Pagado' || prevSt === 'en recepción pagado') {
-      if (st !== 'Pagado' && st !== 'en recepción pagado') {
-        if (typeof rcbAlReabrir === 'function') await rcbAlReabrir('galleta', p);
-        const refId = 'GALL-' + id;
-        try {
-          const exist = await pmDB.ventas.dePedido(p._sbId, refId);
-          for (const v of exist) await pmDB.hardDelete('ventas', v.id);
-          if (exist.length) pmToast('Venta anulada', 'ok');
-        } catch(e) {
-          console.warn('[pmDB] pgVenta anular:', e.message);
-          pmToast('⚠️ No se pudo anular la venta del pedido: ' + e.message, 'err');
-        }
-      }
-    }
+    // Un pedido pagado no se reabre: se corrige con nota de crédito (ver pvPagadoBloqueaCambio en pedidos_vista.js).
   }
 }
 
@@ -470,6 +457,7 @@ async function _pgSyncVentaTotal(ped) {
 function pgAddLinea(pedId) {
   const ped = G.pedidosGalletas.find(p=>p.id===pedId);
   if (!ped) return;
+  if (pvPagadoNoEdita(ped)) return;
   const selEl  = document.getElementById('lgc-pan-'  + pedId);
   const cantEl = document.getElementById('lgc-cant-' + pedId);
   const instEl = document.getElementById('lgc-inst-' + pedId);
@@ -567,6 +555,7 @@ function pgAddLinea(pedId) {
 function pgEditLinea(pedId, lid) {
   const ped = G.pedidosGalletas.find(p=>p.id===pedId);
   if (!ped) return;
+  if (pvPagadoNoEdita(ped)) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
   const tr = document.getElementById('lgr-' + lid);
@@ -581,6 +570,7 @@ function pgEditLinea(pedId, lid) {
 function pgSaveLinea(pedId, lid) {
   const ped = G.pedidosGalletas.find(p=>p.id===pedId);
   if (!ped) return;
+  if (pvPagadoNoEdita(ped)) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
   const pidNuevo = document.getElementById('eg-pan-'  + lid).value;
@@ -634,6 +624,7 @@ function pgSaveLinea(pedId, lid) {
 function pgDelLinea(pedId, lid) {
   const p = G.pedidosGalletas.find(x=>x.id===pedId);
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x=>String(x.lid)===String(lid));
   p.lineas = p.lineas.filter(x=>String(x.lid)!==String(lid));
   pmSave('pedidos'); pgRender();
@@ -660,25 +651,5 @@ function pgDelLinea(pedId, lid) {
   }
   _pgSyncVentaTotal(p);
 }
-function pgDel(id) {
-  if (!confirm('¿Eliminar este pedido?')) return;
-  const p = G.pedidosGalletas.find(x=>x.id===id);
-  G.pedidosGalletas = G.pedidosGalletas.filter(x=>x.id!==id);
-  pmSave('pedidos'); pgRender(); pmToast('Pedido eliminado');
-  if (pmDB.disponible() && p?._sbId) {
-    pmDB.hardDelete('pedidos', p._sbId)
-      .catch(e => console.warn('[pmDB] pgDel error:', e.message));
-  }
-  // FIX descuadre contable: si el pedido ya estaba pagado, hay que borrar
-  // también la venta asociada — si no, queda huérfana en el Reporte
-  // Contable (una venta sin ningún pedido de respaldo).
-  if (pmDB.disponible() && p) {
-    const st = (p.status || '').toLowerCase();
-    if (st.includes('pagado') || st.includes('recepción')) {
-      const refId = 'GALL-' + id;
-      pmDB.ventas.dePedido(p._sbId, refId).then(async exist => {
-        for (const v of exist) await pmDB.hardDelete('ventas', v.id);
-      }).catch(e => console.warn('[pmDB] pgDel venta huérfana:', e.message));
-    }
-  }
-}
+// Ya no se borra: «eliminar» pasa a ANULAR (queda el número, el motivo y la fecha).
+function pgDel(id) { return pvAnular('galleta', id); }

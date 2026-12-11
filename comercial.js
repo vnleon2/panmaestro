@@ -174,6 +174,7 @@ function pcConstruirDeSb(sb, lineasSb, local) {
 function pcSetEnvio(pedId, campo, valor) {
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const reabrir = () => setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
   if (campo === 'monto') {
     // Un pedido pagado ya tiene su venta registrada con el total de ese momento.
@@ -306,7 +307,7 @@ function pcCard(p) {
       </div>
       <input type="number" class="linea-cant-in" min="1" step="1" value="${l.cant}"${pagado ? ' disabled title="Pedido pagado: la cantidad no se edita"' : ''} onchange="pcSetCant('${p.id}','${l.lid}',this.value)">
       <div class="linea-tot">${pmMoney(subt)}</div>
-      <button class="btn btn-red btn-xs" onclick="pcDelLinea('${p.id}','${l.lid}')">✕</button>
+      ${pagado ? '' : `<button class="btn btn-red btn-xs" onclick="pcDelLinea('${p.id}','${l.lid}')">✕</button>`}
     </div>`;
   }).join('');
   const estOpts = G.estados.map(e => `<option value="${e}"${p.status===e?' selected':''}>${e}</option>`).join('');
@@ -343,8 +344,8 @@ function pcCard(p) {
       </div>` : ''}
       <div class="row" style="margin-top:10px;gap:6px">
         <select title="Método de pago" onchange="pcSetMetodoPago('${p.id}',this.value)" style="font-size:12px;flex:0 0 auto">${pmMetodoPagoOpts(p.metodoPago)}</select>
-        <select onchange="pcChgSt('${p.id}',this.value)" style="flex:1;font-size:12px">${estOpts}</select>
-        <button class="btn btn-out btn-sm" onclick="pcOpenLinea('${p.id}')">+ Producto</button>
+        <select onchange="pcChgSt('${p.id}',this.value)" style="flex:1;font-size:12px"${pmEstaPagado(p.status) ? ' disabled title="Pedido pagado: no se reabre; se corrige con nota de crédito"' : ''}>${estOpts}</select>
+        ${pmEstaPagado(p.status) ? `<button class="btn btn-red btn-sm" title="Pedido pagado: se corrige con nota de crédito" onclick="pvNotaCredito('com','${p.id}')">↩️ Nota de crédito</button>` : `<button class="btn btn-out btn-sm" onclick="pcOpenLinea('${p.id}')">+ Producto</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('com', p) : ''}
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pcImprimirPedido('${p.id}')">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('com','${p.id}')">🚫 Anular</button>
@@ -357,6 +358,7 @@ function pcCard(p) {
 async function pcChgSt(pedId, st) {
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
+  if (pvPagadoBloqueaCambio(p.status, st)) { pcRender(); return; }
   const prevSt = p.status;
   p.status = st; pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
@@ -397,19 +399,7 @@ async function pcChgSt(pedId, st) {
         }
       }
     }
-    // Anular venta al desmarcar Pagado
-    if ((prevSt === 'Pagado' || prevSt === 'En recepción pagado') && st !== prevSt) {
-      if (st !== 'Pagado' && st !== 'En recepción pagado' && typeof rcbAlReabrir === 'function') await rcbAlReabrir('com', p);
-      const refId = 'COM-' + pedId;
-      try {
-        const exist = await pmDB.ventas.dePedido(p._sbId, refId);
-        for (const v of exist) await pmDB.hardDelete('ventas', v.id);
-        if (exist.length) pmToast('Venta anulada', 'ok');
-      } catch(e) {
-        console.warn('[pmDB] pcVenta anular:', e.message);
-        pmToast('⚠️ No se pudo anular la venta del pedido: ' + e.message, 'err');
-      }
-    }
+    // Un pedido pagado no se reabre: se corrige con nota de crédito (ver pvPagadoBloqueaCambio en pedidos_vista.js).
   })().catch(e => console.warn('[pmDB] pcChgSt error:', e.message));
   _sbPedComLineasPendientes.push(escritura);
   escritura.finally(() => { _sbPedComLineasPendientes = _sbPedComLineasPendientes.filter(x => x !== escritura); });
@@ -421,6 +411,7 @@ async function pcChgSt(pedId, st) {
 async function pcOpenLinea(pedId) {
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   document.getElementById('lc-id').value     = pedId;
   document.getElementById('lc-cli-id').value = p.cliId || '';
   document.getElementById('lc-cliente-nom').textContent = p.cliNom || '';
@@ -525,6 +516,7 @@ function lcSave() {
   const pedId = document.getElementById('lc-id').value;
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const sel    = document.getElementById('lc-prod');
   const pid    = sel.value;
   const sbId   = sel.options[sel.selectedIndex]?.dataset?.sbid || '';
@@ -585,6 +577,7 @@ function lcSave() {
 function pcSetCant(pedId, lid, valor) {
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x => String(x.lid) === String(lid));
   if (!l) return;
   const reabrir = () => setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
@@ -617,6 +610,7 @@ function pcSetCant(pedId, lid, valor) {
 function pcDelLinea(pedId, lid) {
   const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
   if (!p) return;
+  if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x => String(x.lid) === String(lid));
   p.lineas = p.lineas.filter(x => String(x.lid) !== String(lid));
   pmSave('comercial'); pcRender();
@@ -637,20 +631,5 @@ function pcDelLinea(pedId, lid) {
 }
 
 // ── Eliminar pedido completo (local-first) ──
-function pcDel(pedId) {
-  if (!confirm('¿Eliminar este pedido?')) return;
-  const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
-  G.pedidosCom = G.pedidosCom.filter(x => String(x.id) !== String(pedId));
-  pmSave('comercial'); pcRender();
-  pmToast('Pedido eliminado');
-
-  if (!pmDB.disponible() || !p) return;
-  (async () => {
-    if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(()=>{});
-    if (!p._sbId) return; // nunca llegó a existir en Supabase
-    for (const l of (p.lineas||[])) {
-      if (l._sbId) await pmDB.hardDelete('pedido_lineas', l._sbId).catch(()=>{});
-    }
-    await pmDB.hardDelete('pedidos', p._sbId).catch(e => console.warn('[pmDB] pcDel error:', e.message));
-  })();
-}
+// Ya no se borra: «eliminar» pasa a ANULAR (queda el número, el motivo y la fecha).
+function pcDel(pedId) { return pvAnular('com', pedId); }
