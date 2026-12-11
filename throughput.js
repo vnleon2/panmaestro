@@ -9,7 +9,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const _thr = { desde: '', hasta: '', atajo: 'mes', datos: null, cargando: 0 };
-const THR_TVC = ['5101', '5103', '5104'];            // materia prima comprada, costo de ventas, mermas
+const THR_TVC = ['5101', '5103', '5104', '5107'];     // compras previas al inventario, costo de ventas, mermas/diferencias, variación de precio
 const THR_OE_COSTO = ['5105', '5106'];               // mano de obra directa y carga fabril: son gasto operativo, no variables
 const THR_INV = ['1301', '1302', '1303', '1304'];
 const THR_FIJOS = ['1501', '1502'];
@@ -150,7 +150,7 @@ function thrPintar() {
     <div class="card"><div class="ctitle">Throughput por semana</div>${sem.length ? sem.map(x => `<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0"><span style="width:92px">${pmFmtDate(x.k)}</span>
       <div style="flex:1;background:var(--bg3);border-radius:4px;height:14px"><div style="width:${Math.round(Math.abs(x.t) / maxT * 100)}%;height:14px;border-radius:4px;background:${x.t >= 0 ? verde : rojo}"></div></div>
       <span style="width:200px;text-align:right;font-family:'DM Mono',monospace">${_thrM(x.t)} <span style="opacity:.6">(${_thrM(x.s)} − ${_thrM(x.tvc)})</span></span></div>`).join('') : '<div style="font-size:12px;opacity:.6">Sin movimientos en el período</div>'}</div>
-    <div style="font-size:11px;opacity:.7;margin-top:10px">Costos variables = compras de materia prima (cuenta 5101; luego, consumo real al activar inventarios). Mano de obra y carga fabril son gasto operativo, como pide Goldratt. La donación es gasto de promoción (OE), no costo variable.</div>`;
+    <div style="font-size:11px;opacity:.7;margin-top:10px">Costos variables = materia prima de lo vendido (costo de ventas 5103), mermas y diferencias (5104), variación de precio (5107) y las compras previas al 8 dic (5101); las compras actuales van a inventario y no son costo hasta que se venden. Mano de obra y carga fabril son gasto operativo, como pide Goldratt. La donación es gasto de promoción (OE), no costo variable.</div>`;
 }
 
 // ── KPI en el Dashboard ──
