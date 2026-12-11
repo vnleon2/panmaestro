@@ -47,7 +47,8 @@ function contAsientos(movs, manuales) {
     const inv = m.tipo === 'venta' && m.monto < 0;
     // Caja (1101 efectivo) o Bancos/SINPE (1102) según cómo se cobró o pagó; sin dato → SINPE
     const cj = String(m.met || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
-    const dB = mp.debe === '1101' ? cj : mp.debe, hB = mp.haber === '1101' ? cj : mp.haber;
+    let dB = mp.debe === '1101' ? cj : mp.debe; const hB = mp.haber === '1101' ? cj : mp.haber;
+    if (m.tipo === 'gasto' && String(m.cat || '').toLowerCase() === 'servicios') dB = '5106';   // servicios de fábrica (luz, agua, internet, alquiler…) = carga fabril real
     out.push(inv ? { f: m.f, det: m.det, tipo: m.tipo, debe: '4901', haber: cj, monto } : { f: m.f, det: m.det, tipo: m.tipo, debe: dB, haber: hB, monto });
   });
   return out;
@@ -226,38 +227,45 @@ async function contCargarBal() {
 }
 
 // ── Inventarios (etapa 4) ──
-// Desde INV_ARRANQUE la compra de materia prima ya NO es gasto: entra a inventario (1301) a costo estándar; la diferencia contra lo pagado va a 5107.
-//   compra       → Debe 1301 / Haber caja·banco (lo pagado) · variación de precio a 5107
+// COSTEO ESTÁNDAR. Desde INV_ARRANQUE la compra de materia prima ya NO es gasto: entra a inventario (1301) a cantidad × estándar del TRIMESTRE
+// (pres_precio_mp; si no hay, el precio del maestro). Toda la diferencia contra lo pagado va a 5107 y es parte del costo de ventas.
+//   compra       → Debe 1301 (cant. × estándar) / Haber caja·banco (lo pagado) · variación de precio a 5107 (+ desfavorable, − favorable)
 //   consumo OP   → Debe 1302 En proceso / Haber 1301 (g × costo estándar del ingrediente)
-//   OP terminada → Debe 1303 Producto terminado / Haber 1302 (costo estándar de la OP: materiales); la diferencia contra lo consumido va a 5104
-//   pedido entregado → Debe 5103 Costo de ventas / Haber 1303 (costo estándar unitario de la OP más reciente); si la línea es donación → Debe 6103
-//   ajuste ± / devolución a proveedor → 5104 / 5107 contra 1301 · mano de obra y carga fabril NO se inventarían (son gasto operativo, Goldratt)
+//   OP terminada → Debe 1303 Producto terminado / Haber 1302 (costo estándar de materiales de la OP); la diferencia contra lo consumido va a 5104
+//                  + conversión estándar (módulo Costos): Debe 1303 / Haber 5115 MOD aplicada y 5116 CIF aplicada (unidades × estándar por pieza)
+//   MOD y CIF reales: sueldo → 5105 · servicios → 5106 · depreciación mensual → 5109 (contra 1590). La diferencia real − aplicada queda en 5105/5106/5109
+//   pedido entregado → Debe 5103 (materiales) + 5108 (conversión estándar) / Haber 1303, a la cantidad REAL vendida; donación → 6103 (+ 5108 la conversión)
+//   ajuste ± / devolución a proveedor → 5104 / 5107 contra 1301
+//   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107 y el neto de 5105/5106/5109 − aplicado 5115/5116)
 function contInvAsientos(d, arranque) {
   const out = [], R = n => Math.round(n * 100) / 100;
-  const ing = {}; (d.ings || []).forEach(i => { ing[i.id] = (i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0; });
+  const ing = {}; (d.ings || []).forEach(i => { ing[i.id] = i; });
+  const cpgM = i => (i && i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0;
+  // estándar vigente del trimestre de la fecha (₡/g): precio fijado para el trimestre; si no hay, el último anterior y, si tampoco, el del maestro
+  const stdG = (id, f) => { const i = ing[id]; if (!i) return 0; if (d.pidx && typeof pppBuscarPrecio === 'function') return pppBuscarPrecio(d.pidx, i.nombre, String(f).slice(0, 7), cpgM(i)).cpg || 0; return cpgM(i); };
   const prod = {}; (d.prods || []).forEach(p => { prod[p.id] = p; });
   const docs = {}; (d.docs || []).forEach(x => { docs[x.id] = x; });
   const cajaDe = x => String(x.metodo_pago || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
   const ops = (d.ops || []).filter(o => o.estado !== 'anulada');
   const consumoOP = {};   // OP → valor de lo realmente consumido
-  const lineasVal = l => (Number(l.cantidad_g) || 0) * (l.item_tipo === 'ingrediente' ? (ing[l.item_id] || 0) : 0);
+  const lineasVal = (l, f) => (Number(l.cantidad_g) || 0) * (l.item_tipo === 'ingrediente' ? stdG(l.item_id, f) : 0);
   const porDoc = {}; (d.lineas || []).forEach(l => { (porDoc[l.doc_id] = porDoc[l.doc_id] || []).push(l); });
   (d.docs || []).forEach(x => {
     if (x.anulado || String(x.fecha) < arranque) return;
     const f = String(x.fecha).slice(0, 10), ls = porDoc[x.id] || [];
     if (x.tipo === 'compra') {
-      const std = ls.reduce((s, l) => s + lineasVal(l), 0), real = ls.reduce((s, l) => s + (Number(l.costo_real_total) || 0), 0), cj = cajaDe(x);
+      const std = ls.reduce((s, l) => s + lineasVal(l, f), 0), real = ls.reduce((s, l) => s + (Number(l.costo_real_total) || 0), 0), cj = cajaDe(x);
       const det = x.numero + ' · ' + [x.proveedor, x.factura ? 'fact. ' + x.factura : ''].filter(Boolean).join(' · ');
       if (Math.min(std, real) > 0) out.push({ f, tipo: 'directo', det: 'Compra ' + det, debe: '1301', haber: cj, monto: R(Math.min(std, real)) });
       if (real > std) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '5107', haber: cj, monto: R(real - std) });
       else if (std > real) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '1301', haber: '5107', monto: R(std - real) });
     } else if (x.tipo === 'devolucion') {
-      const v = ls.reduce((s, l) => s + lineasVal(l), 0); if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución a proveedor ' + x.numero, debe: '5107', haber: '1301', monto: R(v) });
+      const v = ls.reduce((s, l) => s + lineasVal(l, f), 0); if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución a proveedor ' + x.numero, debe: '5107', haber: '1301', monto: R(v) });
     } else if (x.tipo === 'consumo') {
-      const v = ls.reduce((s, l) => s + lineasVal(l), 0);
+      const v = ls.reduce((s, l) => s + lineasVal(l, f), 0);
       if (v > 0) { out.push({ f, tipo: 'directo', det: 'Consumo ' + (x.origen_ref || x.numero), debe: '1302', haber: '1301', monto: R(v) }); consumoOP[x.origen_ref] = (consumoOP[x.origen_ref] || 0) + v; }
     } else if (x.tipo === 'ajuste') {
-      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l); if (!v) return;
+      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l, f); if (!v) return;
         out.push({ f, tipo: 'directo', det: 'Ajuste ' + x.numero + (x.concepto ? ' · ' + x.concepto : ''), debe: v > 0 ? '1301' : '5104', haber: v > 0 ? '5104' : '1301', monto: R(Math.abs(v)) }); });
     }
   });
@@ -265,30 +273,76 @@ function contInvAsientos(d, arranque) {
   const unitCosts = {};   // código de producto → [{f, c}] por fecha de terminación
   ops.filter(o => o.estado === 'terminada' && o.fecha_terminacion && String(o.fecha_terminacion) >= arranque).forEach(o => {
     const f = String(o.fecha_terminacion).slice(0, 10), std = Number(o.costo_std_total) || 0, un = Number(o.unidades_producidas) || Number(o.unidades) || 0;
-    if (std > 0) { out.push({ f, tipo: 'directo', det: 'OP terminada ' + o.numero + ' → producto terminado', debe: '1303', haber: '1302', monto: R(std) }); (unitCosts[o.producto_cod] = unitCosts[o.producto_cod] || []).push({ f, c: un > 0 ? std / un : 0 }); }
+    if (std > 0) {
+      out.push({ f, tipo: 'directo', det: 'OP terminada ' + o.numero + ' → producto terminado', debe: '1303', haber: '1302', monto: R(std) });
+      // conversión al estándar del módulo Costos: unidades producidas × estándar por pieza (mano de obra y carga fabril aplicadas)
+      const cv = (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };
+      if (un > 0 && cv.mod > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra aplicada (estándar) ' + o.numero, debe: '1303', haber: '5115', monto: R(un * cv.mod) });
+      if (un > 0 && cv.cif > 0) out.push({ f, tipo: 'directo', det: 'Carga fabril aplicada (estándar) ' + o.numero, debe: '1303', haber: '5116', monto: R(un * cv.cif) });
+      (unitCosts[o.producto_cod] = unitCosts[o.producto_cod] || []).push({ f, c: un > 0 ? std / un : 0, k: un > 0 ? cv.mod + cv.cif : 0 });
+    }
     const cons = consumoOP[o.numero];
     if (cons != null && std > 0 && Math.abs(cons - std) >= 0.5) out.push({ f, tipo: 'directo', det: 'Diferencia de materiales ' + o.numero, debe: cons > std ? '5104' : '1302', haber: cons > std ? '1302' : '5104', monto: R(Math.abs(cons - std)) });
   });
   // Ventas entregadas → costo de ventas (o gasto de promoción si es donación)
-  const costoUn = (cod, f) => { const l = (unitCosts[cod] || []).slice().sort((a, b) => a.f.localeCompare(b.f)); if (!l.length) return 0; const antes = l.filter(x => x.f <= f); return (antes.length ? antes[antes.length - 1] : l[0]).c; };
+  const costoUn = (cod, f, campo) => { const l = (unitCosts[cod] || []).slice().sort((a, b) => a.f.localeCompare(b.f)); if (!l.length) return 0; const antes = l.filter(x => x.f <= f); return (antes.length ? antes[antes.length - 1] : l[0])[campo || 'c']; };
   const linPor = {}; (d.lins || []).forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
   (d.peds || []).forEach(p => {
     if (p.anulado) return;
     const st = String(p.status || '').toLowerCase(); if (!(st.includes('entregado') || st.includes('pagado'))) return;
     const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10); if (f < arranque) return;
-    let cv = 0, cd = 0;
-    (linPor[p.id] || []).forEach(l => { const pr = prod[l.producto_id]; if (!pr) return; const v = costoUn(pr.codigo, f) * (Number(l.cantidad) || 1); if (l.donacion) cd += v; else cv += v; });
+    let cv = 0, cd = 0, kv = 0, kd = 0;   // materiales y conversión (vendido / donado), a cantidad real × estándar
+    (linPor[p.id] || []).forEach(l => { const pr = prod[l.producto_id]; if (!pr) return; const q = Number(l.cantidad) || 1, v = costoUn(pr.codigo, f) * q, k = costoUn(pr.codigo, f, 'k') * q; if (l.donacion) { cd += v; kd += k; } else { cv += v; kv += k; } });
     const det = ' ' + (p.numero_pedido || '') + ' · ' + (p.cliente_nom || '');
-    if (cv > 0) out.push({ f, tipo: 'directo', det: 'Costo de ventas' + det, debe: '5103', haber: '1303', monto: R(cv) });
+    if (cv > 0) out.push({ f, tipo: 'directo', det: 'Costo de ventas (materiales)' + det, debe: '5103', haber: '1303', monto: R(cv) });
+    if (kv > 0) out.push({ f, tipo: 'directo', det: 'Costo de ventas (conversión estándar)' + det, debe: '5108', haber: '1303', monto: R(kv) });
     if (cd > 0) out.push({ f, tipo: 'directo', det: 'Donación' + det, debe: '6103', haber: '1303', monto: R(cd) });
+    if (kd > 0) out.push({ f, tipo: 'directo', det: 'Donación · conversión estándar' + det, debe: '5108', haber: '1303', monto: R(kd) });
   });
   return out;
+}
+// Depreciación mensual de los activos (módulo Costos · cost_activos): Debe 5109 Depreciación de fábrica / Haber 1590, al cierre de cada mes ya terminado
+// (línea recta: (costo − valor residual) ÷ vida útil), desde el mes de arranque de la contabilidad. Es parte de la carga fabril real.
+function contDepAsientos(activos, hoy) {
+  const out = [], R = n => Math.round(n * 100) / 100;
+  const ult = (y, m) => new Date(y, m, 0).getDate();   // m de 1 a 12
+  (activos || []).forEach(a => {
+    if (a.activo === false) return;
+    const costo = Number(a.costo) || 0, res = Number(a.valor_residual) || 0, vida = Number(a.vida_util_meses) || 0; if (!(costo > res) || !(vida > 0)) return;
+    const cuota = (costo - res) / vida;
+    let ym = String(a.inicio || CONT_ARRANQUE).slice(0, 7); if (ym < CONT_ARRANQUE.slice(0, 7)) ym = CONT_ARRANQUE.slice(0, 7);
+    let n = 0, y = +ym.slice(0, 4), m = +ym.slice(5, 7);
+    // meses ya transcurridos antes del arranque cuentan para la vida útil restante solo si el activo inició antes (se asume apertura a valor de compra: no se retroactivan)
+    for (; n < vida; n++) {
+      const f = y + '-' + String(m).padStart(2, '0') + '-' + String(ult(y, m)).padStart(2, '0');
+      if (f > hoy) break;
+      out.push({ f, tipo: 'directo', det: 'Depreciación ' + y + '-' + String(m).padStart(2, '0') + ' · ' + (a.nombre || ''), debe: '5109', haber: '1590', monto: R(cuota) });
+      m++; if (m > 12) { m = 1; y++; }
+    }
+  });
+  return out;
+}
+// Estándar de conversión por pieza (mano de obra y carga fabril) del módulo Costos, para el período elegido allí. Si no se puede calcular, queda vacío y se avisa.
+async function contConversion() {
+  _cont.conv = {}; _cont.avisoConv = '';
+  try {
+    if (typeof cstUnCalcular !== 'function' || typeof _cstGbAsegurar !== 'function') { _cont.avisoConv = 'El módulo de Costos no está cargado'; return; }
+    if (!(await _cstGbAsegurar()) || !(await cstBudAsegurarCostos())) { _cont.avisoConv = 'Costos no está listo (falta su SQL)'; return; }
+    await cstBudCargarDatos(); await cstGbCargarDatos(); await cstEmpCargarMaestros();
+    if (typeof cstTasCargar === 'function') await cstTasCargar();
+    const r = cstUnCalcular(); if (!r) { _cont.avisoConv = 'No hay un período de costos elegido'; return; }
+    r.filas.forEach(f => { if (f.mod != null && f.fija != null && f.vari != null) _cont.conv[f.p.codigo] = { mod: f.mod, cif: f.fija + f.vari }; });
+  } catch (e) { _cont.avisoConv = 'No se pudo leer Costos: ' + e.message; console.warn('[contConversion]', e); }
 }
 async function contInventarios() {
   const arr = (typeof INV_ARRANQUE === 'string') ? INV_ARRANQUE : '2026-12-08';
   // lo que antes de INV_ARRANQUE se compró sigue siendo gasto (5101); desde ahí, la compra va a inventario
   _cont.movs = _cont.movs.filter(m => !(m.tipo === 'compra' && !m.manual && m.f >= arr));
-  const [docs, lineas, ings, prods, ops] = await Promise.all([_cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('ingredientes', 'created_at'), _cajTodo('productos_terminados', 'created_at'), _cajTodo('op_ordenes', 'created_at')]);
+  const [docs, lineas, ings, prods, ops, pres, activos] = await Promise.all([_cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('ingredientes', 'created_at'), _cajTodo('productos_terminados', 'created_at'), _cajTodo('op_ordenes', 'created_at'),
+    _cajTodo('pres_precio_mp', 'anio').catch(() => []), _cajTodo('cost_activos', 'created_at').catch(() => [])]);
+  const pidx = (typeof pppIndexarPrecios === 'function') ? pppIndexarPrecios(pres) : null;
+  await contConversion();
   const pd = _cont.pd || { peds: [], lins: [] };
-  contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins }, arr).forEach(a => _cont.movs.push(a));
+  contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv }, arr).forEach(a => _cont.movs.push(a));
+  contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
 }

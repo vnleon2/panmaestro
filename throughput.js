@@ -39,7 +39,9 @@ function thrCalc(asientos, cuentas, activos, desde, hasta) {
     reserva += ((Number(x.costo) || 0) - (Number(x.valor_residual) || 0)) / Number(x.vida_util_meses) * (dd / 30.4375);
   });
   reserva = Math.round(reserva);
-  const inv = THR_INV.reduce((s, c) => s + saldoD(hastaH, c), 0);
+  // Goldratt: el inventario vale solo materiales. Lo que la contabilidad estándar le sumó de mano de obra y carga fabril aplicadas (5115/5116, menos lo ya llevado a 5108) se descuenta.
+  const convInv = -(saldoD(hastaH, '5115') + saldoD(hastaH, '5116') + saldoD(hastaH, '5108'));
+  const inv = THR_INV.reduce((s, c) => s + saldoD(hastaH, c), 0) - convInv;
   const fijos = THR_FIJOS.reduce((s, c) => s + saldoD(hastaH, c), 0) + saldoD(hastaH, '1590');
   const I = inv + fijos;
   const UN = T - OE - reserva;
@@ -150,7 +152,7 @@ function thrPintar() {
     <div class="card"><div class="ctitle">Throughput por semana</div>${sem.length ? sem.map(x => `<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0"><span style="width:92px">${pmFmtDate(x.k)}</span>
       <div style="flex:1;background:var(--bg3);border-radius:4px;height:14px"><div style="width:${Math.round(Math.abs(x.t) / maxT * 100)}%;height:14px;border-radius:4px;background:${x.t >= 0 ? verde : rojo}"></div></div>
       <span style="width:200px;text-align:right;font-family:'DM Mono',monospace">${_thrM(x.t)} <span style="opacity:.6">(${_thrM(x.s)} − ${_thrM(x.tvc)})</span></span></div>`).join('') : '<div style="font-size:12px;opacity:.6">Sin movimientos en el período</div>'}</div>
-    <div style="font-size:11px;opacity:.7;margin-top:10px">Costos variables = materia prima de lo vendido (costo de ventas 5103), mermas y diferencias (5104), variación de precio (5107) y las compras previas al 8 dic (5101); las compras actuales van a inventario y no son costo hasta que se venden. Mano de obra y carga fabril son gasto operativo, como pide Goldratt. La donación es gasto de promoción (OE), no costo variable.</div>`;
+    <div style="font-size:11px;opacity:.7;margin-top:10px">Costos variables = materia prima de lo vendido (costo de ventas 5103), mermas y diferencias (5104), variación de precio (5107) y las compras previas al 8 dic (5101); las compras actuales van a inventario y no son costo hasta que se venden. Mano de obra y carga fabril son gasto operativo, como pide Goldratt: aquí cuentan lo realmente pagado (5105/5106), no lo aplicado al estándar (5108/5115/5116), y la depreciación va como reserva (no se cuenta dos veces con 5109). La donación es gasto de promoción (OE), no costo variable.</div>`;
 }
 
 // ── KPI en el Dashboard ──
