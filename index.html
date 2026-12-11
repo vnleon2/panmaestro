@@ -121,6 +121,7 @@
         <button class="ntab" data-tab="pg-cont-bal" onclick="showTab('pg-cont-bal');pmCloseNav()">⚖️ Balance de comprobación</button>
         <button class="ntab" onclick="contAbrir('er');pmCloseNav()">📈 Estado de resultados</button>
         <button class="ntab" onclick="contAbrir('bg');pmCloseNav()">🏦 Balance general</button>
+        <button class="ntab" data-tab="pg-cont-nom" onclick="showTab('pg-cont-nom');pmCloseNav()">🧾 Nómina y beneficios</button>
         <div class="pres-box">
           <div class="pres-box-h">💲 Módulo de presupuesto <span>en secuencia · consulta</span></div>
           <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()"><span class="pres-n">1</span> 🗂 Presupuesto maestro</button>
@@ -2493,6 +2494,13 @@
   <div id="contbal-root"></div>
 </div>
 
+<!-- ═══ 💲 Contabilidad · Nómina y beneficios ═══ -->
+<div class="page" id="pg-cont-nom">
+  <div class="pg-title">🧾 Nómina y beneficios</div>
+  <div class="pg-sub">Pago de sueldo y provisión de beneficios con documento numerado; se reparte solo a mano de obra, carga fabril, ventas, mercadeo y administración — se puede modificar y anular</div>
+  <div id="contnom-root"></div>
+</div>
+
 <!-- ═══ 💲 Finanzas · Throughput (solo lectura) ═══ -->
 <div class="page" id="pg-throughput">
   <div class="pg-title">📈 Throughput</div>
@@ -2881,8 +2889,9 @@
 <script src="cierre_mes.js?v=20261201a"></script>
 <script src="listado_produccion.js?v=20261205a"></script>
 <script src="costos_compras.js?v=20261209b"></script>
-<script src="caja.js?v=20261211c"></script>
-<script src="contabilidad.js?v=20261211j"></script>
+<script src="caja.js?v=20261211d"></script>
+<script src="contabilidad.js?v=20261211k"></script>
+<script src="contab_nomina.js?v=20261211a"></script>
 <script src="throughput.js?v=20261211c"></script>
 <script src="costos_gasbud.js?v=20261209a"></script>
 <script src="costos_resbud.js?v=20261209d"></script>

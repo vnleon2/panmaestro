@@ -456,4 +456,7 @@ async function contInventarios() {
   const pd = _cont.pd || { peds: [], lins: [] };
   contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv }, arr).forEach(a => _cont.movs.push(a));
   contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
+  // Nómina y pago de beneficios (documentos con número): asientos armados con tránsito y distribución automática
+  try { const nom = (await pmDB.get('cont_nomina')) || []; nom.forEach(d => { if (String(d.fecha).slice(0, 10) >= CONT_ARRANQUE) cnmAsientos(d).forEach(a => _cont.movs.push(a)); }); }
+  catch (e) { console.warn('[contNomina]', e.message); }
 }
