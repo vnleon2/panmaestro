@@ -16,6 +16,7 @@ let _mfrBorr = {};        // borrador: 'producto_id|AAAA-MM' → unidades
 let _mfrFalta = false;    // faltan las tablas (no se corrió el SQL)
 let _mfrFil = { desde: '', hasta: '', q: '' };
 let _mfrDet = null;       // { rev, lineas } de la revisión abierta
+let _mfrExc = '';         // motivo de la EXCEPCIÓN EJECUTIVA activa (descongela solo el mes siguiente al actual); '' = sin excepción
 
 const _MFR_POL_DEF = { meses_congelados: 2, tramos: [{ offset: 2, pct: 30 }, { offset: 3, pct: 80 }] };
 
@@ -31,6 +32,8 @@ function _mfrOffset(ym) {
 function mfrRegla(ym) {
   const off = _mfrOffset(ym), pol = _mfrP();
   if (off < 0) return { tipo: 'pasado' };
+  // Excepción ejecutiva: solo el mes siguiente al actual, con motivo, sin tope de %
+  if (_mfrExc && off === 1 && off < Number(pol.meses_congelados)) return { tipo: 'excepcion' };
   if (off < Number(pol.meses_congelados)) return { tipo: 'congelado' };
   const trs = (pol.tramos || []).map(t => ({ offset: Number(t.offset), pct: Number(t.pct) })).sort((a, b) => b.offset - a.offset);
   const maxOff = trs.length ? trs[0].offset : -1;
@@ -40,7 +43,7 @@ function mfrRegla(ym) {
 }
 function mfrEtiqueta(ym) {
   const r = mfrRegla(ym);
-  return r.tipo === 'pasado' ? 'real' : r.tipo === 'congelado' ? '🔒 congelado' : r.tipo === 'tramo' ? '±' + r.pct + ' %' : 'libre';
+  return r.tipo === 'pasado' ? 'real' : r.tipo === 'excepcion' ? '🔓 excepción' : r.tipo === 'congelado' ? '🔒 congelado' : r.tipo === 'tramo' ? '±' + r.pct + ' %' : 'libre';
 }
 
 // Lo vigente de una celda (sin el borrador): fila del forecast o budget
@@ -64,6 +67,7 @@ function mfrCheck(pid, ym, nuevo) {
   if (Math.abs(nuevo - base) < 0.005) return null;
   const r = mfrRegla(ym);
   if (r.tipo === 'pasado') return 'Ese mes ya pasó';
+  if (r.tipo === 'excepcion') return null;
   if (r.tipo === 'congelado') return 'Mes congelado: no se toca';
   if (r.tipo === 'tramo') {
     const g = mfrRango(pid, ym);
@@ -118,6 +122,7 @@ function mfrCelda(p, ym, CEL) {
     return `<td style="${CEL};background:#F1F5F9" title="${tip}"><input type="number" value="${sh}" disabled style="${_mfrCssInput('', 'opacity:.6;cursor:not-allowed;' + (corr ? 'font-weight:700' : ''))}"></td>`;
   }
   const g = mfrRango(p.id, ym);
+  if (r.tipo === 'excepcion') tip += ' · 🔓 Excepción ejecutiva: sin tope de %';
   if (g) tip += ` · Permitido: ${_cstNum(g.min, 0)} a ${_cstNum(g.max, 0)} (±${g.pct} %)`;
   const st = _mfrEstiloCelda(p.id, ym);
   if (st.tip) tip += ' · ' + st.tip;
@@ -163,16 +168,38 @@ function mfrBarra() {
   const cercas = `<div style="font-size:12px"><b>Cercas de tiempo hoy:</b> ${partes.join(' · ')}. <span style="color:var(--cream2)">Se revisa desde ${m(cong)}; el % es por pan y por mes contra lo vigente.</span></div>`;
   if (_mfrFalta) { el.innerHTML = `<div class="card" style="border-color:#B45309"><b>Falta correr sql_mps_forecast_revisiones.sql</b> en Supabase para poder emitir revisiones.</div>`; return; }
   const n = Object.keys(_mfrBorr).length, malos = _mfrErrores().length;
+  const mesExc = _cstBudMesTxt(_cstBudSumarMes(hoy, 1));
+  const exc = cong >= 2
+    ? (_mfrExc
+      ? `<span style="font-size:12px;color:#B45309" title="${pmEsc(_mfrExc)}">🔓 <b>Excepción ejecutiva:</b> ${mesExc} abierto sin tope de %</span><button class="btn btn-out btn-sm" onclick="mfrQuitarExc()">Quitar excepción</button>`
+      : `<button class="btn btn-out btn-sm" onclick="mfrExcepcion()" title="Abre solo ${mesExc} (el mes siguiente al actual) para esta revisión, con motivo obligatorio. Queda marcada en la revisión.">🔓 Excepción ejecutiva</button>`)
+    : '';
   const accion = n
     ? `<span style="font-size:12px;${malos ? 'color:var(--red)' : ''}"><b>Borrador:</b> ${n} cambio${n === 1 ? '' : 's'}${malos ? ` · ${malos} fuera de las cercas (en rojo)` : ''}</span>
        <button class="btn btn-sm" ${malos ? 'disabled' : ''} onclick="mfrEmitir()">📝 Emitir revisión</button>
        <button class="btn btn-out btn-sm" onclick="mfrDescartar()">Descartar borrador</button>`
     : '<span style="font-size:12px;color:var(--cream2)">Escribe las nuevas cantidades en la matriz: se juntan en un borrador que se emite como una revisión numerada.</span>';
-  el.innerHTML = `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${cercas}<span style="flex:1"></span>${accion}</div>`;
+  el.innerHTML = `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${cercas}<span style="flex:1"></span>${exc}${accion}</div>`;
+}
+function mfrExcepcion() {
+  const mes = _cstBudMesTxt(_cstBudSumarMes(_mpfHoy(), 1));
+  const motivo = prompt('EXCEPCIÓN EJECUTIVA: se abre ' + mes + ' (el mes siguiente al actual, normalmente congelado) para los cambios de este borrador, sin tope de %.\nQueda marcada en la revisión con este motivo.\n\nMotivo (obligatorio):', '');
+  if (motivo === null) return;
+  if (!motivo.trim()) { pmToast('Escribe el motivo de la excepción', 'err'); return; }
+  _mfrExc = motivo.trim();
+  mpfRender();
+}
+function mfrQuitarExc() {
+  const ym = _cstBudSumarMes(_mpfHoy(), 1);
+  const lista = Object.keys(_mfrBorr).filter(k => k.endsWith('|' + ym));
+  if (lista.length && !confirm('Se quitan también los ' + lista.length + ' cambio(s) del borrador en ' + _cstBudMesTxt(ym) + '. ¿Seguir?')) return;
+  lista.forEach(k => { delete _mfrBorr[k]; });
+  _mfrExc = '';
+  mpfRender();
 }
 function mfrDescartar() {
-  if (Object.keys(_mfrBorr).length && !confirm('Se descartan todos los cambios del borrador. ¿Seguir?')) return;
-  _mfrBorr = {};
+  if ((Object.keys(_mfrBorr).length || _mfrExc) && !confirm('Se descartan todos los cambios del borrador. ¿Seguir?')) return;
+  _mfrBorr = {}; _mfrExc = '';
   mpfRender();
 }
 async function mfrEmitir() {
@@ -183,9 +210,9 @@ async function mfrEmitir() {
   if (nota === null) return;
   const lineas = ks.map(k => { const i = k.indexOf('|'); return { mes: k.slice(i + 1) + '-01', producto_id: k.slice(0, i), unidades: _mfrBorr[k] }; });
   try {
-    const r = await pmDB.rpc('mps_forecast_revisar', { p_nota: nota.trim() || null, p_lineas: lineas });
+    const r = await pmDB.rpc('mps_forecast_revisar', { p_nota: nota.trim() || null, p_lineas: lineas, p_excepcion_motivo: _mfrExc || null });
     const res = Array.isArray(r) ? r[0] : r;
-    _mfrBorr = {};
+    _mfrBorr = {}; _mfrExc = '';
     pmToast(`Revisión ${res && res.numero ? res.numero : ''} emitida (${lineas.length} cambio${lineas.length === 1 ? '' : 's'}) ✓`);
     await mpfCargar();
   } catch (e) {
@@ -208,7 +235,7 @@ function mfrListaRender() {
     <td style="${TD};font-weight:700">${pmEsc(r.numero)}</td><td style="${TD}">${_mfrFecha(r.fecha)}</td>
     <td style="${TD}">${_cstBudMesTxt(String(r.mes_base).slice(0, 7))}</td>
     <td style="${TD};text-align:right">${_mfrCuentas[r.id] || 0}</td>
-    <td style="${TD}">${pmEsc(r.nota || '')}${r.anulada ? `<br><span style="color:var(--red)">ANULADA${r.anulada_motivo ? ': ' + pmEsc(r.anulada_motivo) : ''}</span>` : ''}</td>
+    <td style="${TD}">${pmEsc(r.nota || '')}${r.excepcion ? `<br><span style="color:#B45309">🔓 EXCEPCIÓN EJECUTIVA${r.excepcion_motivo ? ': ' + pmEsc(r.excepcion_motivo) : ''}</span>` : ''}${r.anulada ? `<br><span style="color:var(--red)">ANULADA${r.anulada_motivo ? ': ' + pmEsc(r.anulada_motivo) : ''}</span>` : ''}</td>
     <td style="${TD};white-space:nowrap">
       <button class="btn btn-out btn-sm" onclick="mfrVer('${r.id}')">Ver</button>
       ${r.anulada ? '' : `<button class="btn btn-out btn-sm" onclick="mfrEditarNota('${r.id}')">Nota</button>`}
@@ -257,6 +284,7 @@ function mfrDetalleRender() {
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${pmEsc(rev.numero)}</b><span style="font-size:12px">${_mfrFecha(rev.fecha)} · ${lineas.length} cambios · ${sum > 0 ? '+' : ''}${num(sum)} unidades en total${rev.anulada ? ' · <span style="color:var(--red)">ANULADA</span>' : ''}</span>
       <span style="flex:1"></span>${pmOrdenSelHTML('matriz', 'nombre', 'mfrOrden')}<button class="btn btn-out btn-sm" onclick="mfrCerrarDetalle()">Cerrar</button></div>
     ${rev.nota ? `<div style="font-size:12px;margin:4px 0">${pmEsc(rev.nota)}</div>` : ''}
+    ${rev.excepcion ? `<div style="font-size:12px;margin:4px 0;color:#B45309">🔓 Excepción ejecutiva${rev.excepcion_motivo ? ': ' + pmEsc(rev.excepcion_motivo) : ''}</div>` : ''}
     <table style="border-collapse:collapse;width:100%;margin-top:6px"><thead><tr style="${_MPF_HEAD}"><th style="${TD};text-align:left">Pan</th><th style="${TD};text-align:left">Mes</th>
       <th style="${TD};text-align:right">Antes</th><th style="${TD};text-align:right">Después</th><th style="${TD};text-align:right">Diferencia</th><th style="${TD};text-align:right">%</th></tr></thead><tbody>${cuerpo}</tbody></table></div>`;
 }
