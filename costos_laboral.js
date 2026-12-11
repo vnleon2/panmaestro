@@ -212,7 +212,7 @@ function cstLabResumen() {
   const per = _cstPerActual();
   const meses = per ? Number(per.meses) : 1;
   const porDepto = {};
-  const tot = { MOD: 0, MOI: 0, GASTO: 0, OCIOSA: 0, sinAsignar: 0, hh: 0 };
+  const tot = { MOD: 0, MOI: 0, GASTO: 0, OCIOSA: 0, sinAsignar: 0, hh: 0, contrMonto: 0, contrParte: 0 };   // contr*: lo cargado y lo repartido de la nómina contratada
   const avisos = [];
   const porColab = {};
   _cstLineas.forEach(l => { porColab[l.colaborador_id] = (porColab[l.colaborador_id] || 0) + Number(l.monto); });
@@ -226,14 +226,17 @@ function cstLabResumen() {
       avisos.push(`${nombre}: no tiene reparto de tiempo — su costo no se asigna a ningún departamento`);
       return;
     }
+    if (cstEsContratada(c)) tot.contrMonto += monto;
     if (!_cstRepartoOk(colId)) avisos.push(`${nombre}: el reparto de tiempo suma ${_cstFmtPct(cstRepartoSuma(colId))}, no 100 %`);
     rep.forEach(r => {
       const d = _cstDeps.find(x => x.id === r.depto_id);
       if (!d) return;
-      if (!porDepto[d.id]) porDepto[d.id] = { depto: d, costo: 0, hh: 0 };
+      if (!porDepto[d.id]) porDepto[d.id] = { depto: d, costo: 0, costoPropia: 0, hh: 0 };
       const parte = cstParteColab(c, monto / meses, r.pct, d.tipo) * meses;   // propia: costo × % · contratada: tarifa por hora × horas del reparto (sin ocioso)
       const hh = cstHHDepto(c, r) * meses;
       porDepto[d.id].costo += parte;
+      if (!cstEsContratada(c)) porDepto[d.id].costoPropia += parte;   // la nómina propia se distribuye completa; la contratada solo cuenta como MOD
+      else tot.contrParte += parte;
       porDepto[d.id].hh += hh;
       tot[cstTratamiento(d.tipo)] += parte;
       tot.hh += hh;
