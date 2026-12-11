@@ -44,7 +44,7 @@ async function cajCargarTodo() {
       const cub = Math.min(t, rem[v.pedido_id]); rem[v.pedido_id] -= cub; t -= cub;
       aplic.push({ f, tipo: 'aplic', det: 'Venta cubierta por cobros anteriores · ' + (v.cliente_nom || ''), monto: cub });
     }
-    if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t, met: v.metodo_pago });
+    if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t, met: v.metodo_pago, vid: v.id, notas: v.notas });
   });
   gas.forEach(g => { if (g.categoria === 'Promoción (donación)') return;   // donación = gasto de promoción, no sale plata de Caja
     const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0), met: g.metodo_pago }); });
