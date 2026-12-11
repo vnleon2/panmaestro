@@ -441,14 +441,15 @@ function _pppHtmlRev() {
     return `<div class="item-row" style="align-items:flex-start;${r.anulada ? 'opacity:.55' : ''}">
       <div style="width:42px;font-weight:700">V${r.version}</div>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:600">${tag} · ${_pppFecha(r.fecha)} · rige desde ${_pppMesTxt(r.rige_desde)} ${r.anulada ? '<span style="color:#B91C1C;font-size:11px">ANULADA</span>' : ''}</div>
+        <div style="font-weight:600">${tag} · ${_pppFecha(r.fecha)} · rige desde ${_pppMesTxt(r.rige_desde)} ${r.anulada ? '<span style="color:#B91C1C;font-size:11px">ANULADA</span>' : r.estado === 'aprobada' ? '<span style="color:var(--green,#22A06B);font-size:11px">✅ APROBADA · congelada' + (r.aprobada_en ? ' el ' + _pppFecha(String(r.aprobada_en).slice(0, 10)) : '') + '</span>' : r.estado === 'reemplazada' ? '<span style="font-size:11px;opacity:.7">Reemplazada por una versión posterior</span>' : '<span style="color:#B45309;font-size:11px">Borrador (sin aprobar)</span>'}</div>
         <div style="font-size:11px;color:var(--cream2)">${(r.componentes || []).length ? pmEsc((r.componentes || []).join(' · ')) : 'Presupuesto completo'}</div>
         ${r.nota ? `<div style="font-size:12px;margin-top:2px">${pmEsc(r.nota)}</div>` : ''}
         ${r.anulada && r.motivo_anulacion ? `<div style="font-size:11px;color:#B91C1C">Motivo: ${pmEsc(r.motivo_anulacion)}</div>` : ''}
         ${_pppEstadoCorrida(r)}
       </div>
       ${r.anulada || _pppSinCorrida || _pppCorridas.some(c => c.revision_id === r.id) ? '' : `<button class="btn btn-gold btn-sm" ${_pppGenerando ? 'disabled' : ''} onclick="pppGuardarCorridaDe('${r.id}')">Guardar corrida</button>`}
-      ${r.anulada ? '' : `<button class="btn btn-out btn-sm" onclick="pppAnularRev('${r.id}')">Anular</button>`}
+      ${r.anulada || r.estado !== 'borrador' || _pppSinCorrida || !_pppCorridas.some(c => c.revision_id === r.id) ? '' : `<button class="btn btn-gold btn-sm" ${_pppGenerando ? 'disabled' : ''} onclick="pppAprobarRev('${r.id}')">✅ Aprobar</button>`}
+      ${r.anulada || r.estado === 'aprobada' ? '' : `<button class="btn btn-out btn-sm" onclick="pppAnularRev('${r.id}')">Anular</button>`}
     </div>`;
   }).join('') : `<div style="color:var(--cream2);font-size:12px;padding:8px">Todavía no hay versiones de ${_pppAnio}. Registra el presupuesto original (V1) cuando quede listo.</div>`;
 
@@ -541,9 +542,47 @@ function _pppEstadoCorrida(r) {
   return r.anulada ? '' : '<div style="font-size:11px;color:#B45309">Sin corrida guardada</div>';
 }
 
+// Aprobar una versión: congela la foto (ya inmutable), guarda el costo estándar por producto y las cifras de entrada
+// (período de Costos, nómina por modalidad, reparto, factores de distribución, precios por trimestre). El presupuesto de ventas y de gastos
+// del año queda bloqueado en la base hasta que se registre una budget review. Solo la última versión vigente del año se aprueba.
+async function pppAprobarRev(id) {
+  const rev = _pppRev.find(x => x.id === id), cor = rev && _pppCorridas.find(c => c.revision_id === id);
+  if (!rev || !cor || _pppGenerando) return;
+  if (rev.anulada || rev.estado !== 'borrador') { pmToast('Esa versión no se puede aprobar', 'err'); return; }
+  const ult = _pppRev.filter(r => Number(r.anio) === Number(rev.anio) && !r.anulada).reduce((m, r) => Math.max(m, Number(r.version) || 0), 0);
+  if (Number(rev.version) !== ult) { pmToast('Solo se aprueba la última versión vigente del año (V' + ult + ')', 'err'); return; }
+  _pppGenerando = true; pppRender();
+  try {
+    const e0 = await pppAsegurarCostos(); if (e0) throw new Error(e0);
+    const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
+    if (!per) throw new Error('Costos no tiene un período elegido');
+    if (!String(cor.periodo || '').startsWith(per.codigo + ' · v' + per.version)) throw new Error('La corrida se hizo con el período «' + cor.periodo + '» y en Costos está elegido «' + _cstPerTxt(per) + '». Elige el mismo período, o registra una budget review con el período correcto.');
+    if (per.estado !== 'aprobado') throw new Error('El período de Costos «' + _cstPerTxt(per) + '» está en ' + per.estado + ': apruébalo primero (nómina, estándares y factores deben estar aprobados).');
+    const un = cstUnCalcular(); if (!un) throw new Error('No se pudo calcular el costo estándar');
+    const incompletos = un.filas.filter(f => f.un > 0 && f.fabrica === null);
+    if (incompletos.length && !confirm('Hay ' + incompletos.length + ' producto(s) con presupuesto de ventas y sin costo estándar completo (' + incompletos.slice(0, 5).map(f => f.p.codigo).join(', ') + '…).\n¿Aprobar de todos modos?')) throw new Error('Aprobación cancelada');
+    const nota = prompt('Nota de la aprobación (opcional):', '') || null;
+    const [cols, rep] = await Promise.all([pmDB.get('cost_colaboradores'), pmDB.get('cost_colab_depto')]);
+    const nomina = (cols || []).filter(c => c.activo !== false).map(c => { let costo = null, tarifa = null; try { costo = cstCostoMesPorTrat(c); tarifa = cstEsContratada(c) ? cstTarifaHora(costo) : null; } catch (e) { /* ok */ }
+      return { codigo: c.codigo, nombre: c.nombre, modalidad: c.nomina_contratada ? 'contratada' : 'propia', costo_mes: costo, tarifa_hora: tarifa, reparto: (rep || []).filter(r => r.colaborador_id === c.id).map(r => ({ depto_id: r.depto_id, pct: r.pct_tiempo !== undefined ? r.pct_tiempo : r.pct })) }; });
+    const precios = {};
+    const pres = (await pmDB.get('pres_precio_mp', {}, '*&anio=eq.' + rev.anio + '&limit=5000')) || [];
+    pres.forEach(x => { precios['T' + x.trimestre] = (precios['T' + x.trimestre] || 0) + 1; });
+    await pmDB.insert('pres_corrida_insumo', { corrida_id: cor.id, periodo_costos: _cstPerTxt(per), estado_periodo: per.estado, nomina, factores: { tasa_gasto_kg: un.tasaKg, kg_normales: un.kgNormales, gasto_total: un.gastoTotal, origen: un.origen }, precios: { precios_por_trimestre: precios } }, false);
+    const filas = un.filas.map(f => ({ corrida_id: cor.id, producto_id: f.p.id, codigo: f.p.codigo || '', nombre: f.p.nombre || '', kg_pieza: f.kgPz, materiales: f.mat, empaque: f.emp, mod: f.mod, cif_fija: f.fija, cif_var: f.vari, gastos_periodo: f.gastos, fabrica: f.fabrica, total: f.total, unidades_anio: f.un }));
+    await _pppInsertarLotes('pres_corrida_std', filas);
+    const prev = _pppRev.find(r => Number(r.anio) === Number(rev.anio) && r.estado === 'aprobada' && !r.anulada);
+    if (prev) await pmDB.update('pres_revision', prev.id, { estado: 'reemplazada' });
+    await pmDB.update('pres_revision', rev.id, { estado: 'aprobada', aprobada_en: new Date().toISOString(), aprobada_nota: nota, periodo_costos: _cstPerTxt(per) });
+    pmToast('V' + rev.version + ' aprobada ✓ Presupuesto ' + rev.anio + ' congelado (' + filas.length + ' costos estándar guardados)');
+  } catch (e) { pmToast('No se aprobó: ' + e.message, 'err', 9000); }
+  finally { _pppGenerando = false; await pppCargarTodo(); pppRender(); }
+}
+
 async function pppAnularRev(id) {
   const r = _pppRev.find(x => x.id === id);
   if (!r) return;
+  if (r.estado === 'aprobada') { pmToast('V' + r.version + ' está aprobada y congelada: para cambiarla registra una budget review (nueva versión)', 'err', 7000); return; }
   const motivo = prompt('Anular la V' + r.version + ' de ' + r.anio + '. No se borra: conserva su número. Escribe el motivo:');
   if (!motivo || !motivo.trim()) return;
   try { await pmDB.update('pres_revision', id, { anulada: true, motivo_anulacion: motivo.trim() }); pmToast('Versión anulada'); await pppCargarTodo(); pppRender(); }

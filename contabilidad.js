@@ -387,7 +387,7 @@ function contInvAsientos(d, arranque) {
     if (std > 0) {
       out.push({ f, tipo: 'directo', det: 'OP terminada ' + o.numero + ' → producto terminado', debe: '1303', haber: '1302', monto: R(std) });
       // conversión al estándar del módulo Costos: unidades producidas × estándar por pieza (mano de obra y carga fabril aplicadas)
-      const cv = (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };
+      const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };   // el estándar del presupuesto aprobado del año manda; si no hay, el del período de Costos elegido
       if (un > 0 && cv.mod > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra aplicada (estándar) ' + o.numero, debe: '1303', haber: '5115', monto: R(un * cv.mod) });
       if (un > 0 && cv.cif > 0) out.push({ f, tipo: 'directo', det: 'Carga fabril aplicada (estándar) ' + o.numero, debe: '1303', haber: '5116', monto: R(un * cv.cif) });
       (unitCosts[o.producto_cod] = unitCosts[o.producto_cod] || []).push({ f, c: un > 0 ? std / un : 0, k: un > 0 ? cv.mod + cv.cif : 0 });
@@ -435,7 +435,14 @@ function contDepAsientos(activos, hoy) {
 }
 // Estándar de conversión por pieza (mano de obra y carga fabril) del módulo Costos, para el período elegido allí. Si no se puede calcular, queda vacío y se avisa.
 async function contConversion() {
-  _cont.conv = {}; _cont.avisoConv = '';
+  _cont.conv = {}; _cont.avisoConv = ''; _cont.convAprob = {};
+  try {   // estándar congelado de cada presupuesto aprobado (pres_corrida_std)
+    const revs = ((await pmDB.get('pres_revision', {}, '*&estado=eq.aprobada&anulada=eq.false&limit=50')) || []);
+    for (const rv of revs) { const cor = ((await pmDB.get('pres_corrida', {}, '*&revision_id=eq.' + rv.id + '&limit=1')) || [])[0]; if (!cor) continue;
+      const std = (await pmDB.get('pres_corrida_std', {}, '*&corrida_id=eq.' + cor.id + '&limit=2000')) || [], m = {};
+      std.forEach(x => { if (x.mod != null && x.cif_fija != null && x.cif_var != null) m[x.codigo] = { mod: Number(x.mod), cif: Number(x.cif_fija) + Number(x.cif_var) }; });
+      _cont.convAprob[String(rv.anio)] = m; }
+  } catch (e) { console.warn('[contConvAprob]', e.message); }
   try {
     if (typeof cstUnCalcular !== 'function' || typeof _cstGbAsegurar !== 'function') { _cont.avisoConv = 'El módulo de Costos no está cargado'; return; }
     if (!(await _cstGbAsegurar()) || !(await cstBudAsegurarCostos())) { _cont.avisoConv = 'Costos no está listo (falta su SQL)'; return; }
@@ -454,7 +461,7 @@ async function contInventarios() {
   const pidx = (typeof pppIndexarPrecios === 'function') ? pppIndexarPrecios(pres) : null;
   await contConversion();
   const pd = _cont.pd || { peds: [], lins: [] };
-  contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv }, arr).forEach(a => _cont.movs.push(a));
+  contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv, convAprob: _cont.convAprob }, arr).forEach(a => _cont.movs.push(a));
   contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
   // Nómina y pago de beneficios (documentos con número): asientos armados con tránsito y distribución automática
   try { const nom = (await pmDB.get('cont_nomina')) || []; nom.forEach(d => { if (String(d.fecha).slice(0, 10) >= CONT_ARRANQUE) cnmAsientos(d).forEach(a => _cont.movs.push(a)); }); }
