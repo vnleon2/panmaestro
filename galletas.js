@@ -260,6 +260,7 @@ function pgCard(p) {
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="pgToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="pgListo(${p.id})">✓ Listo</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('galleta', p) : ''}
+        <button class="btn btn-out btn-sm" title="Historial de cambios del pedido" onclick="pvHistorial('galleta',${p.id})">📜</button>
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pgImprimirPedido(${p.id})">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('galleta',${p.id})">🚫 Anular</button>
       </div>
@@ -393,6 +394,7 @@ async function pgChgSt(id, st) {
   if (!p) return;
   if (pvPagadoBloqueaCambio(p.status, st)) { pgRender(); return; }
   const prevSt = p.status;
+  pvLog('galleta', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('pedidos'); pgRender();
   if (pmDB.disponible()) {
     // Si el pedido aún se está guardando en el servidor, se espera (ver pan.js).
@@ -502,6 +504,7 @@ function pgAddLinea(pedId) {
   }
   cantEl.value = 1;
   cantEl.focus();
+  pvLog('galleta', ped, 'Línea agregada', pvNombreProd('galleta', pid) + ' ×' + cant);
   pmToast('Línea agregada ✓');
 
   // Supabase — agregar línea (FIX A2: antes esto no existía — pgAddLinea
@@ -577,6 +580,7 @@ function pgSaveLinea(pedId, lid) {
   if (!l) return;
   const cantNueva = pvCantValida(document.getElementById('eg-cant-' + lid).value);
   if (cantNueva === null) return;
+  const antesTxt = pvNombreProd('galleta', l.pid) + ' ×' + l.cant;
   const pidNuevo = document.getElementById('eg-pan-'  + lid).value;
   if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioGall(pidNuevo);   // solo se reprecia si cambia la galleta
   l.pid  = pidNuevo;
@@ -584,6 +588,7 @@ function pgSaveLinea(pedId, lid) {
   l.inst = document.getElementById('eg-inst-' + lid).value;
   pmSave('pedidos'); pgRender();
   setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; },20);
+  pvLog('galleta', ped, 'Línea editada', antesTxt + ' → ' + pvNombreProd('galleta', l.pid) + ' ×' + l.cant);
   pmToast('Línea actualizada ✓');
 
   // FIX: mismo patrón que ppSaveLinea — antes editar una línea de
@@ -630,6 +635,7 @@ function pgDelLinea(pedId, lid) {
   if (!p) return;
   if (pvPagadoNoEdita(p)) return;
   const l = p.lineas.find(x=>String(x.lid)===String(lid));
+  if (l) pvLog('galleta', p, 'Línea quitada', pvNombreProd('galleta', l.pid) + ' ×' + l.cant);
   p.lineas = p.lineas.filter(x=>String(x.lid)!==String(lid));
   pmSave('pedidos'); pgRender();
   setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; },20);

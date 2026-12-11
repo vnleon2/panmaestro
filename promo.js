@@ -634,8 +634,10 @@ async function prmCambiarEstado(nuevo) {
       return;
     }
     if (nuevo === 'anulado') {
-      if (!confirm('Anular este pedido? Sale de la planificación y del cobro.')) return;
-      await _prmSetEstado('anulado');
+      const motivo = prompt('Anular este pedido. No se borra: queda con su número y este motivo, y sale de la planificación y del cobro.\n\nMotivo de la anulación:');
+      if (motivo === null) return;
+      if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }
+      await _prmSetEstado('anulado', { anulado_motivo: motivo.trim(), anulado_at: new Date().toISOString() });
       return;
     }
     await _prmSetEstado(nuevo);   // producido / entregado
