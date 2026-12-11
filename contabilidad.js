@@ -15,14 +15,16 @@ const _contM = n => (typeof pmMoney === 'function' ? pmMoney(Math.round(n)) : '�
 
 async function contInit(vista) {
   _cont.vista = vista || 'bal';
-  const root = document.getElementById(_cont.vista === 'plan' ? 'contplan-root' : 'contbal-root'); if (!root) return;
+  const root = document.getElementById(_cont.vista === 'plan' ? 'contplan-root' : _cont.vista === 'ape' ? 'contape-root' : 'contbal-root'); if (!root) return;
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   const hoy = pmHoy();
   if (!_cont.desde) { _cont.desde = hoy.slice(0, 8) + '01'; _cont.hasta = hoy; }
   root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
   try {
     _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
-    if (_cont.vista === 'bal') {
+    if (_cont.vista === 'ape') {
+      _cont.manuales = (await pmDB.get('cont_asientos')) || [];
+    } else if (_cont.vista === 'bal') {
       if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
       // Donaciones (gastos de categoría «Promoción (donación)»): la Caja las salta; aquí entran como Debe 6103 / Haber 5102
       try { const dons = (await pmDB.get('gastos', {}, 'fecha,detalle,monto&categoria=eq.' + encodeURIComponent('Promoción (donación)') + '&limit=5000')) || [];
@@ -32,7 +34,7 @@ async function contInit(vista) {
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _contEsc(e.message) + '</div>'; return; }
   contRender();
 }
-function contRender() { if (_cont.vista === 'plan') contRenderPlan(); else contRenderBal(); }
+function contRender() { if (_cont.vista === 'plan') contRenderPlan(); else if (_cont.vista === 'ape') contRenderApe(); else contRenderBal(); }
 function contSet(k, v) { _cont[k] = v; contRender(); }
 const _contEstilo = `<style>.ct-t{border-collapse:collapse;width:100%;font-size:12px}.ct-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr);white-space:nowrap}.ct-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.ct-t th.l,.ct-t td.l{text-align:left}.ct-t tr.tot td{font-weight:700;border-top:2px solid var(--bdr)}.ct-off{opacity:.45}</style>`;
 
@@ -125,4 +127,60 @@ async function contAsientoAnular(id) {
   const motivo = prompt('Motivo de la anulación:'); if (!motivo) return;
   try { await pmDB.update('cont_asientos', id, { anulado: true, anulado_motivo: motivo }); pmToast('Asiento anulado'); await contInit('bal'); }
   catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+
+// ── Saldos de apertura (1 dic 2026) ──
+// Cada cuenta de balance (activo/pasivo) lleva su saldo inicial; la contrapartida es 3101 Capital y aportes.
+// Guardar crea asientos manuales de AJUSTE por la diferencia (no se borra nada; lo anterior sigue visible en Asientos).
+const CONT_ACREEDORAS = ['1590'];   // cuentas de activo con saldo acreedor (depreciación acumulada)
+function _contNormalHaber(c) { return c.tipo === 'pasivo' || CONT_ACREEDORAS.includes(c.codigo); }
+function contSaldoApertura(c) {
+  let s = 0;
+  (_cont.manuales || []).forEach(a => {
+    if (a.anulado || String(a.fecha).slice(0, 10) !== CONT_ARRANQUE || !/^Apertura/i.test(a.concepto || '')) return;
+    const m = Number(a.monto) || 0;
+    if (a.debe_codigo === c.codigo && a.haber_codigo === '3101') s += _contNormalHaber(c) ? -m : m;
+    if (a.haber_codigo === c.codigo && a.debe_codigo === '3101') s += _contNormalHaber(c) ? m : -m;
+  });
+  return s;
+}
+function contRenderApe() {
+  const root = document.getElementById('contape-root'); if (!root) return;
+  const cs = _cont.cuentas.filter(c => (c.tipo === 'activo' || c.tipo === 'pasivo') && c.activo).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'es', { numeric: true }));
+  const fila = c => `<tr><td class="l">${_contEsc(c.codigo)}</td><td class="l">${_contEsc(c.nombre)}</td><td class="l">${c.tipo === 'pasivo' ? 'Pasivo' : (_contNormalHaber(c) ? 'Activo (acreedora)' : 'Activo')}</td>
+    <td><input type="number" step="1" id="ape-${_contEsc(c.codigo)}" value="${Math.round(contSaldoApertura(c))}" oninput="contApeTotales()" style="width:130px;text-align:right"></td></tr>`;
+  root.innerHTML = _contEstilo + `<div class="card"><div class="ctitle">Saldos de apertura al ${_contEsc(CONT_ARRANQUE)}</div>
+    <div style="font-size:12px;opacity:.8;margin-bottom:8px">Escribe con cuánto arranca cada cuenta (en positivo, como saldo normal de la cuenta). La contrapartida es <b>3101 Capital y aportes</b>: es lo que tú pusiste en PanMaestro. El inventario arranca en cero y los equipos se llevan aparte, así que lo normal es llenar solo Caja, Bancos y, si aplica, Equipo y deudas.</div>
+    <div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th class="l">Naturaleza</th><th>Saldo inicial (₡)</th></tr></thead><tbody>${cs.map(fila).join('')}
+    <tr class="tot"><td class="l" colspan="3">Capital y aportes (3101) = activos − pasivos − depreciación acumulada</td><td id="ape-cap" style="text-align:right">—</td></tr></tbody></table></div>
+    <div style="margin-top:10px"><button class="btn btn-gold" onclick="contApeGuardar()">Guardar saldos de apertura</button></div>
+    <div style="font-size:11px;opacity:.7;margin-top:8px">Al guardar se crean asientos manuales de ajuste con fecha ${_contEsc(CONT_ARRANQUE)} por la diferencia contra lo que ya estaba (la apertura de caja de ₡20 000 ya cuenta). No se borra nada.</div></div>`;
+  contApeTotales();
+}
+function _contApeLeer() {
+  const out = {};
+  _cont.cuentas.filter(c => (c.tipo === 'activo' || c.tipo === 'pasivo') && c.activo).forEach(c => { const el = document.getElementById('ape-' + c.codigo); if (el) out[c.codigo] = { c, v: Number(el.value) || 0 }; });
+  return out;
+}
+function contApeTotales() {
+  const d = _contApeLeer(); let cap = 0;
+  Object.values(d).forEach(x => { cap += _contNormalHaber(x.c) ? -x.v : x.v; });
+  // activos suman; pasivos y depreciación acumulada restan
+  const el = document.getElementById('ape-cap'); if (el) el.textContent = _contM(cap);
+}
+async function contApeGuardar() {
+  const d = _contApeLeer(); let n = 0;
+  try {
+    for (const x of Object.values(d)) {
+      const dif = Math.round(x.v - contSaldoApertura(x.c)); if (!dif) continue;
+      // Saldo normal deudor: más saldo → Debe cuenta / Haber 3101. Saldo normal acreedor: más saldo → Debe 3101 / Haber cuenta.
+      const haber = _contNormalHaber(x.c);
+      const aumenta = dif > 0, m = Math.abs(dif);
+      const debeCuenta = haber ? !aumenta : aumenta;
+      await pmDB.insert('cont_asientos', { fecha: CONT_ARRANQUE, concepto: 'Apertura · ' + x.c.codigo + ' ' + x.c.nombre + ' (ajuste de saldo inicial)', debe_codigo: debeCuenta ? x.c.codigo : '3101', haber_codigo: debeCuenta ? '3101' : x.c.codigo, monto: m }, false);
+      n++;
+    }
+    pmToast(n ? 'Saldos de apertura guardados (' + n + ' asiento' + (n > 1 ? 's' : '') + ')' : 'No hay cambios', 'ok');
+    await contInit('ape');
+  } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }

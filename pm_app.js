@@ -111,6 +111,7 @@ function showTab(id, desdeAtras) {
     'pg-caja': () => { cajInit(); },
     'pg-cont-plan': () => { contInit('plan'); },
     'pg-cont-bal': () => { contInit('bal'); },
+    'pg-cont-ape': () => { contInit('ape'); },
     'pg-costos-compras': () => { cstComInit(); },
     'pg-costos-nomest': () => { cstNomInit(); },
     'pg-costos-gasbud': () => { cstGbInit(); },
