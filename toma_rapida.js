@@ -23,12 +23,37 @@ const _tr = {
   pick: null,         // pan que se está cantidando
   pickQty: '',
   guardando: false,
+  nota: '',           // nota del pedido
+  canal: 'Teléfono',  // por dónde entró
+  agente: '',         // quién toma el pedido (se recuerda en este equipo)
   ultimo: null,       // último pedido guardado (para la confirmación)
   catPorCodigo: null, // código de pan → { nombre, orden } (categoría de mercadeo)
   armado: false
 };
 const TR_PINS_KEY = 'pm_tr_pins';
 const TR_RAPIDOS = [1, 2, 3, 6, 12, 24];
+const TR_AGENTE_KEY = 'pm_tr_agente';
+try { _tr.agente = localStorage.getItem(TR_AGENTE_KEY) || ''; } catch (e) { /* sin almacenamiento */ }
+
+// Último pedido (no anulado) de un cliente del maestro, para «Repetir último pedido».
+function trUltimoDe(cli) {
+  if (!cli || !cli.id) return null;
+  const l = (G.pedidosPan || []).filter(p => p.cliId === cli.id && !p.anulado && (p.lineas || []).length);
+  l.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  return l[0] || null;
+}
+function trRepetir() {
+  const u = trUltimoDe(_tr.cli);
+  if (!u) return;
+  _tr.qty = {};
+  u.lineas.forEach(x => { if (G.tiposPan.find(t => t.id === x.pid)) _tr.qty[x.pid] = (_tr.qty[x.pid] || 0) + (Number(x.cant) || 0); });
+  trRenderResumen();
+  pmToast('Copié el último pedido (' + pmFmtDate(u.date) + '); ajusta lo que haga falta');
+}
+function trSetDato(k, v) {
+  _tr[k] = String(v || '').trim().slice(0, 300);
+  if (k === 'agente') { try { localStorage.setItem(TR_AGENTE_KEY, _tr.agente); } catch (e) { /* sin almacenamiento */ } }
+}
 
 // ── utilidades ──────────────────────────────────────────────
 function trEl(id) { return document.getElementById(id); }
@@ -406,6 +431,7 @@ function trRenderResumen() {
   box.innerHTML = `<div class="ctitle" style="font-size:20px">Pedido en curso</div>
     <div style="font-size:16px;line-height:1.6"><span style="color:var(--cream2)">Cliente: </span><b>${pmEsc(cli || 'sin indicar')}</b><br><span style="color:var(--cream2)">Entrega: </span><b>${pmEsc(trFechaLbl(_tr.entrega))}</b></div>
     <div style="border-top:1px solid var(--border);margin:10px 0"></div>
+    ${(!lineas.length && trUltimoDe(_tr.cli)) ? `<button class="btn btn-out" onclick="trRepetir()" style="width:100%;min-height:60px;font-size:18px;margin-bottom:10px">↻ Repetir el último pedido de ${pmEsc(_tr.cli.nombre)}</button>` : ''}
     ${lineas.length ? lineas.map(({ p }) => `<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
       <div style="font-weight:600;font-size:16px;margin-bottom:6px">${pmEsc(p.nombre)}</div>
       <div style="display:flex;align-items:center;gap:8px">
@@ -418,6 +444,13 @@ function trRenderResumen() {
     <div style="border-top:1px solid var(--border);margin:10px 0"></div>
     <div style="display:flex;justify-content:space-between;font-size:18px"><span>Total de panes</span><b style="font-size:26px">${trUnidades()}</b></div>
     <div style="display:flex;justify-content:space-between;font-size:14px;color:var(--cream2);margin-bottom:12px"><span>Productos distintos</span><b>${lineas.length}</b></div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">
+      <input type="text" value="${pmEsc(_tr.nota)}" placeholder="📝 Nota del pedido (sin bolsa, llamar al llegar…)" onchange="trSetDato('nota',this.value)" style="padding:12px;font-size:16px;border-radius:10px">
+      <div style="display:flex;gap:8px">
+        <select onchange="trSetDato('canal',this.value)" style="flex:1;padding:12px;font-size:16px;border-radius:10px">${PV_CANALES.map(c => `<option${_tr.canal === c ? ' selected' : ''}>${c}</option>`).join('')}</select>
+        <input type="text" value="${pmEsc(_tr.agente)}" placeholder="👤 Tomado por" onchange="trSetDato('agente',this.value)" style="flex:1;padding:12px;font-size:16px;border-radius:10px">
+      </div>
+    </div>
     <button class="btn btn-gold" onclick="trGuardar()" ${listo && !_tr.guardando ? '' : 'disabled'} style="width:100%;min-height:76px;font-size:24px;font-weight:700;${listo && !_tr.guardando ? '' : 'opacity:.5;cursor:not-allowed'}">${_tr.guardando ? 'Guardando…' : 'Guardar pedido'}</button>
     <div style="font-size:13px;color:var(--cream2);margin:8px 0 12px">${falta}</div>
     <button class="btn btn-out" onclick="trNuevo()" style="width:100%;min-height:52px">Empezar de nuevo</button>`;
@@ -425,7 +458,7 @@ function trRenderResumen() {
 
 function trNuevo() {
   _tr.cli = null; _tr.tel = ''; _tr.nombre = ''; _tr.entrega = pmHoy(); _tr.cat = 'all'; _tr.q = '';
-  _tr.qty = {}; _tr.pick = null; _tr.pickQty = ''; _tr.ultimo = null; _tr.guardando = false;
+  _tr.qty = {}; _tr.pick = null; _tr.pickQty = ''; _tr.ultimo = null; _tr.guardando = false; _tr.nota = '';
   ['tr-tel', 'tr-nom', 'tr-q'].forEach(id => { const e = trEl(id); if (e) e.value = ''; });
   trRenderTodo();
   const t = trEl('tr-tel');
@@ -445,6 +478,8 @@ async function trGuardar() {
 
   const fecha = pmHoy();
   const ped = { id: pmId(), date: fecha, cli, status: (G.estados && G.estados[0]) || 'Pedido', lineas: [], fechaEntrega: _tr.entrega };
+  ped.canal = _tr.canal || ''; if (_tr.nota) ped.nota = _tr.nota; if (_tr.agente) ped.tomadoPor = _tr.agente;
+  if (!ped.canal) delete ped.canal;
   if (_tr.cli) { ped.cliId = _tr.cli.id; ped.cliCod = _tr.cli.codigo; ped.cliNom = _tr.cli.nombre; }
   sel.forEach((pid, i) => ped.lineas.push({ lid: pmId() + i, pid, cant: _tr.qty[pid], inst: '', precio: pmPrecioPan(pid) }));
   G.pedidosPan.push(ped);
@@ -455,8 +490,9 @@ async function trGuardar() {
   if (pmDB.disponible()) {
     const datos = { fecha, cliente_nom: cli, tipo: 'pan', status: ped.status, total: 0, fecha_entrega: _tr.entrega };
     if (_tr.cli) datos.cliente_id = _tr.cli.id;
+    pvDatosASb(ped, datos);
     ped._sbCreatePromise = pvNumeroNuevo('pan')
-      .then(num => { if (num) { datos.numero_pedido = num; ped.numPed = num; } return pmDB.pedidos.crear(datos); })
+      .then(num => { if (!num) throw new Error('no se pudo obtener el número correlativo'); datos.numero_pedido = num; ped.numPed = num; return pmDB.pedidos.crear(datos); })
       .then(rows => { if (rows && rows[0]) ped._sbId = rows[0].id; return rows; });
     const escritura = (async () => {
       await ped._sbCreatePromise;
@@ -477,7 +513,7 @@ async function trGuardar() {
     }
     try { await escritura; } catch (e) {
       console.warn('[tr] guardar:', e.message);
-      aviso = 'Quedó guardado solo en este equipo; no se pudo subir a Supabase (' + e.message + '). Usa ☁️ Sync en Pedidos → Pan.';
+      aviso = 'Quedó guardado solo en este equipo; no se pudo subir a Supabase (' + e.message + '). Usa ☁️ Sync en Pedidos → Pan: ahí se le asigna el número.';
     }
   } else {
     aviso = 'Sin conexión: el pedido quedó guardado en este equipo. Usa ☁️ Sync en Pedidos → Pan cuando vuelva la conexión.';

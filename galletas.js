@@ -271,6 +271,7 @@ function pgCard(p) {
       </label>
       ${p.fechaEntrega ? '' : '<span style="font-size:10px;color:var(--cream2)">(sin fecha de entrega)</span>'}
       ${pvEnvioHtml('galleta', p, locked)}
+      ${pvDatosHtml('galleta', p)}
     </div>
     <div id="pgb-${p.id}" style="display:none">
       ${subform}
@@ -462,7 +463,8 @@ function pgAddLinea(pedId) {
   const cantEl = document.getElementById('lgc-cant-' + pedId);
   const instEl = document.getElementById('lgc-inst-' + pedId);
   const pid  = selEl.value;
-  const cant = parseInt(cantEl.value)||1;
+  const cant = pvCantValida(cantEl.value);
+  if (cant === null) return;
   const inst = instEl ? instEl.value : '';
   if (!pid) { pmToast('Seleccioná una galleta','err'); return; }
   const lid = pmId();
@@ -573,10 +575,12 @@ function pgSaveLinea(pedId, lid) {
   if (pvPagadoNoEdita(ped)) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
+  const cantNueva = pvCantValida(document.getElementById('eg-cant-' + lid).value);
+  if (cantNueva === null) return;
   const pidNuevo = document.getElementById('eg-pan-'  + lid).value;
   if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioGall(pidNuevo);   // solo se reprecia si cambia la galleta
   l.pid  = pidNuevo;
-  l.cant = parseInt(document.getElementById('eg-cant-' + lid).value)||1;
+  l.cant = cantNueva;
   l.inst = document.getElementById('eg-inst-' + lid).value;
   pmSave('pedidos'); pgRender();
   setTimeout(()=>{ const b=document.getElementById('pgb-'+pedId); if(b) b.style.display='block'; },20);

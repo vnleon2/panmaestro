@@ -208,6 +208,8 @@ function pvChips(p) {
     : _pvChip('🟡 Abierto', 'var(--gold)', '200,146,42', 'Falta pagarlo y entregarlo');
   const dias = pmDiasAtraso(p);
   if (dias > 0) h += _pvChip(`⚠️ Atrasado ${dias} d`, 'var(--red)', '220,38,38', 'La fecha de entrega ya pasó y el pedido sigue abierto');
+  if (p.horaEntrega) h += _pvChip('🕐 ' + pmEsc(p.horaEntrega), 'var(--cream2)', '120,120,120', 'Hora de entrega');
+  if (p.nota) h += _pvChip('📝 nota', 'var(--gold)', '200,146,42', pmEsc(p.nota));
   return h;
 }
 
@@ -264,6 +266,12 @@ async function pvAnular(kind, id) {
 function pvAvisoPagado() { pmToast('🔒 Pedido pagado: no se edita ni se reabre. Para corregirlo usa ↩️ Nota de crédito.', 'err', 6500); }
 function pvPagadoNoEdita(p) { if (p && pmEstaPagado(p.status)) { pvAvisoPagado(); return true; } return false; }
 function pvPagadoBloqueaCambio(prev, nuevo) { if (pmEstaPagado(prev) && !pmEstaPagado(nuevo)) { pvAvisoPagado(); return true; } return false; }
+// Cantidad válida = entero ≥ 1. Antes un vacío o 0 se volvía 1 en silencio y un negativo pasaba.
+function pvCantValida(v) {
+  const n = Number(String(v === undefined || v === null ? '' : v).trim().replace(',', '.'));
+  if (!Number.isInteger(n) || n < 1) { pmToast('La cantidad debe ser un número entero de 1 o más', 'err', 4500); return null; }
+  return n;
+}
 // Abre «Reversar venta» ya filtrada en la venta de ese pedido.
 function pvNotaCredito(kind, id) {
   const p = PV_CFG[kind].arr().find(x => String(x.id) === String(id));
@@ -535,6 +543,7 @@ function pvConstruir(sb, lineasSb, local, cfg) {
   if (sb.anulado) { obj.anulado = true; obj.anuladoMotivo = sb.anulado_motivo || ''; obj.anuladoAt = sb.anulado_at || ''; }
   else { delete obj.anulado; delete obj.anuladoMotivo; delete obj.anuladoAt; }
   if (fechaEntrega) obj.fechaEntrega = fechaEntrega; else delete obj.fechaEntrega;
+  pvDatosDesdeSb(obj, sb);
   // Envío: Supabase manda si la columna existe; si no (falta el SQL), lo local.
   if ('envio_monto' in sb) {
     if (Number(sb.envio_monto) > 0) obj.envio = Number(sb.envio_monto); else delete obj.envio;
@@ -751,6 +760,62 @@ function pvAvisarSiOculto(kind, ped) {
 // ── Envío de un pedido de Pan / Galletas (cargo propio, no un producto) ──────
 // Fila con monto y nota, más el desglose productos + envío (+ IVA) si aplica.
 // Los comerciales tienen su propia versión en comercial.js (pcSetEnvio).
+// ── Datos de entrega y toma del pedido: nota, hora, dirección, canal, tomado por ──
+// (columnas en sql_pedido_datos_entrega.sql; no son dinero, así que se pueden editar aunque esté pagado)
+const PV_CANALES = ['WhatsApp', 'Teléfono', 'Web', 'En persona', 'Feria', 'Otro'];
+const PV_DATOS = {   // clave → propiedad local · columna en Supabase
+  nota:    { prop: 'nota',        col: 'nota_pedido' },
+  hora:    { prop: 'horaEntrega', col: 'hora_entrega' },
+  dir:     { prop: 'dirEntrega',  col: 'direccion_entrega' },
+  canal:   { prop: 'canal',       col: 'canal' },
+  tomado:  { prop: 'tomadoPor',   col: 'tomado_por' }
+};
+// Trae los datos de una fila de Supabase al pedido local (si la columna existe, manda Supabase).
+function pvDatosDesdeSb(obj, sb) {
+  Object.keys(PV_DATOS).forEach(k => {
+    const d = PV_DATOS[k];
+    if (d.col in sb) { if (sb[d.col]) obj[d.prop] = sb[d.col]; else delete obj[d.prop]; }
+  });
+}
+// Para crear el pedido en Supabase: solo lo que tenga valor.
+function pvDatosASb(p, datos) {
+  Object.keys(PV_DATOS).forEach(k => { const v = p[PV_DATOS[k].prop]; if (v) datos[PV_DATOS[k].col] = v; });
+  return datos;
+}
+function pvDatosHtml(kind, p) {
+  const inp = 'padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px';
+  const f = (k, ph, w, tit) => `<input type="text" value="${pmEsc(p[PV_DATOS[k].prop] || '')}" placeholder="${ph}" title="${tit}" onchange="pvSetDato('${kind}','${p.id}','${k}',this.value)" style="${inp};${w}">`;
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;width:100%">
+      ${f('hora', '🕐 Hora / ventana', 'width:110px', 'Hora o ventana de entrega, ej. 9:30 o 8-10 am')}
+      ${f('dir', '📍 Dirección / zona de entrega', 'flex:1;min-width:160px', 'Dirección o zona de entrega')}
+      ${f('nota', '📝 Nota del pedido (sin bolsa, llamar al llegar…)', 'flex:1;min-width:180px', 'Nota general del pedido')}
+      <select title="Canal por el que entró el pedido" onchange="pvSetDato('${kind}','${p.id}','canal',this.value)" style="${inp}"><option value="">Canal…</option>${PV_CANALES.map(c => `<option${p.canal === c ? ' selected' : ''}>${c}</option>`).join('')}</select>
+      ${f('tomado', '👤 Tomado por', 'width:110px', 'Quién tomó el pedido')}
+    </div>`;
+}
+function pvSetDato(kind, id, k, valor) {
+  const cfg = PV_CFG[kind], d = PV_DATOS[k];
+  const p = cfg.arr().find(x => String(x.id) === String(id));
+  if (!p || !d) return;
+  const v = String(valor == null ? '' : valor).trim().slice(0, 300);
+  if (v) p[d.prop] = v; else delete p[d.prop];
+  pmSave(cfg.saveKey || 'pedidos');
+  pmToast('Guardado ✓');
+  if (pmDB.disponible() && (p._sbId || p._sbCreatePromise)) {
+    (async () => {
+      try {
+        if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
+        if (!p._sbId) throw new Error('el pedido todavía no se creó en Supabase');
+        await pmDB.pedidos.editar(p._sbId, { [d.col]: v || null });
+      } catch (e) {
+        const falta = /column|42703|nota_pedido|hora_entrega|direccion_entrega|canal|tomado_por/i.test(e.message);
+        console.warn('[pmDB] pvSetDato error:', e.message);
+        pmToast(falta ? '⚠️ Falta correr sql_pedido_datos_entrega.sql en Supabase; quedó guardado solo en este navegador' : '⚠️ Guardado solo local — no se sincronizó: ' + e.message, 'err', 7000);
+      }
+    })();
+  }
+}
+
 function pvEnvioHtml(kind, p, locked) {
   const cfg = PV_CFG[kind];
   const envio = pmEnvioCom(p), sub = cfg.subtotal(p), iva = pmIvaDesde(sub, envio);
