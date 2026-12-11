@@ -35,14 +35,15 @@ function gastoAdd() {
   const monto = parseFloat(document.getElementById('g-monto').value)||0;
   if (!prov||!monto) { pmToast('Completá proveedor y monto','err'); return; }
   const newId = pmId();
-  G.gastos.push({ id: newId, fecha, prov, det, monto, _sbId: null });
+  const met = (document.getElementById('g-met') || {}).value === 'efectivo' ? 'efectivo' : 'sinpe';
+  G.gastos.push({ id: newId, fecha, prov, det, monto, metodo: met, _sbId: null });
   document.getElementById('g-prov').value='';
   document.getElementById('g-det').value='';
   document.getElementById('g-monto').value='';
   pmSave('sistema'); gastoRender(); pmToast('Gasto registrado ✓');
   // ── Sesión 8: dual write a Supabase ──
   if (pmDB.disponible()) {
-    pmDB.gastos.crear({ fecha, proveedor_nom: prov, detalle: det, monto })
+    pmDB.gastos.crear({ fecha, proveedor_nom: prov, detalle: det, monto, metodo_pago: met })
       .then(rows => {
         if (rows?.[0]?.id) {
           const g = G.gastos.find(x => x.id === newId);
