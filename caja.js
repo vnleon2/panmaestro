@@ -34,7 +34,7 @@ async function cajCargarTodo() {
   recs.filter(r => r.estado !== 'anulado').forEach(r => {
     const f = String(r.fecha || '').slice(0, 10), mt = Number(r.monto) || 0; if (!f || !(mt > 0)) return;
     if (r.pedido_id) rem[r.pedido_id] = (rem[r.pedido_id] || 0) + mt;
-    m.push({ f, tipo: 'venta', rec: true, det: 'Cobro ' + r.numero + ' · ' + (r.cliente_nom || '') + (r.pedido_ref ? ' · ' + r.pedido_ref : '') + (r.notas === 'Prepago (anticipo)' ? ' (prepago)' : r.es_abono ? ' (abono)' : ''), monto: mt });
+    m.push({ f, tipo: 'venta', rec: true, det: 'Cobro ' + r.numero + ' · ' + (r.cliente_nom || '') + (r.pedido_ref ? ' · ' + r.pedido_ref : '') + (r.notas === 'Prepago (anticipo)' ? ' (prepago)' : r.es_abono ? ' (abono)' : ''), monto: mt, met: r.metodo_pago });
   });
   vtas.forEach(v => {
     const f = String(v.fecha_pago || '').slice(0, 10); if (!f) return;
@@ -44,19 +44,20 @@ async function cajCargarTodo() {
       const cub = Math.min(t, rem[v.pedido_id]); rem[v.pedido_id] -= cub; t -= cub;
       aplic.push({ f, tipo: 'aplic', det: 'Venta cubierta por cobros anteriores · ' + (v.cliente_nom || ''), monto: cub });
     }
-    if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t });
+    if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t, met: v.metodo_pago });
   });
   gas.forEach(g => { if (g.categoria === 'Promoción (donación)') return;   // donación = gasto de promoción, no sale plata de Caja
-    const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0) }); });
+    const f = String(g.fecha || '').slice(0, 10); if (f) m.push({ f, tipo: 'gasto', det: [g.proveedor_nom, g.detalle].filter(Boolean).join(' · '), monto: -(Number(g.monto) || 0), met: g.metodo_pago }); });
   const inicio = typeof INV_ARRANQUE === 'string' ? INV_ARRANQUE : '2026-12-08';
   const pagado = {}; lins.forEach(l => { pagado[l.doc_id] = (pagado[l.doc_id] || 0) + (Number(l.costo_real_total) || 0); });
   docs.filter(d => d.tipo === 'compra' && !d.anulado && String(d.fecha) >= inicio).forEach(d => {
-    m.push({ f: String(d.fecha).slice(0, 10), tipo: 'compra', det: d.numero + ' · ' + [d.proveedor, d.factura ? 'fact. ' + d.factura : ''].filter(Boolean).join(' · '), monto: -(pagado[d.id] || 0) });
+    m.push({ f: String(d.fecha).slice(0, 10), tipo: 'compra', det: d.numero + ' · ' + [d.proveedor, d.factura ? 'fact. ' + d.factura : ''].filter(Boolean).join(' · '), monto: -(pagado[d.id] || 0), met: d.metodo_pago });
   });
   // Asientos manuales que tocan la Caja (apertura, remuneración del propietario, aportes…): la otra cuenta decide cómo se clasifica
   const cta = {}; ctas.forEach(c => { cta[c.codigo] = c; });
-  asis.filter(a => !a.anulado && (a.debe_codigo === '1101') !== (a.haber_codigo === '1101')).forEach(a => {
-    const entra = a.debe_codigo === '1101', otra = cta[entra ? a.haber_codigo : a.debe_codigo] || { codigo: entra ? a.haber_codigo : a.debe_codigo, nombre: '', tipo: '' };
+  const esCaja = x => x === '1101' || x === '1102';   // efectivo (1101) y banco/SINPE (1102) forman «la caja» que se concilia
+  asis.filter(a => !a.anulado && esCaja(a.debe_codigo) !== esCaja(a.haber_codigo)).forEach(a => {
+    const entra = esCaja(a.debe_codigo), otra = cta[entra ? a.haber_codigo : a.debe_codigo] || { codigo: entra ? a.haber_codigo : a.debe_codigo, nombre: '', tipo: '' };
     const t = Number(a.monto) || 0; if (!(t > 0)) return;
     const tipo = !entra && otra.tipo === 'gasto' ? 'gasto' : !entra && otra.tipo === 'costo' ? 'compra' : 'otro';
     m.push({ f: String(a.fecha).slice(0, 10), tipo, manual: true, cta: otra.codigo + ' ' + otra.nombre, det: a.concepto, monto: entra ? t : -t });
@@ -76,11 +77,12 @@ function cajSet(k, v) { _caj[k] = v; cajRender(); }
 // Pago de sueldo: asiento Debe 6102 Remuneración del propietario / Haber 1101 Caja (cont_asientos)
 async function cajSueldo() {
   const f = document.getElementById('caj-s-f').value, m = Number(document.getElementById('caj-s-m').value), n = document.getElementById('caj-s-n').value.trim();
+  const cajaCta = (document.getElementById('caj-s-met') || {}).value === 'efectivo' ? '1101' : '1102';
   if (!f || !(m > 0)) { pmToast('Indicá fecha y monto del sueldo', 'err'); return; }
   const saldo = (_caj.movs || []).filter(x => x.f <= f).reduce((a, x) => a + x.monto, 0);
   if (m > saldo && !confirm('El monto (' + _cajM(m) + ') supera el saldo de Caja a esa fecha (' + _cajM(saldo) + ').\n¿Registrarlo de todos modos?')) return;
   try {
-    await pmDB.insert('cont_asientos', { fecha: f, concepto: 'Sueldo — remuneración del propietario' + (n ? ' · ' + n : ''), debe_codigo: '6102', haber_codigo: '1101', monto: m }, false);
+    await pmDB.insert('cont_asientos', { fecha: f, concepto: 'Sueldo — remuneración del propietario' + (n ? ' · ' + n : ''), debe_codigo: '6102', haber_codigo: cajaCta, monto: m }, false);
     pmToast('Pago de sueldo registrado'); await cajInit();
   } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
@@ -103,6 +105,7 @@ function cajRender() {
     <div class="card"><div class="ctitle">💵 Pago de sueldo (remuneración del propietario)</div><div class="row">
       <div class="col"><label>Fecha</label><input type="date" id="caj-s-f" value="${pmHoy()}"></div>
       <div class="col"><label>Monto (₡)</label><input type="number" id="caj-s-m" min="0" step="1"></div>
+      <div class="col"><label>Sale de</label><select id="caj-s-met"><option value="sinpe">Banco / SINPE</option><option value="efectivo">Efectivo</option></select></div>
       <div class="col" style="flex:2"><label>Nota (opcional)</label><input type="text" id="caj-s-n" placeholder="Ej.: sueldo diciembre, quincena…"></div></div>
       <div style="margin-top:8px"><button class="btn btn-gold" onclick="cajSueldo()">Registrar pago de sueldo</button> <span style="font-size:11px;opacity:.7">Sale de Caja y sube el gasto «Remuneración del propietario» (6102). Se anula desde Contabilidad → Asientos.</span></div></div>
     <div class="card"><div class="ctitle">Período</div><div class="row">

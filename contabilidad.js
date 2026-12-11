@@ -48,7 +48,10 @@ function contAsientos(movs, manuales) {
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
     const inv = m.tipo === 'venta' && m.monto < 0;
-    out.push({ f: m.f, det: m.det, tipo: m.tipo, debe: inv ? mp.haber : mp.debe, haber: inv ? mp.debe : mp.haber, monto });
+    // Caja (1101 efectivo) o Bancos/SINPE (1102) según cómo se cobró o pagó; sin dato → SINPE
+    const cj = String(m.met || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
+    const dB = mp.debe === '1101' ? cj : mp.debe, hB = mp.haber === '1101' ? cj : mp.haber;
+    out.push({ f: m.f, det: m.det, tipo: m.tipo, debe: inv ? hB : dB, haber: inv ? dB : hB, monto });
   });
   return out;
 }
