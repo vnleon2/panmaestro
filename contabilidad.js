@@ -24,6 +24,7 @@ async function contInit(vista) {
     _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
     if (_cont.vista === 'ape') {
       _cont.manuales = (await pmDB.get('cont_asientos')) || [];
+      await contCargarIva();
     } else if (_cont.vista === 'bal') {
       await contCargarBal();
     }
@@ -87,9 +88,75 @@ async function contIvaGuardar(cambio) {
   } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
 async function contCargarIva() {
-  try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; }
+  try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; _cont.cierre = m.cierre_hasta || ''; }
   catch (e) { _cont.iva = { declara: false, tasa: 13, desde: '' }; }
 }
+
+// ── Estados financieros y cierre de mes (etapa 7) ──
+// Estado de resultados: Ventas netas − Costo de ventas (estándar + todas las variaciones) = Utilidad bruta − Gastos = Utilidad neta.
+// Balance general: Activos = Pasivos + Patrimonio (+ utilidad del ejercicio acumulada). El tipo de cuenta se toma del primer dígito del código.
+const CONT_CV_ESTANDAR = ['5103', '5108'];   // costo de ventas al estándar (materiales + conversión), a la cantidad real vendida
+function contTipoCod(c) { return ({ 1: 'activo', 2: 'pasivo', 3: 'patrimonio', 4: 'ingreso', 5: 'costo', 6: 'gasto' })[String(c)[0]] || 'otro'; }
+function contSaldoD(lista, c) { return lista.reduce((s, a) => s + (a.debe === c ? a.monto : 0) - (a.haber === c ? a.monto : 0), 0); }
+function contEstados(asi, desde, hasta) {
+  const per = asi.filter(a => a.f >= desde && a.f <= hasta), acu = asi.filter(a => a.f <= hasta);
+  const cods = new Set(); asi.forEach(a => { cods.add(a.debe); cods.add(a.haber); });
+  const lista = (lst, tipo, signo) => [...cods].filter(c => contTipoCod(c) === tipo).sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })).map(c => ({ c, v: signo * contSaldoD(lst, c) })).filter(x => Math.abs(x.v) >= 0.005);
+  const suma = l => l.reduce((s, x) => s + x.v, 0);
+  const ing = lista(per, 'ingreso', -1), costo = lista(per, 'costo', 1), gas = lista(per, 'gasto', 1);
+  const cvStd = costo.filter(x => CONT_CV_ESTANDAR.includes(x.c)), cvVar = costo.filter(x => !CONT_CV_ESTANDAR.includes(x.c));
+  const ventas = suma(ing), cv = suma(costo), bruta = ventas - cv, gastos = suma(gas);
+  const util = [...cods].filter(c => ['ingreso', 'costo', 'gasto'].includes(contTipoCod(c))).reduce((s, c) => s - contSaldoD(acu, c), 0);
+  const act = lista(acu, 'activo', 1), pas = lista(acu, 'pasivo', -1), pat = lista(acu, 'patrimonio', -1);
+  return { er: { ing, ventas, cvStd, cvVar, cv, bruta, gas, gastos, neta: bruta - gastos }, bg: { act, pas, pat, util, tA: suma(act), tP: suma(pas), tPat: suma(pat) } };
+}
+function contHtmlER(asi, nombre) {
+  const e = contEstados(asi, _cont.desde, _cont.hasta).er, pct = v => e.ventas > 0 ? ` <span style="opacity:.55;font-size:10px">${(v / e.ventas * 100).toFixed(1)} %</span>` : '';
+  const fila = (x, ind) => `<tr><td class="l" style="padding-left:${ind ? 22 : 8}px">${_contEsc(x.c)} ${_contEsc(nombre(x.c))}</td><td>${_contM(x.v)}</td></tr>`;
+  const tot = (t, v, extra) => `<tr class="tot"><td class="l">${t}</td><td>${_contM(v)}${extra || ''}</td></tr>`;
+  const cierre = _cont.cierre || '';
+  return `<div class="card"><div class="ctitle">Estado de resultados · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
+    <tr><td class="l" colspan="2"><b>Ingresos</b></td></tr>${e.ing.map(x => fila(x, 1)).join('')}${tot('Ventas netas', e.ventas)}
+    <tr><td class="l" colspan="2"><b>Costo de ventas</b> · al estándar, con la cantidad real vendida</td></tr>${e.cvStd.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin costo estándar en el período</td></tr>'}
+    <tr><td class="l" colspan="2"><b>Variaciones</b> (precio de compra, mermas, mano de obra y carga fabril reales contra lo aplicado) · todas van al costo de ventas</td></tr>${e.cvVar.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin variaciones</td></tr>'}
+    ${tot('Costo de ventas total', e.cv, pct(e.cv))}${tot('Utilidad bruta', e.bruta, pct(e.bruta))}
+    <tr><td class="l" colspan="2"><b>Gastos operativos</b></td></tr>${e.gas.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin gastos</td></tr>'}${tot('Gastos operativos', e.gastos, pct(e.gastos))}
+    ${tot('Utilidad neta', e.neta, pct(e.neta))}</tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">Variación positiva = desfavorable (sube el costo); negativa = favorable (lo baja). La mano de obra y la carga fabril aplicadas (5115/5116) restan a las reales (5105/5106/5109): lo que queda es la variación.</div>
+    <div class="row" style="margin-top:10px;align-items:flex-end"><div class="col"><b>Cierre de mes:</b> ${cierre ? 'cerrado hasta ' + _contEsc(cierre) : 'ningún mes cerrado'}</div>
+    <div class="col"><button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ${_contEsc(_cont.hasta.slice(0, 7))}</button> ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">Un mes cerrado no admite asientos manuales ni saldos de apertura con fecha dentro de él, salvo que lo reabras. Los asientos automáticos nacen de los documentos (pedidos, recibos, compras), que se anulan desde su propio módulo.</div></div>`;
+}
+function contHtmlBG(asi, nombre) {
+  const b = contEstados(asi, _cont.desde, _cont.hasta).bg, fila = x => `<tr><td class="l" style="padding-left:22px">${_contEsc(x.c)} ${_contEsc(nombre(x.c))}</td><td>${_contM(x.v)}</td></tr>`;
+  const tot = (t, v) => `<tr class="tot"><td class="l">${t}</td><td>${_contM(v)}</td></tr>`;
+  const dif = b.tA - (b.tP + b.tPat + b.util);
+  return `<div class="card"><div class="ctitle">Balance general al ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
+    <tr><td class="l" colspan="2"><b>Activos</b></td></tr>${b.act.map(fila).join('')}${tot('Total activos', b.tA)}
+    <tr><td class="l" colspan="2"><b>Pasivos</b></td></tr>${b.pas.map(fila).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin deudas</td></tr>'}${tot('Total pasivos', b.tP)}
+    <tr><td class="l" colspan="2"><b>Patrimonio</b></td></tr>${b.pat.map(fila).join('')}<tr><td class="l" style="padding-left:22px">Utilidad del ejercicio (acumulada)</td><td>${_contM(b.util)}</td></tr>${tot('Total patrimonio', b.tPat + b.util)}
+    ${tot('Pasivos + patrimonio', b.tP + b.tPat + b.util)}</tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(dif) < 0.5 ? '✓ Activos = Pasivos + Patrimonio: el balance cuadra.' : '⚠ No cuadra por ' + _contM(dif) + '.'} El inventario aparece a costo estándar (materiales; el producto terminado incluye la mano de obra y la carga fabril aplicadas) y los equipos a valor de compra menos la depreciación acumulada.</div></div>`;
+}
+async function contCfgSet(clave, valor) {
+  const ex = (await pmDB.get('cont_config')) || [], r = ex.find(x => x.clave === clave);
+  if (r) await pmDB.update('cont_config', r.id, { valor }); else await pmDB.insert('cont_config', { clave, valor }, false);
+}
+function contFinMes(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return ym + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0'); }
+async function contCerrarMes() {
+  const ym = String(_cont.hasta || pmHoy()).slice(0, 7), fin = contFinMes(ym);
+  if (fin >= pmHoy()) { pmToast('Ese mes aún no termina: se cierra a partir del día siguiente a su último día', 'err'); return; }
+  if (_cont.cierre && fin <= _cont.cierre) { pmToast('Ese mes ya está cerrado', 'err'); return; }
+  if (!confirm('¿Cerrar el mes ' + ym + '? Ya no se podrán registrar asientos manuales con fecha hasta el ' + fin + ' (puedes reabrirlo).')) return;
+  try { await contCfgSet('cierre_hasta', fin); _cont.cierre = fin; pmToast('Mes cerrado hasta ' + fin); contRender(); } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+async function contReabrirMes() {
+  if (!_cont.cierre) return;
+  const y = +_cont.cierre.slice(0, 4), m = +_cont.cierre.slice(5, 7), pm = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'), nuevo = m === 1 && y - 1 < 2026 ? '' : contFinMes(pm);
+  if (!confirm('¿Reabrir el mes ' + _cont.cierre.slice(0, 7) + '?')) return;
+  try { await contCfgSet('cierre_hasta', nuevo >= CONT_ARRANQUE ? nuevo : ''); _cont.cierre = nuevo >= CONT_ARRANQUE ? nuevo : ''; pmToast('Mes reabierto'); contRender(); } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+const _contCerrado = f => !!_cont.cierre && String(f) <= _cont.cierre;
 
 // ── Plan de cuentas ──
 function contRenderPlan() {
@@ -130,10 +197,11 @@ function contRenderBal() {
   });
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
-  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button></div>`;
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button></div>`;
   const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
-  if (_cont.ver === 'bal') {
+  if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
+  else if (_cont.ver === 'bal') {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
       `<tr class="tot"><td class="l" colspan="2">Totales</td><td>${_contM(t('ini'))}</td><td>${_contM(t('d'))}</td><td>${_contM(t('h'))}</td><td>${_contM(filas.filter(x => x.fin >= 0).reduce((s, x) => s + x.fin, 0))}</td><td>${_contM(-filas.filter(x => x.fin < 0).reduce((s, x) => s + x.fin, 0))}</td></tr></tbody></table></div>
@@ -158,10 +226,12 @@ async function contAsientoCrear() {
   const f = document.getElementById('cont-m-f').value, c = document.getElementById('cont-m-c').value.trim(), d = document.getElementById('cont-m-d').value, h = document.getElementById('cont-m-h').value, m = Number(document.getElementById('cont-m-m').value);
   if (!f || !c || !(m > 0)) { pmToast('Faltan fecha, concepto o monto', 'err'); return; }
   if (d === h) { pmToast('Debe y haber no pueden ser la misma cuenta', 'err'); return; }
+  if (_contCerrado(f)) { pmToast('Ese mes está cerrado (hasta ' + _cont.cierre + ')', 'err'); return; }
   try { await pmDB.insert('cont_asientos', { fecha: f, concepto: c, debe_codigo: d, haber_codigo: h, monto: m }, false); pmToast('Asiento registrado'); await contInit('bal'); }
   catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
 async function contAsientoAnular(id) {
+  const am = (_cont.manuales || []).find(x => String(x.id) === String(id)); if (am && _contCerrado(String(am.fecha).slice(0, 10))) { pmToast('Ese mes está cerrado (hasta ' + _cont.cierre + '): reábrelo para anular', 'err'); return; }
   const motivo = prompt('Motivo de la anulación:'); if (!motivo) return;
   try { await pmDB.update('cont_asientos', id, { anulado: true, anulado_motivo: motivo }); pmToast('Asiento anulado'); await contInit('bal'); }
   catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
@@ -208,6 +278,7 @@ function contApeTotales() {
 }
 async function contApeGuardar() {
   const d = _contApeLeer(); let n = 0;
+  if (_contCerrado(CONT_ARRANQUE)) { pmToast('El mes de arranque está cerrado: reábrelo para cambiar la apertura', 'err'); return; }
   try {
     for (const x of Object.values(d)) {
       const dif = Math.round(x.v - contSaldoApertura(x.c)); if (!dif) continue;
