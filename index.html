@@ -125,6 +125,7 @@
         <div class="pres-box">
           <div class="pres-box-h">💲 Módulo de presupuesto <span>en secuencia · consulta</span></div>
           <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()"><span class="pres-n">1</span> 🗂 Presupuesto maestro</button>
+          <button class="ntab" data-tab="pg-pres-matriz" onclick="showTab('pg-pres-matriz');pmCloseNav()">📋 Matriz de 12 meses (todo junto)</button>
           <button class="ntab" data-tab="pg-pres-param" onclick="showTab('pg-pres-param');pmCloseNav()"><span class="pres-n">2</span> 📐 Políticas y parámetros</button>
           <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()"><span class="pres-n">3</span> 📈 Budget de ventas</button>
           <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()"><span class="pres-n">4</span> 📊 Producción · MPS 12 meses</button>
@@ -1669,6 +1670,12 @@
   <div id="pbm-main"></div>
 </div>
 
+<div class="page" id="pg-pres-matriz">
+  <div class="pg-title">📋 Presupuesto · matriz de 12 meses</div>
+  <div class="pg-sub">Unidades, nómina, gastos por departamento, compras, costo de ventas, resultados y balance presupuestados — mes a mes, con filtro por rubro (solo lectura)</div>
+  <div id="pmx-main"></div>
+</div>
+
 <div class="page" id="pg-ing-equipos">
   <div class="pg-title">⚙️ Equipos y capacidad</div>
   <div class="pg-sub">Horno, batidora y demás equipos con sus horas útiles por día y su capacidad, y qué equipo usa cada etapa — alimenta el plan de capacidad del MPS</div>
@@ -2905,6 +2912,7 @@
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261209a"></script>
 <script src="presupuesto_parametros.js?v=20261211a"></script>
+<script src="presupuesto_matriz.js?v=20261211a"></script>
 <script src="presupuesto_produccion.js?v=20261209b"></script>
 <script src="presupuesto_caja.js?v=20261209a"></script>
 <script src="presupuesto_variaciones.js?v=20261209a"></script>
