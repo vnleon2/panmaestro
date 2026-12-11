@@ -79,6 +79,7 @@ async function dashPedidosSincSB(mes, forzar) {
 }
 
 function dashRender() {
+  if (typeof thrKpi === 'function') thrKpi();   // KPI de Throughput (Goldratt), solo lectura
   if (typeof gastosSincSB === 'function') gastosSincSB().then(c => { if (c) dashRender(); });   // los gastos vienen de Supabase
   if (typeof dashPedidosSincSB === 'function') {
     const f0 = document.getElementById('dash-date').value || pmHoy();
