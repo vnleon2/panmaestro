@@ -33,6 +33,8 @@ async function contInit(vista) {
 }
 function contRender() { if (_cont.vista === 'plan') contRenderPlan(); else if (_cont.vista === 'ape') contRenderApe(); else contRenderBal(); }
 function contSet(k, v) { _cont[k] = v; contRender(); }
+// Atajo del menú: abre el Balance de comprobación directamente en una de sus vistas ('er' estado de resultados, 'bg' balance general)
+function contAbrir(v) { _cont.ver = v; showTab('pg-cont-bal'); }
 const _contEstilo = `<style>.ct-t{border-collapse:collapse;width:100%;font-size:12px}.ct-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr);white-space:nowrap}.ct-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.ct-t th.l,.ct-t td.l{text-align:left}.ct-t tr.tot td{font-weight:700;border-top:2px solid var(--bdr)}.ct-off{opacity:.45}</style>`;
 
 // ── Asientos (puro): una línea Debe y otra Haber por movimiento ──
