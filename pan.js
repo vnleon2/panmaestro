@@ -81,6 +81,7 @@ async function pedSincronizarToSb() {
     try {
       const datosPed = { fecha:ped.date, cliente_nom:ped.cli, tipo:ped.tipo, status:ped.status, total:0 };
       if (ped.fechaEntrega) datosPed.fecha_entrega = ped.fechaEntrega;
+      pvDatosASb(ped, datosPed);
       const numSync = ped.numPed || await pvNumeroNuevo(ped.tipo === 'galleta' ? 'galleta' : 'pan');
       if (numSync) datosPed.numero_pedido = numSync;
       const rows = await pmDB.pedidos.crear(datosPed);
@@ -348,6 +349,7 @@ function ppCard(p) {
       </label>
       ${p.fechaEntrega ? '' : '<span style="font-size:10px;color:var(--cream2)">(sin fecha: se produce el día del pedido)</span>'}
       ${pvEnvioHtml('pan', p, locked)}
+      ${pvDatosHtml('pan', p)}
     </div>
     <div id="pb-${p.id}" style="display:none">
       ${subform}
@@ -527,12 +529,14 @@ async function ppCargarPorEntrega(fecha) {
           ...(l.precio_applied != null ? { precio: Number(l.precio_applied) } : {})
         })).filter(l => l.pid);
       } catch(e) { console.warn('[ppCargarPorEntrega] lineas:', e.message); }
-      G.pedidosPan.push({
+      const nuevoPed = {
         id: pmId(), date: sb.fecha, cli: sb.cliente_nom,
         status: sb.status, lineas, _sbId: sb.id,
         cliId: sb.cliente_id || null, cliCod: null, cliNom: null,
         fechaEntrega: sb.fecha_entrega
-      });
+      };
+      pvDatosDesdeSb(nuevoPed, sb);
+      G.pedidosPan.push(nuevoPed);
       cambio = true;
     }
     if (cambio) pmSave('pedidos');
@@ -663,7 +667,8 @@ function ppAddLinea(pedId) {
   const cantEl = document.getElementById('lp-cant-' + pedId);
   const instEl = document.getElementById('lp-inst-' + pedId);
   const pid  = selEl.value;
-  const cant = parseInt(cantEl.value)||1;
+  const cant = pvCantValida(cantEl.value);
+  if (cant === null) return;
   const inst = instEl ? instEl.value : '';
   if (!pid) { pmToast('Seleccioná un pan','err'); return; }
   const lid = pmId();
@@ -795,10 +800,12 @@ function ppSaveLinea(pedId, lid) {
   if (pvPagadoNoEdita(ped)) return;
   const l = ped.lineas.find(x=>String(x.lid)===String(lid));
   if (!l) return;
+  const cantNueva = pvCantValida(document.getElementById('ep-cant-' + lid).value);
+  if (cantNueva === null) return;
   const pidNuevo = document.getElementById('ep-pan-'  + lid).value;
   if (pidNuevo !== l.pid || l.precio == null) l.precio = pmPrecioPan(pidNuevo);   // solo se reprecia si cambia el pan; si no, se conserva el precio congelado
   l.pid  = pidNuevo;
-  l.cant = parseInt(document.getElementById('ep-cant-' + lid).value)||1;
+  l.cant = cantNueva;
   l.inst = document.getElementById('ep-inst-' + lid).value;
   pmSave('pedidos'); ppRender();
   setTimeout(()=>{ const b=document.getElementById('pb-'+pedId); if(b) b.style.display='block'; },20);

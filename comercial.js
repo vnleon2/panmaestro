@@ -161,6 +161,7 @@ function pcConstruirDeSb(sb, lineasSb, local) {
   });
   const fe = ('fecha_entrega' in sb) ? (sb.fecha_entrega || '') : ((local && local.fechaEntrega) || '');
   if (fe) obj.fechaEntrega = fe; else delete obj.fechaEntrega;
+  pvDatosDesdeSb(obj, sb);
   // Envío: Supabase manda si la columna existe; si no (falta correr el SQL), lo local.
   if ('envio_monto' in sb) {
     if (Number(sb.envio_monto) > 0) obj.envio = Number(sb.envio_monto); else delete obj.envio;
@@ -264,14 +265,16 @@ async function pcCargarPorEntrega(fecha) {
           cant: l.cantidad||1, precio: l.precio_applied||0, desc: l.descuento_pct||0, _sbId: l.id
         }));
       } catch(e) { console.warn('[pcCargarPorEntrega] lineas:', e.message); }
-      G.pedidosCom.push({
+      const nuevoCom = {
         id: pmId(), date: sb.fecha, cliId: sb.cliente_id, cliNom: sb.cliente_nom,
         status: sb.status, metodoPago: 'sinpe', numPed: sb.numero_pedido,
         numFac: sb.numero_factura || null, lineas, _sbId: sb.id,
         fechaEntrega: sb.fecha_entrega,
         ...(Number(sb.envio_monto) > 0 ? { envio: Number(sb.envio_monto) } : {}),
         ...(sb.envio_nota ? { envioNota: sb.envio_nota } : {})
-      });
+      };
+      pvDatosDesdeSb(nuevoCom, sb);
+      G.pedidosCom.push(nuevoCom);
       cambio = true;
     }
     if (cambio) pmSave('comercial');
@@ -339,6 +342,7 @@ function pcCard(p) {
         </label>
         <input type="text" value="${pmEsc(p.envioNota || '')}" placeholder="Nota (opcional)" onchange="pcSetEnvio('${p.id}','nota',this.value)" style="flex:1;min-width:120px;padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">
       </div>
+      ${pvDatosHtml('com', p)}
       ${(pmEnvioCom(p) || pmIvaCom(p)) ? `<div style="margin-top:6px;font-size:11px;color:var(--cream2);text-align:right;line-height:1.6">
         Productos ${pmMoney(pmSubtotalCom(p))} · Envío ${pmMoney(pmEnvioCom(p))}${pmIvaCom(p) ? ` · IVA ${pmIvaPct()}% ${pmMoney(pmIvaCom(p))}` : ''} · <strong style="color:var(--cream)">Total ${pmMoney(tot)}</strong>
       </div>` : ''}
@@ -520,7 +524,8 @@ function lcSave() {
   const sel    = document.getElementById('lc-prod');
   const pid    = sel.value;
   const sbId   = sel.options[sel.selectedIndex]?.dataset?.sbid || '';
-  const cant   = parseInt(document.getElementById('lc-cant').value) || 1;
+  const cant   = pvCantValida(document.getElementById('lc-cant').value);
+  if (cant === null) return;
   const precio = parseFloat(document.getElementById('lc-precio').value) || 0;
   const desc   = parseFloat(document.getElementById('lc-desc').value) || 0;
   if (!pid)    { pmToast('Seleccioná un producto', 'err'); return; }

@@ -158,8 +158,22 @@ async function tndEnviarPM(id) {
   const pedCreados = [], linCreadas = [];
   try {
     let primera = true;
+    // Cliente del maestro por teléfono (últimos 8 dígitos), si ya existe
+    let cliWeb = null;
+    try {
+      if (typeof _sbCliCargar === 'function') await _sbCliCargar();
+      const dig = String(p.telefono || '').replace(/\D/g, '').slice(-8);
+      if (dig.length >= 7) cliWeb = (_sbCliCache || []).find(c => String(c.telefono || '').replace(/\D/g, '').slice(-8) === dig) || null;
+    } catch (e) { /* sin cliente: queda por nombre */ }
     for (const t of Object.keys(grupos)) {
-      const datos = { fecha: pmHoy(), cliente_nom: p.nombre, tipo: t, status: 'Pedido', total: 0 };
+      const datos = { fecha: pmHoy(), cliente_nom: p.nombre, tipo: t, status: 'Pedido', total: 0, canal: 'Web' };
+      // Número correlativo propio: sin esto el pedido web quedaba sin PAN-/GAL- y no se podía buscar por número
+      const num = await pvNumeroNuevo(t === 'galleta' ? 'galleta' : 'pan');
+      if (!num) throw new Error('no se pudo obtener el número correlativo del pedido');
+      datos.numero_pedido = num;
+      if (cliWeb) datos.cliente_id = cliWeb.id;
+      if (p.direccion) datos.direccion_entrega = String(p.direccion).slice(0, 300);
+      if (p.notas) datos.nota_pedido = String(p.notas).slice(0, 300);
       if (p.fecha_entrega) datos.fecha_entrega = p.fecha_entrega;
       const rows = await pmDB.pedidos.crear(datos);
       const ped = rows && rows[0];
