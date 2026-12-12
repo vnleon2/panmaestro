@@ -198,6 +198,7 @@
         <button class="ntab" data-tab="pg-rolling-forecast" onclick="showTab('pg-rolling-forecast');pmCloseNav()">🔭 Rolling forecast</button>
         <button class="ntab" data-tab="pg-estimacion-clientes" onclick="showTab('pg-estimacion-clientes');pmCloseNav()">👥 Estimación por cliente</button>
         <button class="ntab" onclick="mpsAbrirVentas();pmCloseNav()">⚖ Reparto de ventas por canal</button>
+        <button class="ntab" data-tab="pg-abc-ventas" onclick="showTab('pg-abc-ventas');pmCloseNav()">🔎 Consulta ABC de ventas (kg)</button>
         <div class="drop-h">Ventas</div>
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
         <button class="ntab" data-tab="pg-reporte-ventas" onclick="showTab('pg-reporte-ventas');pmCloseNav()">📊 Reporte de ventas</button>
@@ -1787,6 +1788,13 @@
   <div id="ecl-root"></div>
 </div>
 
+<!-- ═══ 🔎 ABC de ventas en kg (Mercadeo › Estrategia de venta · consulta) ═══ -->
+<div class="page" id="pg-abc-ventas">
+  <div class="pg-title">🔎 ABC de ventas en kg</div>
+  <div class="pg-sub">Consulta del histórico de pedidos: qué productos hacen el grueso de los kilos vendidos. Pan y galletas por separado; A verde, B ámbar, C rojo</div>
+  <div id="abv-root"></div>
+</div>
+
 <!-- ═══ 🔭 Rolling forecast (Mercadeo: aquí se cambia; el MPS de Producción lo lee) ═══ -->
 <div class="page" id="pg-rolling-forecast">
   <div class="pg-title">🔭 Rolling forecast</div>
@@ -2942,6 +2950,7 @@
 <script src="mps_forecast.js?v=20261211b"></script>
 <script src="mps_forecast_rev.js?v=20261211d"></script>
 <script src="estimacion_clientes.js?v=20261211a"></script>
+<script src="abc_ventas.js?v=20261211a"></script>
 <script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261209a"></script>
