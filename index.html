@@ -552,7 +552,7 @@
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-maestro');cvMaestroRender()">📋 Maestro</button>
-        <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-nombres');cnmInit()">✏️ Nombres</button>
+        <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-nombres');crnInit()">✏️ Nombres</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-gm');gmRenderList()">🌾 Gluten Morgen</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-personal');personalRenderPreview()">📝 Recetas Personales</button>
         <button class="btn btn-out btn-sm" onclick="repRecProductoImprimir()">📊 Reporte × Producto</button>
@@ -663,16 +663,16 @@
       el código, los ingredientes y los vínculos no se tocan. La copia de la receta en Gluten Morgen o Labrec queda con el nombre viejo.
     </div>
     <div class="row" style="margin-bottom:10px;gap:8px;align-items:flex-end;flex-wrap:wrap">
-      <div class="col srch"><input type="text" id="cnm-buscar" placeholder="Buscar por código o nombre..." oninput="cnmRender()"></div>
-      <div class="col sm"><label style="font-size:12px;display:flex;gap:5px;align-items:center;white-space:nowrap"><input type="checkbox" id="cnm-solo" checked onchange="cnmRender()"> Solo las que cambian</label></div>
+      <div class="col srch"><input type="text" id="crn-buscar" placeholder="Buscar por código o nombre..." oninput="crnRender()"></div>
+      <div class="col sm"><label style="font-size:12px;display:flex;gap:5px;align-items:center;white-space:nowrap"><input type="checkbox" id="crn-solo" checked onchange="crnRender()"> Solo las que cambian</label></div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-      <button class="btn btn-out btn-sm" onclick="cnmMarcarTodas(true)">☑ Marcar todas las mostradas</button>
-      <button class="btn btn-out btn-sm" onclick="cnmMarcarTodas(false)">☐ Desmarcar</button>
-      <button class="btn btn-gold" id="cnm-guardar-btn" onclick="cnmGuardar()">💾 Guardar marcadas (0)</button>
+      <button class="btn btn-out btn-sm" onclick="crnMarcarTodas(true)">☑ Marcar todas las mostradas</button>
+      <button class="btn btn-out btn-sm" onclick="crnMarcarTodas(false)">☐ Desmarcar</button>
+      <button class="btn btn-gold" id="crn-guardar-btn" onclick="crnGuardar()">💾 Guardar marcadas (0)</button>
     </div>
-    <div id="cnm-resultado"></div>
-    <div id="cnm-lista"></div>
+    <div id="crn-resultado"></div>
+    <div id="crn-lista"></div>
   </div>
 
   <!-- VISTA: MAESTRO DE RECETAS -->
@@ -2720,7 +2720,7 @@
 <div class="page" id="pg-costos-varcmp">
   <div class="pg-title">🛒 Compras contra el precio estándar</div>
   <div class="pg-sub">Variación de precio de compra: lo realmente pagado en cada compra del inventario contra el precio estándar de la materia prima del trimestre</div>
-  <div id="ppv-cont"></div>
+  <div id="pcv-cont"></div>
 </div>
 
 <!-- ═══ 💲 Costos · Variaciones de costo · P&L ajustado con variaciones ═══ -->

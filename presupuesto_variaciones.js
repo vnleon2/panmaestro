@@ -1,4 +1,4 @@
-// presupuesto_variaciones.js — Costos · Variaciones de costo · Compras contra el precio estándar (prefijo ppv)
+// presupuesto_variaciones.js — Costos · Variaciones de costo · Compras contra el precio estándar (prefijo pcv)
 //
 // Compara lo que se PAGÓ en cada compra (módulo de inventario: documentos tipo «compra», no anulados) contra el precio
 // ESTÁNDAR de la materia prima del trimestre (pantalla «Precios por trimestre»; si no hay, el del trimestre anterior y,
@@ -12,7 +12,7 @@
 
 // docs: inv_docs (tipo compra); lineas: inv_lineas; ings: Map id → { nombre, cpg }; precio(nombre, ym, cpgMaestro) → { cpg, origen }
 // desde/hasta: 'AAAA-MM-DD' (opcionales). Devuelve { filas, porIng, tot }
-function ppvCalcular(docs, lineas, ings, precio, desde, hasta) {
+function pcvCalcular(docs, lineas, ings, precio, desde, hasta) {
   const docPor = new Map();
   (docs || []).forEach(d => {
     if (d.tipo !== 'compra' || d.anulado) return;
@@ -53,7 +53,7 @@ function ppvCalcular(docs, lineas, ings, precio, desde, hasta) {
   return { filas, porIng, tot };
 }
 
-function ppvOrdenar(filas, orden) {
+function pcvOrdenar(filas, orden) {
   const c = (a, b) => String(a).localeCompare(String(b), 'es');
   const f = filas.slice();
   if (orden === 'nombre') f.sort((a, b) => c(a.nombre, b.nombre) || c(a.fecha, b.fecha));
@@ -63,15 +63,15 @@ function ppvOrdenar(filas, orden) {
 }
 
 // ── Pantalla ────────────────────────────────────────────────
-let _ppvUI = { desde: '', hasta: '', orden: 'fecha', datos: null, cargando: false };
+let _pcvUI = { desde: '', hasta: '', orden: 'fecha', datos: null, cargando: false };
 
-function _ppvRango() {
-  if (!_ppvUI.desde) { const h = pmHoy(); _ppvUI.desde = h.slice(0, 7) + '-01'; _ppvUI.hasta = h; }
+function _pcvRango() {
+  if (!_pcvUI.desde) { const h = pmHoy(); _pcvUI.desde = h.slice(0, 7) + '-01'; _pcvUI.hasta = h; }
 }
 
-async function ppvCargar() {
-  if (_ppvUI.cargando) return;
-  _ppvUI.cargando = true;
+async function pcvCargar() {
+  if (_pcvUI.cargando) return;
+  _pcvUI.cargando = true;
   try {
     const [docs, lineas, ings] = await Promise.all([
       pmDB.get('inv_docs', {}, '*&tipo=eq.compra&order=fecha.desc&limit=5000'),
@@ -80,71 +80,71 @@ async function ppvCargar() {
     ]);
     const mapa = new Map();
     (ings || []).forEach(i => mapa.set(i.id, { nombre: i.nombre, cpg: i.price && i.qty ? Number(i.price) / Number(i.qty) : 0 }));
-    _ppvUI.datos = { docs: docs || [], lineas: lineas || [], ings: mapa, error: '' };
+    _pcvUI.datos = { docs: docs || [], lineas: lineas || [], ings: mapa, error: '' };
   } catch (e) {
-    _ppvUI.datos = { docs: [], lineas: [], ings: new Map(), error: e.message || String(e) };
+    _pcvUI.datos = { docs: [], lineas: [], ings: new Map(), error: e.message || String(e) };
   }
-  _ppvUI.cargando = false;
-  ppvRender();
+  _pcvUI.cargando = false;
+  pcvRender();
 }
 
-function ppvSet(k, v) { _ppvUI[k] = v; ppvRender(); }
+function pcvSet(k, v) { _pcvUI[k] = v; pcvRender(); }
 
-async function ppvInit() {
-  _ppvUI.datos = null;
-  ppvRender();
-  try { await pppCargarPrecios(); } catch (e) { console.warn('[ppv] precios', e.message); }
-  await ppvCargar();
+async function pcvInit() {
+  _pcvUI.datos = null;
+  pcvRender();
+  try { await pppCargarPrecios(); } catch (e) { console.warn('[pcv] precios', e.message); }
+  await pcvCargar();
 }
 
-function ppvRender() {
-  const el = document.getElementById('ppv-cont');
-  if (el) el.innerHTML = _ppvHtml();
+function pcvRender() {
+  const el = document.getElementById('pcv-cont');
+  if (el) el.innerHTML = _pcvHtml();
 }
 
-function _ppvG(v) { return Number(v).toLocaleString('es-CR', { maximumFractionDigits: 0 }) + ' g'; }
-function _ppvC(v) { return v === null || v === undefined ? '—' : '₡' + Math.round(v).toLocaleString('es-CR'); }
-function _ppvCg(v) { return v > 0 ? '₡' + Number(v).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'; }
+function _pcvG(v) { return Number(v).toLocaleString('es-CR', { maximumFractionDigits: 0 }) + ' g'; }
+function _pcvC(v) { return v === null || v === undefined ? '—' : '₡' + Math.round(v).toLocaleString('es-CR'); }
+function _pcvCg(v) { return v > 0 ? '₡' + Number(v).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'; }
 
-function _ppvHtml() {
-  _ppvRango();
-  if (!_ppvUI.datos) { return '<div class="card" style="color:var(--cream2)">Cargando compras…</div>'; }
-  const D = _ppvUI.datos;
+function _pcvHtml() {
+  _pcvRango();
+  if (!_pcvUI.datos) { return '<div class="card" style="color:var(--cream2)">Cargando compras…</div>'; }
+  const D = _pcvUI.datos;
   if (D.error) return `<div class="card" style="border-color:var(--amber,#B45309)"><div style="font-weight:600">No se pudieron leer las compras</div><div style="font-size:12px;margin-top:4px">${pmEsc(D.error)}</div></div>`;
   const precio = (n, ym, cpg) => typeof pppCpgMes === 'function' ? pppCpgMes(n, ym, cpg) : { cpg, origen: 'maestro' };
-  const R = ppvCalcular(D.docs, D.lineas, D.ings, precio, _ppvUI.desde, _ppvUI.hasta);
+  const R = pcvCalcular(D.docs, D.lineas, D.ings, precio, _pcvUI.desde, _pcvUI.hasta);
   const CEL = 'padding:4px 6px;border-bottom:1px solid #E2E8F0;font-size:12px';
   const MONO = ";text-align:right;font-family:'DM Mono',monospace;white-space:nowrap";
   const HEAD = 'font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--cream2)';
   const col = v => v === null || v === undefined || Math.abs(v) < 0.5 ? '' : v > 0 ? ';color:#B91C1C' : ';color:#15803D';
   const pct = v => v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + ' %';
   const origen = o => o === 'trimestre' ? 'trimestre' : o === 'anterior' ? 'trim. anterior' : 'maestro';
-  const filas = ppvOrdenar(R.filas, _ppvUI.orden);
-  const ord = (v, t) => `<option value="${v}" ${_ppvUI.orden === v ? 'selected' : ''}>${t}</option>`;
+  const filas = pcvOrdenar(R.filas, _pcvUI.orden);
+  const ord = (v, t) => `<option value="${v}" ${_pcvUI.orden === v ? 'selected' : ''}>${t}</option>`;
   const resumen = R.porIng.slice().sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')).map(e => `<tr>
-      <td style="${CEL}">${pmEsc(e.nombre)}</td><td style="${CEL}${MONO}">${_ppvG(e.g)}</td><td style="${CEL}${MONO}">${_ppvC(e.real)}</td>
-      <td style="${CEL}${MONO}">${e.std > 0 ? _ppvC(e.std) : '—'}</td><td style="${CEL}${MONO};font-weight:700${col(e.varia)}">${e.std > 0 ? _ppvC(e.varia) : '—'}</td>
+      <td style="${CEL}">${pmEsc(e.nombre)}</td><td style="${CEL}${MONO}">${_pcvG(e.g)}</td><td style="${CEL}${MONO}">${_pcvC(e.real)}</td>
+      <td style="${CEL}${MONO}">${e.std > 0 ? _pcvC(e.std) : '—'}</td><td style="${CEL}${MONO};font-weight:700${col(e.varia)}">${e.std > 0 ? _pcvC(e.varia) : '—'}</td>
       <td style="${CEL}${MONO}${col(e.varia)}">${pct(e.pct)}</td></tr>`).join('');
   const detalle = filas.map(f => `<tr>
       <td style="${CEL};white-space:nowrap">${pmEsc(f.fecha)}</td><td style="${CEL};white-space:nowrap">${pmEsc(f.numero || '')}</td>
       <td style="${CEL}">${pmEsc(f.proveedor)}${f.factura ? ' · fact. ' + pmEsc(f.factura) : ''}</td><td style="${CEL}">${pmEsc(f.nombre)}</td>
-      <td style="${CEL}${MONO}">${_ppvG(f.g)}</td><td style="${CEL}${MONO}">${_ppvC(f.real)}</td><td style="${CEL}${MONO}">${_ppvCg(f.cpgReal)}</td>
-      <td style="${CEL}${MONO}" title="Estándar tomado de: ${origen(f.origen)}">${_ppvCg(f.cpgStd)}</td><td style="${CEL}${MONO}">${_ppvC(f.std)}</td>
-      <td style="${CEL}${MONO};font-weight:700${col(f.varia)}">${_ppvC(f.varia)}</td><td style="${CEL}${MONO}${col(f.varia)}">${pct(f.pct)}</td></tr>`).join('');
+      <td style="${CEL}${MONO}">${_pcvG(f.g)}</td><td style="${CEL}${MONO}">${_pcvC(f.real)}</td><td style="${CEL}${MONO}">${_pcvCg(f.cpgReal)}</td>
+      <td style="${CEL}${MONO}" title="Estándar tomado de: ${origen(f.origen)}">${_pcvCg(f.cpgStd)}</td><td style="${CEL}${MONO}">${_pcvC(f.std)}</td>
+      <td style="${CEL}${MONO};font-weight:700${col(f.varia)}">${_pcvC(f.varia)}</td><td style="${CEL}${MONO}${col(f.varia)}">${pct(f.pct)}</td></tr>`).join('');
   const th = (t, r) => `<th style="${CEL};${HEAD};text-align:${r ? 'right' : 'left'}">${t}</th>`;
   return `<div class="card">
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <label style="font-size:12px">Desde <input type="date" value="${_ppvUI.desde}" style="${_PPP_INP}" onchange="ppvSet('desde',this.value)"></label>
-      <label style="font-size:12px">Hasta <input type="date" value="${_ppvUI.hasta}" style="${_PPP_INP}" onchange="ppvSet('hasta',this.value)"></label>
-      <label style="font-size:12px">Ordenar <select style="${_PPP_INP}" onchange="ppvSet('orden',this.value)">${ord('fecha', 'por fecha')}${ord('nombre', 'por nombre')}${ord('varia', 'por variación')}</select></label>
-      <button class="btn btn-out btn-sm" onclick="ppvInit()">↻ Actualizar</button>
+      <label style="font-size:12px">Desde <input type="date" value="${_pcvUI.desde}" style="${_PPP_INP}" onchange="pcvSet('desde',this.value)"></label>
+      <label style="font-size:12px">Hasta <input type="date" value="${_pcvUI.hasta}" style="${_PPP_INP}" onchange="pcvSet('hasta',this.value)"></label>
+      <label style="font-size:12px">Ordenar <select style="${_PPP_INP}" onchange="pcvSet('orden',this.value)">${ord('fecha', 'por fecha')}${ord('nombre', 'por nombre')}${ord('varia', 'por variación')}</select></label>
+      <button class="btn btn-out btn-sm" onclick="pcvInit()">↻ Actualizar</button>
     </div>
     <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">Real − estándar sobre los gramos comprados. Rojo = se pagó más que el estándar; verde = se pagó menos. Compras del módulo de inventario (las anuladas no cuentan); el estándar es el precio del trimestre de la fecha de la compra.</div>
     ${R.filas.length ? `<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12px;margin-bottom:10px">
-      <div><span style="color:var(--cream2)">Comprado</span><br><b>${_ppvC(R.tot.real)}</b></div>
-      <div><span style="color:var(--cream2)">A precio estándar</span><br><b>${_ppvC(R.tot.std)}</b></div>
-      <div><span style="color:var(--cream2)">Variación de precio</span><br><b style="${col(R.tot.varia).slice(1)}">${_ppvC(R.tot.varia)} · ${pct(R.tot.pct)}</b></div>
-      ${R.tot.sinStd > 0 ? `<div><span style="color:var(--cream2)">Sin precio estándar</span><br><b style="color:#B45309">${_ppvC(R.tot.sinStd)}</b></div>` : ''}</div>
+      <div><span style="color:var(--cream2)">Comprado</span><br><b>${_pcvC(R.tot.real)}</b></div>
+      <div><span style="color:var(--cream2)">A precio estándar</span><br><b>${_pcvC(R.tot.std)}</b></div>
+      <div><span style="color:var(--cream2)">Variación de precio</span><br><b style="${col(R.tot.varia).slice(1)}">${_pcvC(R.tot.varia)} · ${pct(R.tot.pct)}</b></div>
+      ${R.tot.sinStd > 0 ? `<div><span style="color:var(--cream2)">Sin precio estándar</span><br><b style="color:#B45309">${_pcvC(R.tot.sinStd)}</b></div>` : ''}</div>
     <div style="font-weight:600;font-size:12px;margin-bottom:4px">Por materia prima</div>
     <div style="overflow-x:auto;margin-bottom:12px"><table style="border-collapse:collapse;width:100%"><thead><tr>${th('Materia prima')}${th('Comprado', 1)}${th('₡ real', 1)}${th('₡ estándar', 1)}${th('Variación ₡', 1)}${th('%', 1)}</tr></thead><tbody>${resumen}</tbody></table></div>
     <div style="font-weight:600;font-size:12px;margin-bottom:4px">Detalle por compra</div>
