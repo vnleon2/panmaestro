@@ -97,7 +97,9 @@ async function contCargarIva() {
 // ── Estados financieros y cierre de mes (etapa 7) ──
 // Estado de resultados: Ventas netas − Costo de ventas (estándar + todas las variaciones) = Utilidad bruta − Gastos = Utilidad neta.
 // Balance general: Activos = Pasivos + Patrimonio (+ utilidad del ejercicio acumulada). El tipo de cuenta se toma del primer dígito del código.
-const CONT_CV_ESTANDAR = ['5103', '5108'];   // costo de ventas al estándar (materiales + conversión), a la cantidad real vendida
+const CONT_CV_ESTANDAR = ['5103', '5108'];
+// cuentas de variación: se muestran en UNA línea («Variaciones») justo antes del total del costo de ventas
+const CONT_CV_VARIACIONES = ['5104', '5105', '5106', '5107', '5109', '5110', '5111', '5115', '5116', '5117', '5118', '5119', '5120'];   // costo de ventas al estándar (materiales + conversión), a la cantidad real vendida
 function contTipoCod(c) { return ({ 1: 'activo', 2: 'pasivo', 3: 'patrimonio', 4: 'ingreso', 5: 'costo', 6: 'gasto' })[String(c)[0]] || 'otro'; }
 function contSaldoD(lista, c) { return lista.reduce((s, a) => s + (a.debe === c ? a.monto : 0) - (a.haber === c ? a.monto : 0), 0); }
 function contEstados(asi, desde, hasta) {
@@ -106,11 +108,11 @@ function contEstados(asi, desde, hasta) {
   const lista = (lst, tipo, signo) => [...cods].filter(c => contTipoCod(c) === tipo).sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })).map(c => ({ c, v: signo * contSaldoD(lst, c) })).filter(x => Math.abs(x.v) >= 0.005);
   const suma = l => l.reduce((s, x) => s + x.v, 0);
   const ing = lista(per, 'ingreso', -1), costo = lista(per, 'costo', 1), gas = lista(per, 'gasto', 1);
-  const cvStd = costo.filter(x => CONT_CV_ESTANDAR.includes(x.c)), cvVar = costo.filter(x => !CONT_CV_ESTANDAR.includes(x.c));
+  const cvStd = costo.filter(x => CONT_CV_ESTANDAR.includes(x.c)), cvVar = costo.filter(x => CONT_CV_VARIACIONES.includes(x.c)), cvOtros = costo.filter(x => !CONT_CV_ESTANDAR.includes(x.c) && !CONT_CV_VARIACIONES.includes(x.c));
   const ventas = suma(ing), cv = suma(costo), bruta = ventas - cv, gastos = suma(gas);
   const util = [...cods].filter(c => ['ingreso', 'costo', 'gasto'].includes(contTipoCod(c))).reduce((s, c) => s - contSaldoD(acu, c), 0);
   const act = lista(acu, 'activo', 1), pas = lista(acu, 'pasivo', -1), pat = lista(acu, 'patrimonio', -1);
-  return { er: { ing, ventas, cvStd, cvVar, cv, bruta, gas, gastos, neta: bruta - gastos }, bg: { act, pas, pat, util, tA: suma(act), tP: suma(pas), tPat: suma(pat) } };
+  return { er: { ing, ventas, cvStd, cvVar, cvOtros, cvStdT: suma(cvStd), cvVarT: suma(cvVar), cv, bruta, gas, gastos, neta: bruta - gastos }, bg: { act, pas, pat, util, tA: suma(act), tP: suma(pas), tPat: suma(pat) } };
 }
 function contHtmlER(asi, nombre) {
   const e = contEstados(asi, _cont.desde, _cont.hasta).er, pct = v => e.ventas > 0 ? ` <span style="opacity:.55;font-size:10px">${(v / e.ventas * 100).toFixed(1)} %</span>` : '';
@@ -120,7 +122,10 @@ function contHtmlER(asi, nombre) {
   return `<div class="card"><div class="ctitle">Estado de resultados · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
     <tr><td class="l" colspan="2"><b>Ingresos</b></td></tr>${e.ing.map(x => fila(x, 1)).join('')}${tot('Ventas netas', e.ventas)}
     <tr><td class="l" colspan="2"><b>Costo de ventas</b> · al estándar, con la cantidad real vendida</td></tr>${e.cvStd.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin costo estándar en el período</td></tr>'}
-    <tr><td class="l" colspan="2"><b>Variaciones</b> (precio de compra, mermas, mano de obra y carga fabril reales contra lo aplicado) · todas van al costo de ventas</td></tr>${e.cvVar.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin variaciones</td></tr>'}
+    ${tot('Costo de ventas al estándar', e.cvStdT)}
+    ${e.cvOtros.length ? '<tr><td class="l" colspan="2"><b>Otros costos</b> (compras previas al inventario, producción donada)</td></tr>' + e.cvOtros.map(x => fila(x, 1)).join('') : ''}
+    <tr class="tot"><td class="l">Variaciones <span style="font-weight:400;opacity:.65;font-size:11px">(precio de compra, uso de materiales y mermas, inventario físico, mano de obra y carga fabril reales contra lo aplicado)</span></td><td>${_contM(e.cvVarT)}</td></tr>
+    ${e.cvVar.map(x => `<tr><td class="l" style="padding-left:36px;opacity:.7;font-size:12px">${_contEsc(x.c)} ${_contEsc(nombre(x.c))}</td><td style="opacity:.7;font-size:12px">${_contM(x.v)}</td></tr>`).join('')}
     ${tot('Costo de ventas total', e.cv, pct(e.cv))}${tot('Utilidad bruta', e.bruta, pct(e.bruta))}
     <tr><td class="l" colspan="2"><b>Gastos operativos</b></td></tr>${e.gas.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin gastos</td></tr>'}${tot('Gastos operativos', e.gastos, pct(e.gastos))}
     ${tot('Utilidad neta', e.neta, pct(e.neta))}</tbody></table></div>
