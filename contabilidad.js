@@ -353,7 +353,7 @@ async function _contCargarBalReal() {
 //   MOD y CIF reales: sueldo → 5105 · servicios → 5106 · depreciación mensual → 5109 (contra 1590). La diferencia real − aplicada queda en 5105/5106/5109
 //   pedido entregado → Debe 5103 (materiales) + 5108 (conversión estándar) / Haber 1303, a la cantidad REAL vendida; donación → 6103 (+ 5108 la conversión)
 //   ajuste ± → 5117 (toma de inventario físico) o 5104 (variación de uso) / devolución a proveedor → 5107, contra 1301
-//   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107, 5117 y el neto de 5105/5106/5109 − aplicado 5115/5116)
+//   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107, 5117, 5118, 5119 y el neto de 5105/5106/5109 − aplicado 5115/5116)
 function contInvAsientos(d, arranque) {
   const out = [], R = n => Math.round(n * 100) / 100;
   const ing = {}; (d.ings || []).forEach(i => { ing[i.id] = i; });
@@ -402,7 +402,7 @@ function contInvAsientos(d, arranque) {
       if (un > 0 && cv.mod > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra aplicada (estándar) ' + o.numero, debe: '1303', haber: '5115', monto: R(un * cv.mod) });
       // mano de obra CONTRATADA: las horas estándar se «compran» al proveedor de mano de obra → cuenta por pagar 2202 (Debe 5105 real = estándar por defecto)
       if (un > 0 && cv.mod > 0 && (d.moContr || 0) > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra contratada por pagar (horas estándar) ' + o.numero, debe: '5105', haber: '2202', monto: R(un * cv.mod * d.moContr), moStd: true });
-      if (un > 0 && cv.cif > 0) out.push({ f, tipo: 'directo', det: 'Carga fabril aplicada (estándar) ' + o.numero, debe: '1303', haber: '5116', monto: R(un * cv.cif) });
+      if (un > 0 && cv.cif > 0) out.push({ f, tipo: 'directo', det: 'Carga fabril aplicada (estándar) ' + o.numero, debe: '1303', haber: '5116', monto: R(un * cv.cif), cifFija: R(un * (cv.fija || 0)) });
       (unitCosts[o.producto_cod] = unitCosts[o.producto_cod] || []).push({ f, c: un > 0 ? std / un : 0, k: un > 0 ? cv.mod + cv.cif : 0 });
     }
     const cons = consumoOP[o.numero];
@@ -459,13 +459,15 @@ function contDepAsientos(activos, hoy) {
 }
 // Estándar de conversión por pieza (mano de obra y carga fabril) del módulo Costos, para el período elegido allí. Si no se puede calcular, queda vacío y se avisa.
 async function contConversion() {
-  _cont.conv = {}; _cont.avisoConv = ''; _cont.convAprob = {};
+  _cont.conv = {}; _cont.avisoConv = ''; _cont.convAprob = {}; _cont.cifPres = {};
   try {   // estándar congelado de cada presupuesto aprobado (pres_corrida_std)
     const revs = ((await pmDB.get('pres_revision', {}, '*&estado=eq.aprobada&anulada=eq.false&limit=50')) || []);
     for (const rv of revs) { const cor = ((await pmDB.get('pres_corrida', {}, '*&revision_id=eq.' + rv.id + '&limit=1')) || [])[0]; if (!cor) continue;
       const std = (await pmDB.get('pres_corrida_std', {}, '*&corrida_id=eq.' + cor.id + '&limit=2000')) || [], m = {};
-      std.forEach(x => { if (x.mod != null && x.cif_fija != null && x.cif_var != null) m[x.codigo] = { mod: Number(x.mod), cif: Number(x.cif_fija) + Number(x.cif_var) }; });
-      _cont.convAprob[String(rv.anio)] = m; }
+      std.forEach(x => { if (x.mod != null && x.cif_fija != null && x.cif_var != null) m[x.codigo] = { mod: Number(x.mod), cif: Number(x.cif_fija) + Number(x.cif_var), fija: Number(x.cif_fija) }; });
+      _cont.convAprob[String(rv.anio)] = m;
+      // carga fabril fija presupuestada por mes = Σ (carga fija por pieza × unidades del año) ÷ 12 (base del presupuesto aprobado)
+      _cont.cifPres[String(rv.anio)] = std.reduce((t, x) => t + (Number(x.cif_fija) || 0) * (Number(x.unidades_anio) || 0), 0) / 12; }
   } catch (e) { console.warn('[contConvAprob]', e.message); }
   try {
     if (typeof cstUnCalcular !== 'function' || typeof _cstGbAsegurar !== 'function') { _cont.avisoConv = 'El módulo de Costos no está cargado'; return; }
@@ -524,4 +526,22 @@ async function contInventarios() {
       } else mov('Variación de mano de obra contratada ' + m + ' (sin tarifa estándar aprobada para separarla)', dif);
     }); }
   catch (e) { console.warn('[contNomina]', e.message); }
+  // Carga fabril: la diferencia real − aplicada se separa en dos variaciones (teoría de costos estándar), sin cambiar el total
+  //   gasto (VAR-009)   = carga real − (carga fija presupuestada + carga variable aplicada)
+  //   volumen (VAR-010) = carga fija presupuestada − carga fija aplicada (capacidad no utilizada si es positiva)
+  // Se saca de 5106 y va a 5118 / 5119; la suma de las dos es exactamente lo que antes quedaba neto en 5106/5109 − 5116.
+  try {
+    const mes = {};
+    _cont.movs.forEach(a => { if (a.f < arr) return; const m = a.f.slice(0, 7), r = mes[m] = mes[m] || { real: 0, apT: 0, apF: 0 }, mt = Number(a.monto) || 0;
+      if (a.debe === '5106' || a.debe === '5109') r.real += mt; if (a.haber === '5106' || a.haber === '5109') r.real -= mt;
+      if (a.haber === '5116') { r.apT += mt; r.apF += Number(a.cifFija) || 0; } if (a.debe === '5116') { r.apT -= mt; r.apF -= Number(a.cifFija) || 0; } });
+    Object.keys(mes).forEach(m => {
+      const B = (_cont.cifPres || {})[m.slice(0, 4)]; if (!(B > 0)) return;
+      const r = mes[m], y = +m.slice(0, 4), mm = +m.slice(5, 7), f = m + '-' + String(new Date(y, mm, 0).getDate()).padStart(2, '0');
+      const U = B - r.apF, S = r.real - (B + (r.apT - r.apF));
+      const mov = (det, v, cta, vc) => { v = Math.round(v * 100) / 100; if (Math.abs(v) >= 0.5) _cont.movs.push({ f, tipo: 'directo', det, debe: v > 0 ? cta : '5106', haber: v > 0 ? '5106' : cta, monto: Math.abs(v), varCod: vc }); };
+      mov('Variación de gasto de carga fabril ' + m + ' · real ' + Math.round(r.real) + ' vs presupuesto fijo ' + Math.round(B) + ' + variable aplicada ' + Math.round(r.apT - r.apF), S, '5118', 'VAR-009');
+      mov('Variación de volumen de carga fabril ' + m + ' · presupuesto fijo ' + Math.round(B) + ' vs aplicada ' + Math.round(r.apF) + ' (capacidad no utilizada si es positiva)', U, '5119', 'VAR-010');
+    });
+  } catch (e) { console.warn('[contCifVar]', e.message); }
 }

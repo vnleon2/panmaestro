@@ -10,7 +10,7 @@
 
 const _thr = { desde: '', hasta: '', atajo: 'mes', datos: null, cargando: 0 };
 const THR_TVC = ['5101', '5103', '5104', '5107', '5117'];     // compras previas al inventario, costo de ventas, mermas/diferencias, variación de precio
-const THR_OE_COSTO = ['5105', '5106'];               // mano de obra directa y carga fabril: son gasto operativo, no variables
+const THR_OE_COSTO = ['5105', '5106', '5118', '5119'];               // mano de obra directa y carga fabril: son gasto operativo, no variables
 const THR_INV = ['1301', '1302', '1303', '1304'];
 const THR_FIJOS = ['1501', '1502'];
 
