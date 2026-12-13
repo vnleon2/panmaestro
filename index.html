@@ -157,6 +157,7 @@
         <button class="ntab" data-tab="pg-costos-tarifas" onclick="showTab('pg-costos-tarifas');pmCloseNav()">🧮 Tarifas y aprobación</button>
         <button class="ntab" data-tab="pg-costos-unitarios" onclick="showTab('pg-costos-unitarios');pmCloseNav()">🏷️ Costo unitario y precio sugerido</button>
         <button class="ntab" data-tab="pg-costos-reportes" onclick="showTab('pg-costos-reportes');pmCloseNav()">📊 Reportes de costo</button>
+        <button class="ntab" data-tab="pg-costos-porop" onclick="showTab('pg-costos-porop');pmCloseNav()">🧾 Costo por OP terminada</button>
         <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
         <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
         <div class="drop-sep"></div>
@@ -2716,6 +2717,24 @@
   <div id="cstvm-tabla"></div>
 </div>
 
+<!-- ═══ 💲 Costos · Costo por OP terminada ═══ -->
+<div class="page" id="pg-costos-porop">
+  <div class="pg-title">🧾 Costo por OP terminada</div>
+  <div class="pg-sub">Materiales, mano de obra (MOD) y carga fabril (CIF) de cada orden de producción terminada, todo a costo estándar. Solo lectura: no se guarda ni se contabiliza. Por categoría de mercadeo y, debajo, las órdenes</div>
+  <div class="card">
+    <div class="ctitle">Fechas de terminación y tarifas</div>
+    <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="col"><label>Desde</label><input type="date" id="cstoc-desde" onchange="cstOcFechas()"></div>
+      <div class="col"><label>Hasta</label><input type="date" id="cstoc-hasta" onchange="cstOcFechas()"></div>
+      <div class="col" style="flex:2"><label>Período de tarifas (MOD y CIF)</label><select id="cstoc-periodo" onchange="cstOcElegirPer(this.value)"></select></div>
+      <div id="cstoc-orden"></div>
+    </div>
+  </div>
+  <div class="stats" id="cstoc-stats"></div>
+  <div id="cstoc-avisos"></div>
+  <div id="cstoc-tabla"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Variaciones de costo · Compras contra el precio estándar ═══ -->
 <div class="page" id="pg-costos-varcmp">
   <div class="pg-title">🛒 Compras contra el precio estándar</div>
@@ -2944,6 +2963,7 @@
 <script src="costos_resbud.js?v=20261211b"></script>
 <script src="costos_varbud.js?v=20261114b"></script>
 <script src="costos_varmat.js?v=20261203a"></script>
+<script src="costos_porop.js?v=20261213a"></script>
 <script src="costos_vervta.js?v=20261203a"></script>
 <script src="costos_unitarios.js?v=20261205a"></script>
 <script src="costos_informe.js?v=20261205b"></script>
