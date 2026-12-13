@@ -88,6 +88,16 @@ async function cnmInit() {
     _cnm.cargado = true;
   } catch (e) { root.innerHTML = '<div class="ph">No se pudo cargar: ' + _cnmEsc(e.message) + ' (¿corriste el SQL de cont_nomina?)</div>'; return; }
   cnmRender();
+  // el saldo de la 2202 sale de los mismos asientos que arma Contabilidad (OP terminadas, pagos, variaciones)
+  try {
+    if (typeof contCargarBal === 'function' && typeof contAsientos === 'function') {
+      if (!(_cont.cuentas || []).length) _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
+      if (!_cont.desde) { _cont.desde = hoy.slice(0, 8) + '01'; _cont.hasta = hoy; }
+      await contCargarBal();
+      _cnm.asi2202 = contAsientos(_cont.movs, _cont.manuales).filter(a => a.debe === '2202' || a.haber === '2202');
+    } else _cnm.asi2202 = [];
+  } catch (e) { console.warn('[cnmPanel2202]', e.message); _cnm.asi2202 = []; }
+  const pn = document.getElementById('cnm-panel-mo'); if (pn) pn.innerHTML = cnmPanelMO(); else cnmRender();   // solo el panel: no pisa lo que estés escribiendo
 }
 function cnmSet(k, v) { _cnm[k] = v; cnmRender(); }
 const _cnmCerrado = f => !!_cnm.cierre && String(f) <= _cnm.cierre;
@@ -95,9 +105,8 @@ function _cnmSaldoProvision() { return _cnm.docs.filter(d => !d.anulado).reduce(
 
 // Panel «Mano de obra contratada»: saldo y movimientos de la cuenta por pagar 2202, leídos de los asientos que Contabilidad ya armó (_cont.movs)
 function cnmPanelMO() {
-  const mv = (typeof _cont !== 'undefined' && _cont && Array.isArray(_cont.movs)) ? _cont.movs : null;
-  if (!mv) return '<div class="card cn-mo"><div class="ctitle">👷 Mano de obra contratada · cuenta por pagar 2202</div><div style="font-size:12px;opacity:.75">Abre <b>Finanzas › Contabilidad</b> una vez para cargar los asientos y ver aquí el saldo con el proveedor.</div></div>';
-  const m2 = mv.filter(a => a.debe === '2202' || a.haber === '2202');
+  const m2 = _cnm.asi2202;
+  if (!m2) return '<div class="card cn-mo"><div class="ctitle">👷 Mano de obra contratada · cuenta por pagar 2202</div><div style="font-size:12px;opacity:.75">Calculando el saldo con el proveedor…</div></div>';
   const gen = m2.filter(a => a.moStd).reduce((x, a) => x + a.monto, 0);
   const pag = m2.filter(a => a.debe === '2202' && !a.varCod && !/Variaci/.test(a.det || '')).reduce((x, a) => x + a.monto, 0);
   const vr = c => m2.filter(a => a.varCod === c).reduce((x, a) => x + (a.debe === '5105' ? a.monto : -a.monto), 0);
@@ -150,7 +159,7 @@ function cnmRender() {
     (lista.map(d => `<tr class="${d.anulado ? 'cn-off' : ''}"><td class="l">${_cnmEsc(d.numero)}</td><td class="l">${_cnmEsc(String(d.fecha).slice(0, 10))}</td><td class="l">${({ nomina: 'Nómina', pago_beneficios: 'Pago de beneficios', pago_mo: 'Pago a proveedor de mano de obra', horas_reales: 'Horas reales' })[d.tipo] || d.tipo}</td><td class="l">${_cnmEsc(d.tipo === 'nomina' ? d.colaborador_nom || '' : d.tipo === 'horas_reales' ? (d.concepto ? d.concepto + ' · ' : '') + Number(d.horas) + ' h × ' + _cnmM(d.tarifa) + ' = ' + _cnmM((Number(d.horas) || 0) * (Number(d.tarifa) || 0)) : d.concepto || '')}</td><td>${d.tipo === 'nomina' || d.tipo === 'pago_mo' ? _cnmM(d.sueldo) : ''}</td><td>${_cnmM(d.beneficios)}</td><td class="l">${d.medio === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}</td><td class="l">${d.anulado ? 'Anulado' + (d.anulado_motivo ? ' · ' + _cnmEsc(d.anulado_motivo) : '') : 'Vigente'}</td>` +
       `<td style="white-space:nowrap">${d.anulado ? '' : `<button class="btn btn-sm btn-out" onclick="cnmEditar('${d.id}')">Modificar</button> <button class="btn btn-sm btn-out" onclick="cnmAnular('${d.id}')">Anular</button>`}</td></tr>`).join('') || '<tr><td colspan="9" style="text-align:center;opacity:.6;padding:14px">Sin documentos en el período</td></tr>') + '</tbody></table></div></div>';
   const st2 = '<style>.cn-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.cn-tile{border:1px solid var(--bdr);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;background:rgba(255,255,255,.03)}.cn-tile small{font-size:11px;opacity:.7}.cn-tile b{font-size:18px}.cn-tile span{font-size:10px;opacity:.6}.cn-tile.warn{border-color:#c0603a}.cn-tile.ok{border-color:#b08a3c}</style>';
-  root.innerHTML = st + st2 + cnmPanelMO() + form + filtros;
+  root.innerHTML = st + st2 + '<div id="cnm-panel-mo">' + cnmPanelMO() + '</div>' + form + filtros;
   if (tipoSel === 'nomina') cnmPreview();
 }
 function _cnmColab() { const id = (document.getElementById('cnm-col') || {}).value; return _cnm.colabs.find(c => c.id === id) || (_cnm.edit ? _cnm.colabs.find(c => c.id === (_cnm.docs.find(d => d.id === _cnm.edit) || {}).colaborador_id) : null) || null; }
