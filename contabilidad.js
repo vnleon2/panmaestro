@@ -352,8 +352,8 @@ async function _contCargarBalReal() {
 //                  + conversión estándar (módulo Costos): Debe 1303 / Haber 5115 MOD aplicada y 5116 CIF aplicada (unidades × estándar por pieza)
 //   MOD y CIF reales: sueldo → 5105 · servicios → 5106 · depreciación mensual → 5109 (contra 1590). La diferencia real − aplicada queda en 5105/5106/5109
 //   pedido entregado → Debe 5103 (materiales) + 5108 (conversión estándar) / Haber 1303, a la cantidad REAL vendida; donación → 6103 (+ 5108 la conversión)
-//   ajuste ± / devolución a proveedor → 5104 / 5107 contra 1301
-//   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107 y el neto de 5105/5106/5109 − aplicado 5115/5116)
+//   ajuste ± → 5117 (toma de inventario físico) o 5104 (variación de uso) / devolución a proveedor → 5107, contra 1301
+//   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107, 5117 y el neto de 5105/5106/5109 − aplicado 5115/5116)
 function contInvAsientos(d, arranque) {
   const out = [], R = n => Math.round(n * 100) / 100;
   const ing = {}; (d.ings || []).forEach(i => { ing[i.id] = i; });
@@ -386,8 +386,9 @@ function contInvAsientos(d, arranque) {
     } else if (x.tipo === 'ajuste') {
       ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) > 0 && prod[l.item_id]) ptIni.push({ f, cod: prod[l.item_id].codigo, un: Number(l.cantidad_g), num: x.numero }); });
       ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) < 0 && prod[l.item_id]) ptSal.push({ f, cod: prod[l.item_id].codigo, un: -Number(l.cantidad_g), num: x.numero }); });
-      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l, f); if (!v) return;
-        out.push({ f, tipo: 'directo', det: 'Ajuste ' + x.numero + (x.concepto ? ' · ' + x.concepto : ''), debe: v > 0 ? '1301' : '5104', haber: v > 0 ? '5104' : '1301', monto: R(Math.abs(v)) }); });
+      // toma de inventario físico (línea con nota 'inventario') → 5117 Variación de inventario; el resto (variación de uso no reflejada en OP) → 5104
+      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l, f); if (!v) return; const cV = l.nota === 'inventario' ? '5117' : '5104';
+        out.push({ f, tipo: 'directo', det: 'Ajuste ' + x.numero + (x.concepto ? ' · ' + x.concepto : ''), debe: v > 0 ? '1301' : cV, haber: v > 0 ? cV : '1301', monto: R(Math.abs(v)) }); });
     }
   });
   // OP terminadas → producto terminado (y cierre de la diferencia de materiales)
