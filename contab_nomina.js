@@ -2,6 +2,9 @@
 // Dos documentos, con número, que se crean, se modifican y se anulan (sin borrar; conservan su número):
 //   · NOM-… Nómina: el pago del sueldo a una persona + la provisión de sus beneficios (cargas sociales, aguinaldo, vacaciones, cesantía).
 //       Debe 5110 Nómina pagada (tránsito)      / Haber Caja o Banco        (sueldo pagado)
+//       Anticipo: si a la persona ya se le adelantó plata (1202 Anticipos de sueldo), el documento la cancela en vez de pagarla otra vez:
+//         Debe 5110 / Haber 1202 por el anticipo y Haber Caja o Banco solo por el neto. «Sueldo» es el sueldo total del período (horas × tarifa);
+//         el costo nace aquí, una sola vez; el adelanto solo movió plata el día que se dio.
 //       Debe 5111 Beneficios de nómina (tránsito) / Haber 2210 Provisión       (beneficios provisionados)
 //       y de inmediato, automáticamente, 5110 y 5111 se reparten según el reparto de tiempo de la persona (foto al emitir):
 //       productivo → 5105 MOD real · apoyo → 5106 carga fabril real · ventas → 6111 · mercadeo → 6104 · administración → 6112 · ocioso → 6113.
@@ -38,7 +41,9 @@ function cnmAsientos(d) {
   if (d.tipo === 'pago_beneficios') { if (b > 0) out.push({ f, tipo: 'directo', det: 'Pago de beneficios ' + n + (d.concepto ? ' · ' + d.concepto : ''), debe: '2210', haber: caja, monto: b }); return out; }
   const dist = Array.isArray(d.distribucion) && d.distribucion.length ? d.distribucion : [{ cta: '5105', pct: 100 }];
   if (s > 0) {
-    out.push({ f, tipo: 'directo', det: 'Nómina pagada ' + n + quien, debe: '5110', haber: caja, monto: s });
+    const a = cnmAnticipo(d);   // parte ya adelantada (1202); lo demás sale de Caja o Banco
+    if (a > 0) out.push({ f, tipo: 'directo', det: 'Anticipo de sueldo aplicado ' + n + quien, debe: '5110', haber: '1202', monto: a });
+    if (s - a > 0) out.push({ f, tipo: 'directo', det: 'Nómina pagada ' + n + quien, debe: '5110', haber: caja, monto: s - a });
     cnmReparte(s, dist).forEach(x => { if (x.v > 0) out.push({ f, tipo: 'directo', det: 'Distribución de nómina ' + n + quien, debe: x.cta, haber: '5110', monto: x.v }); });
   }
   if (b > 0) {
@@ -48,7 +53,9 @@ function cnmAsientos(d) {
   return out;
 }
 // Lo que sale de Caja por un documento (para el libro de Caja)
-function cnmSalidaCaja(d) { return !d || d.anulado ? 0 : d.tipo === 'pago_beneficios' ? (Number(d.beneficios) || 0) : (Number(d.sueldo) || 0); }
+function cnmSalidaCaja(d) { return !d || d.anulado ? 0 : d.tipo === 'pago_beneficios' ? (Number(d.beneficios) || 0) : (Number(d.sueldo) || 0) - cnmAnticipo(d); }
+// Anticipo que el documento cancela contra el sueldo (nunca más que el sueldo)
+function cnmAnticipo(d) { return !d || d.tipo === 'pago_beneficios' ? 0 : Math.min(Math.max(Number(d.anticipo) || 0, 0), Number(d.sueldo) || 0); }
 function cnmSiguienteNumero(docs, tipo) {
   const pre = tipo === 'pago_beneficios' ? 'PBN' : 'NOM';
   const mx = docs.filter(d => String(d.numero).startsWith(pre + '-')).reduce((a, d) => Math.max(a, parseInt(String(d.numero).slice(4), 10) || 0), 0);
@@ -94,7 +101,8 @@ function cnmRender() {
       <div class="col"><label>Fecha</label><input type="date" id="cnm-f" value="${_cnmEsc(ed ? String(ed.fecha).slice(0, 10) : pmHoy())}"></div>
       <div class="col"><label>Sale de</label><select id="cnm-met"><option value="sinpe" ${ed && ed.medio === 'sinpe' || !ed ? 'selected' : ''}>Banco / SINPE</option><option value="efectivo" ${ed && ed.medio === 'efectivo' ? 'selected' : ''}>Efectivo</option></select></div></div>
     ${tipoSel === 'nomina' ? `<div class="row"><div class="col" style="flex:2"><label>Colaborador</label><select id="cnm-col" onchange="cnmDefectos();cnmPreview()" ${ed ? 'disabled' : ''}><option value="">— Elegir —</option>${colOpts}</select></div>
-      <div class="col"><label>Sueldo pagado (₡)</label><input type="number" id="cnm-s" min="0" step="1" value="${ed ? Number(ed.sueldo) : ''}" oninput="cnmPreview()"></div>
+      <div class="col"><label>Sueldo del período (₡)</label><input type="number" id="cnm-s" min="0" step="1" value="${ed ? Number(ed.sueldo) : ''}" oninput="cnmPreview()"></div>
+      <div class="col"><label>Anticipos que se descuentan (₡)</label><input type="number" id="cnm-a" min="0" step="1" value="${ed ? Number(ed.anticipo) || 0 : ''}" oninput="cnmPreview()"></div>
       <div class="col"><label>Beneficios provisionados (₡)</label><input type="number" id="cnm-b" min="0" step="1" value="${ed ? Number(ed.beneficios) : ''}" oninput="cnmPreview()"></div></div>
       <div id="cnm-prev" style="font-size:12px;margin-top:6px"></div>`
     : `<div class="row"><div class="col" style="flex:2"><label>Concepto</label><input type="text" id="cnm-c" placeholder="CCSS, INS, aguinaldo…" value="${_cnmEsc(ed ? ed.concepto || '' : '')}"></div>
@@ -106,10 +114,10 @@ function cnmRender() {
     <div class="col"><label>Desde</label><input type="date" value="${_cnm.desde}" onchange="cnmSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cnm.hasta}" onchange="cnmSet('hasta',this.value)"></div>
     <div class="col"><label>Tipo</label><select onchange="cnmSet('tipo',this.value)"><option value="">Todos</option><option value="nomina" ${_cnm.tipo === 'nomina' ? 'selected' : ''}>Nómina</option><option value="pago_beneficios" ${_cnm.tipo === 'pago_beneficios' ? 'selected' : ''}>Pago de beneficios</option></select></div>
     <div class="col"><label>Buscar</label><input type="text" value="${_cnmEsc(_cnm.q)}" placeholder="Número, persona, concepto…" onchange="cnmSet('q',this.value)"></div></div>
-    <div class="cn-k"><div><small>Sueldos pagados</small><b>${_cnmM(tS)}</b></div><div><small>Beneficios provisionados</small><b>${_cnmM(tB)}</b></div><div><small>Beneficios pagados</small><b>${_cnmM(tP)}</b></div><div><small>Saldo de la provisión (a hoy)</small><b>${_cnmM(_cnmSaldoProvision())}</b></div></div>
-    <div style="overflow-x:auto"><table class="cn-t"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Persona / concepto</th><th>Sueldo</th><th>Beneficios</th><th class="l">Sale de</th><th class="l">Estado</th><th></th></tr></thead><tbody>` +
-    (lista.map(d => `<tr class="${d.anulado ? 'cn-off' : ''}"><td class="l">${_cnmEsc(d.numero)}</td><td class="l">${_cnmEsc(String(d.fecha).slice(0, 10))}</td><td class="l">${d.tipo === 'nomina' ? 'Nómina' : 'Pago de beneficios'}</td><td class="l">${_cnmEsc(d.tipo === 'nomina' ? d.colaborador_nom || '' : d.concepto || '')}</td><td>${d.tipo === 'nomina' ? _cnmM(d.sueldo) : ''}</td><td>${_cnmM(d.beneficios)}</td><td class="l">${d.medio === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}</td><td class="l">${d.anulado ? 'Anulado' + (d.anulado_motivo ? ' · ' + _cnmEsc(d.anulado_motivo) : '') : 'Vigente'}</td>` +
-      `<td style="white-space:nowrap">${d.anulado ? '' : `<button class="btn btn-sm btn-out" onclick="cnmEditar('${d.id}')">Modificar</button> <button class="btn btn-sm btn-out" onclick="cnmAnular('${d.id}')">Anular</button>`}</td></tr>`).join('') || '<tr><td colspan="9" style="text-align:center;opacity:.6;padding:14px">Sin documentos en el período</td></tr>') + '</tbody></table></div></div>';
+    <div class="cn-k"><div><small>Sueldos del período</small><b>${_cnmM(tS)}</b></div><div><small>Beneficios provisionados</small><b>${_cnmM(tB)}</b></div><div><small>Beneficios pagados</small><b>${_cnmM(tP)}</b></div><div><small>Saldo de la provisión (a hoy)</small><b>${_cnmM(_cnmSaldoProvision())}</b></div></div>
+    <div style="overflow-x:auto"><table class="cn-t"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Persona / concepto</th><th>Sueldo</th><th>Anticipo</th><th>Beneficios</th><th class="l">Sale de</th><th class="l">Estado</th><th></th></tr></thead><tbody>` +
+    (lista.map(d => `<tr class="${d.anulado ? 'cn-off' : ''}"><td class="l">${_cnmEsc(d.numero)}</td><td class="l">${_cnmEsc(String(d.fecha).slice(0, 10))}</td><td class="l">${d.tipo === 'nomina' ? 'Nómina' : 'Pago de beneficios'}</td><td class="l">${_cnmEsc(d.tipo === 'nomina' ? d.colaborador_nom || '' : d.concepto || '')}</td><td>${d.tipo === 'nomina' ? _cnmM(d.sueldo) : ''}</td><td>${d.tipo === 'nomina' && cnmAnticipo(d) > 0 ? _cnmM(cnmAnticipo(d)) : ''}</td><td>${_cnmM(d.beneficios)}</td><td class="l">${d.medio === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}</td><td class="l">${d.anulado ? 'Anulado' + (d.anulado_motivo ? ' · ' + _cnmEsc(d.anulado_motivo) : '') : 'Vigente'}</td>` +
+      `<td style="white-space:nowrap">${d.anulado ? '' : `<button class="btn btn-sm btn-out" onclick="cnmEditar('${d.id}')">Modificar</button> <button class="btn btn-sm btn-out" onclick="cnmAnular('${d.id}')">Anular</button>`}</td></tr>`).join('') || '<tr><td colspan="10" style="text-align:center;opacity:.6;padding:14px">Sin documentos en el período</td></tr>') + '</tbody></table></div></div>';
   root.innerHTML = st + form + filtros;
   if (tipoSel === 'nomina') cnmPreview();
 }
@@ -122,12 +130,12 @@ function cnmDefectos() {
 }
 function cnmPreview() {
   const el = document.getElementById('cnm-prev'); if (!el) return;
-  const c = _cnmColab(), s = Number((document.getElementById('cnm-s') || {}).value) || 0, b = Number((document.getElementById('cnm-b') || {}).value) || 0;
+  const c = _cnmColab(), s = Number((document.getElementById('cnm-s') || {}).value) || 0, b = Number((document.getElementById('cnm-b') || {}).value) || 0, an = Math.min(Number((document.getElementById('cnm-a') || {}).value) || 0, s);
   if (!c) { el.innerHTML = '<span style="opacity:.6">Elige al colaborador para ver cómo se reparte.</span>'; return; }
   const ed = _cnm.edit ? _cnm.docs.find(d => d.id === _cnm.edit) : null;
   const dist = ed && Array.isArray(ed.distribucion) && ed.distribucion.length ? ed.distribucion : cnmDistribucion(c, _cnm.reparto.filter(r => r.colaborador_id === c.id), _cnm.deps);
   const rs = cnmReparte(s, dist), rb = cnmReparte(b, dist), nom = {}; (typeof _cont !== 'undefined' && _cont.cuentas ? _cont.cuentas : []).forEach(x => { nom[x.codigo] = x.nombre; });
-  el.innerHTML = `<b>Se reparte así</b>${c.nomina_contratada ? ' (nómina contratada: todo a mano de obra directa)' : ''}: ` + dist.map((x, i) => `${_cnmEsc(x.cta)} ${_cnmEsc(nom[x.cta] || '')} ${Math.round(x.pct * 100) / 100} % → sueldo ${_cnmM(rs[i].v)}${b > 0 ? ' + beneficios ' + _cnmM(rb[i].v) : ''}`).join(' · ');
+  el.innerHTML = `<b>Se reparte así</b>${c.nomina_contratada ? ' (nómina contratada: todo a mano de obra directa)' : ''}: ` + dist.map((x, i) => `${_cnmEsc(x.cta)} ${_cnmEsc(nom[x.cta] || '')} ${Math.round(x.pct * 100) / 100} % → sueldo ${_cnmM(rs[i].v)}${b > 0 ? ' + beneficios ' + _cnmM(rb[i].v) : ''}`).join(' · ') + (s > 0 ? `<br><b>Sale de ${document.getElementById('cnm-met') && document.getElementById('cnm-met').value === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}:</b> ${_cnmM(s - an)}${an > 0 ? ' (sueldo ' + _cnmM(s) + ' − anticipo ya entregado ' + _cnmM(an) + ')' : ''}` : '');
 }
 function cnmEditar(id) { const d = _cnm.docs.find(x => x.id === id); if (!d) return; if (_cnmCerrado(String(d.fecha).slice(0, 10))) { pmToast('Ese mes está cerrado (hasta ' + _cnm.cierre + '): reábrelo para modificar', 'err'); return; } _cnm.edit = id; cnmRender(); window.scrollTo && window.scrollTo(0, 0); }
 async function cnmGuardar() {
@@ -138,9 +146,10 @@ async function cnmGuardar() {
   let datos;
   if (tipo === 'nomina') {
     const c = _cnmColab(); if (!c) { pmToast('Elige al colaborador', 'err'); return; }
-    const s = Number(document.getElementById('cnm-s').value) || 0, b = Number(document.getElementById('cnm-b').value) || 0;
+    const s = Number(document.getElementById('cnm-s').value) || 0, b = Number(document.getElementById('cnm-b').value) || 0, an = Number(document.getElementById('cnm-a').value) || 0;
     if (!(s > 0) && !(b > 0)) { pmToast('Indica el sueldo o los beneficios', 'err'); return; }
-    datos = { tipo, fecha: f, colaborador_id: c.id, colaborador_nom: c.nombre, sueldo: s, beneficios: b, medio, distribucion: ed && ed.distribucion ? ed.distribucion : cnmDistribucion(c, _cnm.reparto.filter(r => r.colaborador_id === c.id), _cnm.deps) };
+    if (an < 0 || an > s) { pmToast('El anticipo que se descuenta no puede ser mayor que el sueldo del período', 'err'); return; }
+    datos = { tipo, fecha: f, colaborador_id: c.id, colaborador_nom: c.nombre, sueldo: s, anticipo: an, beneficios: b, medio, distribucion: ed && ed.distribucion ? ed.distribucion : cnmDistribucion(c, _cnm.reparto.filter(r => r.colaborador_id === c.id), _cnm.deps) };
   } else {
     const m = Number(document.getElementById('cnm-m').value) || 0, conc = document.getElementById('cnm-c').value.trim();
     if (!(m > 0)) { pmToast('Indica el monto pagado', 'err'); return; }
