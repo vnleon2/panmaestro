@@ -1,7 +1,7 @@
 // presupuesto_pl_ajustado.js — Costos · Variaciones de costo · P&L ajustado con variaciones (prefijo ppl)
 // REGLA: el P&L real = P&L presupuestado (corrida vigente) ajustado con la suma algebraica de las variaciones.
 //   Cada variación es real − estándar (positiva = en contra). Su suma RESTA en el P&L y va íntegra al costo de ventas del mes.
-// Depende de presupuesto_variaciones.js (ppvCalcular, ppvCargar), costos_core.js (cstMoney) y de las tablas pres_* y
+// Depende de presupuesto_variaciones.js (pcvCalcular, pcvCargar), costos_core.js (cstMoney) y de las tablas pres_* y
 // cost_variacion_materiales. Las cuentas de variación están en cost_var_cuentas (sql_variaciones_cuentas.sql).
 
 // Cálculo (puro). base: { concepto: monto } del mes presupuestado o null; vars: [{codigo, nombre, monto, fuente}]
@@ -59,11 +59,11 @@ async function _pplVarVentas(ym) {
 async function pplVarCompras(ym) {
   try {
     try { await pppCargarPrecios(); } catch (e) { /* usa el maestro */ }
-    await ppvCargar();
-    const pd = _ppvUI.datos || { docs: [], lineas: [], ings: new Map() };
+    await pcvCargar();
+    const pd = _pcvUI.datos || { docs: [], lineas: [], ings: new Map() };
     const [y, m] = ym.split('-').map(Number);
     const ult = new Date(y, m, 0).getDate();
-    const r = ppvCalcular(pd.docs, pd.lineas, pd.ings, (n, ymm, cpg) => (typeof pppCpgMes === 'function' ? pppCpgMes(n, ymm, cpg) : { cpg, origen: 'maestro' }), ym + '-01', ym + '-' + String(ult).padStart(2, '0'));
+    const r = pcvCalcular(pd.docs, pd.lineas, pd.ings, (n, ymm, cpg) => (typeof pppCpgMes === 'function' ? pppCpgMes(n, ymm, cpg) : { cpg, origen: 'maestro' }), ym + '-01', ym + '-' + String(ult).padStart(2, '0'));
     return { codigo: 'VAR-001', monto: r.tot.varia, fuente: r.filas.length ? r.filas.length + ' líneas de compra' + (r.tot.sinStd > 0 ? ' (' + cstMoney(Math.round(r.tot.sinStd), 0) + ' sin precio estándar, no incluidas)' : '') : 'sin compras en el mes' };
   } catch (e) { return { codigo: 'VAR-001', monto: 0, fuente: 'no se pudo calcular: ' + e.message }; }
 }

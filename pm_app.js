@@ -124,7 +124,7 @@ function showTab(id, desdeAtras) {
     'pg-costos-resbud': () => { cstRbInit(); },
     'pg-costos-varbud': () => { cstVbInit(); },
     'pg-costos-varmat': () => { cstVmInit(); },
-    'pg-costos-varcmp': () => { ppvInit(); },
+    'pg-costos-varcmp': () => { pcvInit(); },
     'pg-costos-plajust': () => { pplInit(); },
     'pg-costos-balance': () => { pbgInit(); },
     'pg-costos-cvpres': () => { pcvPresInit(); },
