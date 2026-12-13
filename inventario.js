@@ -13,7 +13,7 @@
 // El consumo de las OP y el movimiento automático de producto terminado llegan en los pasos 2 y 3.
 // Documentos: se crean, se modifican y se anulan (sin borrar, conservan su número).
 
-const INV_ARRANQUE = '2026-12-08';
+const INV_ARRANQUE = '2026-12-01';
 const INV_TIPOS_DOC = {
   compra:        { nombre: 'Compra',                 pref: 'CMP-', signo: 1 },
   devolucion:    { nombre: 'Devolución a proveedor', pref: 'DEV-', signo: -1 },

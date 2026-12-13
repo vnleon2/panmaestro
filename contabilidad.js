@@ -476,7 +476,7 @@ async function contTarifaEstandar() {
   return out;
 }
 async function contInventarios() {
-  const arr = (typeof INV_ARRANQUE === 'string') ? INV_ARRANQUE : '2026-12-08';
+  const arr = (typeof INV_ARRANQUE === 'string') ? INV_ARRANQUE : '2026-12-01';
   // lo que antes de INV_ARRANQUE se compró sigue siendo gasto (5101); desde ahí, la compra va a inventario
   _cont.movs = _cont.movs.filter(m => !(m.tipo === 'compra' && !m.manual && m.f >= arr));
   const [docs, lineas, ings, prods, ops, pres, activos] = await Promise.all([_cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('ingredientes', 'created_at'), _cajTodo('productos_terminados', 'created_at'), _cajTodo('op_ordenes', 'created_at'),
