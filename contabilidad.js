@@ -365,6 +365,7 @@ function contInvAsientos(d, arranque) {
   const cajaDe = x => String(x.metodo_pago || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
   const ops = (d.ops || []).filter(o => o.estado !== 'anulada');
   const consumoOP = {};   // OP → valor de lo realmente consumido
+  const ptIni = [];       // producto terminado que aparece por ajuste (inventario inicial): unidades × costo estándar
   const lineasVal = (l, f) => (Number(l.cantidad_g) || 0) * (l.item_tipo === 'ingrediente' ? stdG(l.item_id, f) : 0);
   const porDoc = {}; (d.lineas || []).forEach(l => { (porDoc[l.doc_id] = porDoc[l.doc_id] || []).push(l); });
   (d.docs || []).forEach(x => {
@@ -382,6 +383,7 @@ function contInvAsientos(d, arranque) {
       const v = ls.reduce((s, l) => s + lineasVal(l, f), 0);
       if (v > 0) { out.push({ f, tipo: 'directo', det: 'Consumo ' + (x.origen_ref || x.numero), debe: '1302', haber: '1301', monto: R(v) }); consumoOP[x.origen_ref] = (consumoOP[x.origen_ref] || 0) + v; }
     } else if (x.tipo === 'ajuste') {
+      ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) > 0 && prod[l.item_id]) ptIni.push({ f, cod: prod[l.item_id].codigo, un: Number(l.cantidad_g), num: x.numero }); });
       ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l, f); if (!v) return;
         out.push({ f, tipo: 'directo', det: 'Ajuste ' + x.numero + (x.concepto ? ' · ' + x.concepto : ''), debe: v > 0 ? '1301' : '5104', haber: v > 0 ? '5104' : '1301', monto: R(Math.abs(v)) }); });
     }
@@ -403,8 +405,17 @@ function contInvAsientos(d, arranque) {
     const cons = consumoOP[o.numero];
     if (cons != null && std > 0 && Math.abs(cons - std) >= 0.5) out.push({ f, tipo: 'directo', det: 'Diferencia de materiales ' + o.numero, debe: cons > std ? '5104' : '1302', haber: cons > std ? '1302' : '5104', monto: R(Math.abs(cons - std)) });
   });
+  // Pan hecho ANTES del arranque (no genera asientos de producción) pero que se entrega después: se costea con el último estándar de su OP anterior
+  const unitPrev = {};
+  ops.filter(o => o.estado === 'terminada' && o.fecha_terminacion && String(o.fecha_terminacion) < arranque && Number(o.costo_std_total) > 0).forEach(o => {
+    const f = String(o.fecha_terminacion).slice(0, 10), un = Number(o.unidades_producidas) || Number(o.unidades) || 0; if (!(un > 0)) return;
+    const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };
+    (unitPrev[o.producto_cod] = unitPrev[o.producto_cod] || []).push({ f, c: Number(o.costo_std_total) / un, k: cv.mod + cv.cif });
+  });
   // Ventas entregadas → costo de ventas (o gasto de promoción si es donación)
-  const costoUn = (cod, f, campo) => { const l = (unitCosts[cod] || []).slice().sort((a, b) => a.f.localeCompare(b.f)); if (!l.length) return 0; const antes = l.filter(x => x.f <= f); return (antes.length ? antes[antes.length - 1] : l[0])[campo || 'c']; };
+  const costoUn = (cod, f, campo) => { const l = ((unitCosts[cod] && unitCosts[cod].length) ? unitCosts[cod] : (unitPrev[cod] || [])).slice().sort((a, b) => a.f.localeCompare(b.f)); if (!l.length) return 0; const antes = l.filter(x => x.f <= f); return (antes.length ? antes[antes.length - 1] : l[0])[campo || 'c']; };
+  // Inventario inicial de producto terminado (ajuste positivo): Debe 1303 / Haber 5104, igual que el de materiales — el pan hecho antes del arranque ya se pagó como gasto
+  ptIni.forEach(x => { const v = (costoUn(x.cod, x.f) + costoUn(x.cod, x.f, 'k')) * x.un; if (v > 0) out.push({ f: x.f, tipo: 'directo', det: 'Inventario inicial de producto terminado ' + x.num + ' · ' + x.cod + ' × ' + x.un + ' uds', debe: '1303', haber: '5104', monto: R(v) }); });
   const linPor = {}; (d.lins || []).forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
   (d.peds || []).forEach(p => {
     if (p.anulado) return;
