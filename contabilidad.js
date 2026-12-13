@@ -454,6 +454,21 @@ async function contConversion() {
     r.filas.forEach(f => { if (f.mod != null && f.fija != null && f.vari != null) _cont.conv[f.p.codigo] = { mod: f.mod, cif: f.fija + f.vari }; });
   } catch (e) { _cont.avisoConv = 'No se pudo leer Costos: ' + e.message; console.warn('[contConversion]', e); }
 }
+// Tarifa estándar (₡/h) de la mano de obra contratada por año: la del presupuesto APROBADO (pres_corrida_insumo.nomina), promedio del personal contratado.
+// Si el presupuesto no la guardó, se deriva del costo mensual cargado ÷ horas legales; sin presupuesto, la de la hoja de personal.
+async function contTarifaEstandar() {
+  const out = {}, HL = (typeof CST_HORAS_LEGALES === 'number' && CST_HORAS_LEGALES > 0) ? CST_HORAS_LEGALES : 190.67;
+  try {
+    const revs = (await pmDB.get('pres_revision', {}, '*&estado=eq.aprobada&anulada=eq.false&limit=50')) || [];
+    for (const rv of revs) {
+      const cor = ((await pmDB.get('pres_corrida', {}, '*&revision_id=eq.' + rv.id + '&limit=1')) || [])[0]; if (!cor) continue;
+      const ins = ((await pmDB.get('pres_corrida_insumo', {}, '*&corrida_id=eq.' + cor.id + '&limit=1')) || [])[0]; if (!ins) continue;
+      const ts = (ins.nomina || []).filter(c => c.modalidad === 'contratada').map(c => Number(c.tarifa_hora) > 0 ? Number(c.tarifa_hora) : (c.costo_mes && typeof c.costo_mes === 'object' ? Object.values(c.costo_mes).reduce((a, x) => a + (Number(x) || 0), 0) / HL : 0)).filter(t => t > 0);
+      if (ts.length) out[String(rv.anio)] = ts.reduce((a, t) => a + t, 0) / ts.length;
+    }
+  } catch (e) { console.warn('[contTarifaEstandar]', e.message); }
+  return out;
+}
 async function contInventarios() {
   const arr = (typeof INV_ARRANQUE === 'string') ? INV_ARRANQUE : '2026-12-08';
   // lo que antes de INV_ARRANQUE se compró sigue siendo gasto (5101); desde ahí, la compra va a inventario
@@ -475,8 +490,16 @@ async function contInventarios() {
     // Horas reales (HRS-): real (horas × tarifa real) − lo que las OP del mes ya generaron al estándar → variación de mano de obra contra 2202
     const gen = {}; asOP.filter(a => a.moStd).forEach(a => { const m = a.f.slice(0, 7); gen[m] = (gen[m] || 0) + a.monto; });
     const real = {}; nom.filter(d => d.tipo === 'horas_reales' && !d.anulado && String(d.fecha).slice(0, 10) >= CONT_ARRANQUE).forEach(d => { const m = String(d.fecha).slice(0, 7); const r = real[m] = real[m] || { v: 0, h: 0 }; r.v += (Number(d.horas) || 0) * (Number(d.tarifa) || 0); r.h += Number(d.horas) || 0; });
-    Object.keys(real).forEach(m => { const dif = Math.round((real[m].v - (gen[m] || 0)) * 100) / 100; if (Math.abs(dif) < 0.5) return;
-      const y = +m.slice(0, 4), mm = +m.slice(5, 7), f = m + '-' + String(new Date(y, mm, 0).getDate()).padStart(2, '0');
-      _cont.movs.push({ f, tipo: 'directo', det: 'Variación de mano de obra contratada ' + m + ' (' + (Math.round(real[m].h * 100) / 100) + ' h reales vs estándar de las OP)', debe: dif > 0 ? '5105' : '2202', haber: dif > 0 ? '2202' : '5105', monto: Math.abs(dif) }); }); }
+    const tarStd = await contTarifaEstandar();   // ₡/h estándar del presupuesto aprobado, por año
+    Object.keys(real).forEach(m => {
+      const r = real[m], g = gen[m] || 0, dif = Math.round((r.v - g) * 100) / 100; if (Math.abs(dif) < 0.5) return;
+      const y = +m.slice(0, 4), mm = +m.slice(5, 7), f = m + '-' + String(new Date(y, mm, 0).getDate()).padStart(2, '0'), ts = tarStd[String(y)] || 0;
+      const mov = (det, v, vc) => { v = Math.round(v * 100) / 100; if (Math.abs(v) >= 0.5) _cont.movs.push({ f, tipo: 'directo', det, debe: v > 0 ? '5105' : '2202', haber: v > 0 ? '2202' : '5105', monto: Math.abs(v), varCod: vc }); };
+      if (ts > 0 && r.h > 0) {   // horas estándar = lo generado por las OP ÷ tarifa estándar; las dos variaciones suman exactamente la diferencia
+        const hStd = g / ts, vH = (r.h - hStd) * ts, vT = (r.v / r.h - ts) * r.h;
+        mov('Variación de horas (volumen) MOD contratada ' + m + ' · ' + (Math.round(r.h * 100) / 100) + ' h reales vs ' + (Math.round(hStd * 100) / 100) + ' h estándar × ' + Math.round(ts) + ' ₡/h', vH, 'VAR-005');
+        mov('Variación de tarifa MOD contratada ' + m + ' · ' + Math.round(r.v / r.h) + ' ₡/h real vs ' + Math.round(ts) + ' ₡/h estándar × ' + (Math.round(r.h * 100) / 100) + ' h', vT, 'VAR-006');
+      } else mov('Variación de mano de obra contratada ' + m + ' (sin tarifa estándar aprobada para separarla)', dif);
+    }); }
   catch (e) { console.warn('[contNomina]', e.message); }
 }
