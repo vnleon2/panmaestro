@@ -329,7 +329,13 @@ async function contDevengar() {
 }
 
 // Carga todo lo que alimenta el balance (solo lectura) — también lo usa el aplicativo Throughput
-async function contCargarBal() {
+// Una sola carga a la vez: si dos pantallas la piden juntas, comparten la misma (antes cada una empujaba sus asientos al mismo arreglo y salían duplicados/triplicados)
+let _contBalP = null;
+function contCargarBal() {
+  if (!_contBalP) _contBalP = _contCargarBalReal().finally(() => { _contBalP = null; });
+  return _contBalP;
+}
+async function _contCargarBalReal() {
   if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
   _cont.manuales = (await pmDB.get('cont_asientos')) || [];
   await contCargarIva();
