@@ -389,6 +389,8 @@ function contInvAsientos(d, arranque) {
       // conversión al estándar del módulo Costos: unidades producidas × estándar por pieza (mano de obra y carga fabril aplicadas)
       const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };   // el estándar del presupuesto aprobado del año manda; si no hay, el del período de Costos elegido
       if (un > 0 && cv.mod > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra aplicada (estándar) ' + o.numero, debe: '1303', haber: '5115', monto: R(un * cv.mod) });
+      // mano de obra CONTRATADA: las horas estándar se «compran» al proveedor de mano de obra → cuenta por pagar 2202 (Debe 5105 real = estándar por defecto)
+      if (un > 0 && cv.mod > 0 && (d.moContr || 0) > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra contratada por pagar (horas estándar) ' + o.numero, debe: '5105', haber: '2202', monto: R(un * cv.mod * d.moContr), moStd: true });
       if (un > 0 && cv.cif > 0) out.push({ f, tipo: 'directo', det: 'Carga fabril aplicada (estándar) ' + o.numero, debe: '1303', haber: '5116', monto: R(un * cv.cif) });
       (unitCosts[o.producto_cod] = unitCosts[o.producto_cod] || []).push({ f, c: un > 0 ? std / un : 0, k: un > 0 ? cv.mod + cv.cif : 0 });
     }
@@ -461,9 +463,20 @@ async function contInventarios() {
   const pidx = (typeof pppIndexarPrecios === 'function') ? pppIndexarPrecios(pres) : null;
   await contConversion();
   const pd = _cont.pd || { peds: [], lins: [] };
-  contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv, convAprob: _cont.convAprob }, arr).forEach(a => _cont.movs.push(a));
+  // parte de la mano de obra que es contratada = horas/mes del personal activo marcado «contratado» ÷ horas/mes de todo el personal activo (hoja de personal)
+  let moContr = 0;
+  try { const cs = ((await pmDB.get('cost_colaboradores')) || []).filter(c => c.activo !== false), tot = cs.reduce((a, c) => a + (Number(c.horas_mes) || 0), 0); if (tot > 0) moContr = cs.filter(c => c.nomina_contratada).reduce((a, c) => a + (Number(c.horas_mes) || 0), 0) / tot; }
+  catch (e) { console.warn('[contMoContr]', e.message); }
+  const asOP = contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv, convAprob: _cont.convAprob, moContr }, arr);
+  asOP.forEach(a => _cont.movs.push(a));
   contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
   // Nómina y pago de beneficios (documentos con número): asientos armados con tránsito y distribución automática
-  try { const nom = (await pmDB.get('cont_nomina')) || []; nom.forEach(d => { if (String(d.fecha).slice(0, 10) >= CONT_ARRANQUE) cnmAsientos(d).forEach(a => _cont.movs.push(a)); }); }
+  try { const nom = (await pmDB.get('cont_nomina')) || []; nom.forEach(d => { if (String(d.fecha).slice(0, 10) >= CONT_ARRANQUE) cnmAsientos(d).forEach(a => _cont.movs.push(a)); });
+    // Horas reales (HRS-): real (horas × tarifa real) − lo que las OP del mes ya generaron al estándar → variación de mano de obra contra 2202
+    const gen = {}; asOP.filter(a => a.moStd).forEach(a => { const m = a.f.slice(0, 7); gen[m] = (gen[m] || 0) + a.monto; });
+    const real = {}; nom.filter(d => d.tipo === 'horas_reales' && !d.anulado && String(d.fecha).slice(0, 10) >= CONT_ARRANQUE).forEach(d => { const m = String(d.fecha).slice(0, 7); const r = real[m] = real[m] || { v: 0, h: 0 }; r.v += (Number(d.horas) || 0) * (Number(d.tarifa) || 0); r.h += Number(d.horas) || 0; });
+    Object.keys(real).forEach(m => { const dif = Math.round((real[m].v - (gen[m] || 0)) * 100) / 100; if (Math.abs(dif) < 0.5) return;
+      const y = +m.slice(0, 4), mm = +m.slice(5, 7), f = m + '-' + String(new Date(y, mm, 0).getDate()).padStart(2, '0');
+      _cont.movs.push({ f, tipo: 'directo', det: 'Variación de mano de obra contratada ' + m + ' (' + (Math.round(real[m].h * 100) / 100) + ' h reales vs estándar de las OP)', debe: dif > 0 ? '5105' : '2202', haber: dif > 0 ? '2202' : '5105', monto: Math.abs(dif) }); }); }
   catch (e) { console.warn('[contNomina]', e.message); }
 }

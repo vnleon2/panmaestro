@@ -63,7 +63,7 @@ async function cajCargarTodo() {
     m.push({ f: String(a.fecha).slice(0, 10), tipo, manual: true, cta: otra.codigo + ' ' + otra.nombre, det: a.concepto, monto: entra ? t : -t });
   });
   // Documentos de nómina y pago de beneficios: lo que sale de Caja (el reparto a costos lo arma Contabilidad)
-  try { (await _cajTodo('cont_nomina', 'created_at')).forEach(d => { const t = typeof cnmSalidaCaja === 'function' ? cnmSalidaCaja(d) : 0; if (t > 0) m.push({ f: String(d.fecha).slice(0, 10), tipo: 'gasto', manual: true, cta: d.tipo === 'nomina' ? '5110 Nómina pagada' : '2210 Provisión de beneficios', det: d.numero + ' · ' + (d.tipo === 'nomina' ? 'Nómina ' + (d.colaborador_nom || '') : 'Pago de beneficios ' + (d.concepto || '')), monto: -t, met: d.medio }); }); } catch (e) { console.warn('[cajNomina]', e.message); }
+  try { (await _cajTodo('cont_nomina', 'created_at')).forEach(d => { const t = typeof cnmSalidaCaja === 'function' ? cnmSalidaCaja(d) : 0; if (t > 0) m.push({ f: String(d.fecha).slice(0, 10), tipo: 'gasto', manual: true, cta: d.tipo === 'nomina' ? '5110 Nómina pagada' : d.tipo === 'pago_mo' ? '2202 Por pagar · mano de obra contratada' : '2210 Provisión de beneficios', det: d.numero + ' · ' + (d.tipo === 'nomina' ? 'Nómina ' + (d.colaborador_nom || '') : d.tipo === 'pago_mo' ? 'Pago a proveedor de mano de obra ' + (d.concepto || '') : 'Pago de beneficios ' + (d.concepto || '')), monto: -t, met: d.medio }); }); } catch (e) { console.warn('[cajNomina]', e.message); }
   const desde = x => x.f >= CAJ_ARRANQUE;
   return { movs: m.filter(desde).sort((a, b) => a.f.localeCompare(b.f)), aplic: aplic.sort((a, b) => a.f.localeCompare(b.f)) };
 }

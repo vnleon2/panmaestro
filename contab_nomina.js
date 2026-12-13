@@ -2,14 +2,16 @@
 // Dos documentos, con número, que se crean, se modifican y se anulan (sin borrar; conservan su número):
 //   · NOM-… Nómina: el pago del sueldo a una persona + la provisión de sus beneficios (cargas sociales, aguinaldo, vacaciones, cesantía).
 //       Debe 5110 Nómina pagada (tránsito)      / Haber Caja o Banco        (sueldo pagado)
-//       Anticipo: si a la persona ya se le adelantó plata (1202 Anticipos de sueldo), el documento la cancela en vez de pagarla otra vez:
-//         Debe 5110 / Haber 1202 por el anticipo y Haber Caja o Banco solo por el neto. «Sueldo» es el sueldo total del período (horas × tarifa);
-//         el costo nace aquí, una sola vez; el adelanto solo movió plata el día que se dio.
 //       Debe 5111 Beneficios de nómina (tránsito) / Haber 2210 Provisión       (beneficios provisionados)
 //       y de inmediato, automáticamente, 5110 y 5111 se reparten según el reparto de tiempo de la persona (foto al emitir):
 //       productivo → 5105 MOD real · apoyo → 5106 carga fabril real · ventas → 6111 · mercadeo → 6104 · administración → 6112 · ocioso → 6113.
 //       Nómina contratada: todo a 5105 (se costea por horas). Las cuentas de tránsito quedan siempre en cero.
 //   · PBN-… Pago de beneficios: cuando de verdad se erogan (CCSS, INS, aguinaldo…): Debe 2210 Provisión / Haber Caja o Banco.
+//   · PMO-… Pago a proveedor de mano de obra contratada (personal marcado «contratado» en la hoja de personal): Debe 2202 Por pagar · mano de obra contratada / Haber Caja o Banco.
+//       Cada orden de producción terminada genera sola esa cuenta por pagar a horas estándar × tarifa estándar (Debe 5105 / Haber 2202; lo calcula Contabilidad).
+//   · HRS-… Horas reales del período (contratada): horas realmente trabajadas × tarifa real. Contabilidad las compara con lo que las órdenes del mes ya generaron al estándar y la
+//       diferencia (horas pagadas − horas estándar; tarifa real − tarifa estándar) va a 5105 contra 2202: es la variación de mano de obra (VAR-005 horas, VAR-006 tarifa).
+//   El personal NO contratado (nómina propia) se paga contra Caja con el documento NOM-; su costo aplicado al estándar (5115) contra 5105 real da la variación.
 // Los asientos NO se guardan: Contabilidad los calcula de estos documentos (anular un documento los quita).
 // Tabla cont_nomina (ver sql en el chat / sql_cont_nomina.sql).
 
@@ -38,12 +40,12 @@ function cnmAsientos(d) {
   if (!d || d.anulado) return out;
   const f = String(d.fecha).slice(0, 10), caja = d.medio === 'efectivo' ? '1101' : '1102', n = d.numero, quien = d.colaborador_nom ? ' · ' + d.colaborador_nom : '';
   const s = Number(d.sueldo) || 0, b = Number(d.beneficios) || 0;
+  if (d.tipo === 'pago_mo') { if (s > 0) out.push({ f, tipo: 'directo', det: 'Pago a proveedor de mano de obra ' + n + (d.concepto ? ' · ' + d.concepto : ''), debe: '2202', haber: caja, monto: s }); return out; }
+  if (d.tipo === 'horas_reales') return out;   // su asiento (variación contra lo ya generado por las órdenes de producción del mes) lo arma Contabilidad
   if (d.tipo === 'pago_beneficios') { if (b > 0) out.push({ f, tipo: 'directo', det: 'Pago de beneficios ' + n + (d.concepto ? ' · ' + d.concepto : ''), debe: '2210', haber: caja, monto: b }); return out; }
   const dist = Array.isArray(d.distribucion) && d.distribucion.length ? d.distribucion : [{ cta: '5105', pct: 100 }];
   if (s > 0) {
-    const a = cnmAnticipo(d);   // parte ya adelantada (1202); lo demás sale de Caja o Banco
-    if (a > 0) out.push({ f, tipo: 'directo', det: 'Anticipo de sueldo aplicado ' + n + quien, debe: '5110', haber: '1202', monto: a });
-    if (s - a > 0) out.push({ f, tipo: 'directo', det: 'Nómina pagada ' + n + quien, debe: '5110', haber: caja, monto: s - a });
+    out.push({ f, tipo: 'directo', det: 'Nómina pagada ' + n + quien, debe: '5110', haber: caja, monto: s });
     cnmReparte(s, dist).forEach(x => { if (x.v > 0) out.push({ f, tipo: 'directo', det: 'Distribución de nómina ' + n + quien, debe: x.cta, haber: '5110', monto: x.v }); });
   }
   if (b > 0) {
@@ -53,11 +55,17 @@ function cnmAsientos(d) {
   return out;
 }
 // Lo que sale de Caja por un documento (para el libro de Caja)
-function cnmSalidaCaja(d) { return !d || d.anulado ? 0 : d.tipo === 'pago_beneficios' ? (Number(d.beneficios) || 0) : (Number(d.sueldo) || 0) - cnmAnticipo(d); }
-// Anticipo que el documento cancela contra el sueldo (nunca más que el sueldo)
-function cnmAnticipo(d) { return !d || d.tipo === 'pago_beneficios' ? 0 : Math.min(Math.max(Number(d.anticipo) || 0, 0), Number(d.sueldo) || 0); }
+function cnmSalidaCaja(d) { return !d || d.anulado || d.tipo === 'horas_reales' ? 0 : d.tipo === 'pago_beneficios' ? (Number(d.beneficios) || 0) : (Number(d.sueldo) || 0); }   // nómina propia y pago a proveedor (PMO) usan «sueldo»
+// Tarifa por hora de la hoja de personal (promedio del personal contratado); sirve de sugerencia para la tarifa real
+function cnmTarifaPersonal() {
+  try {
+    if (typeof cstCostoCargado !== 'function' || typeof cstTarifaHora !== 'function') return 0;
+    const cs = (_cnm.colabs || []).filter(c => c.nomina_contratada); if (!cs.length) return 0;
+    return cs.reduce((s, c) => s + cstTarifaHora(cstCostoCargado(c).total), 0) / cs.length || 0;
+  } catch (e) { return 0; }
+}
 function cnmSiguienteNumero(docs, tipo) {
-  const pre = tipo === 'pago_beneficios' ? 'PBN' : 'NOM';
+  const pre = ({ pago_beneficios: 'PBN', pago_mo: 'PMO', horas_reales: 'HRS' })[tipo] || 'NOM';
   const mx = docs.filter(d => String(d.numero).startsWith(pre + '-')).reduce((a, d) => Math.max(a, parseInt(String(d.numero).slice(4), 10) || 0), 0);
   return pre + '-' + String(mx + 1).padStart(7, '0');
 }
@@ -94,16 +102,21 @@ function cnmRender() {
   const vig = lista.filter(d => !d.anulado);
   const tS = vig.reduce((s, d) => s + (d.tipo === 'nomina' ? Number(d.sueldo) || 0 : 0), 0), tB = vig.reduce((s, d) => s + (d.tipo === 'nomina' ? Number(d.beneficios) || 0 : 0), 0), tP = vig.reduce((s, d) => s + (d.tipo === 'pago_beneficios' ? Number(d.beneficios) || 0 : 0), 0);
   const tipoSel = ed ? ed.tipo : (document.getElementById('cnm-tipo') || {}).value || 'nomina';
-  const colOpts = _cnm.colabs.map(c => `<option value="${c.id}" ${ed && ed.colaborador_id === c.id ? 'selected' : ''}>${_cnmEsc(c.codigo + ' · ' + c.nombre)}${c.nomina_contratada ? ' (contratada)' : ''}</option>`).join('');
+  const colOpts = _cnm.colabs.filter(c => !c.nomina_contratada).map(c => `<option value="${c.id}" ${ed && ed.colaborador_id === c.id ? 'selected' : ''}>${_cnmEsc(c.codigo + ' · ' + c.nombre)}${c.nomina_contratada ? ' (contratada)' : ''}</option>`).join('');
   const st = '<style>.cn-t{border-collapse:collapse;width:100%;font-size:12px}.cn-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr);white-space:nowrap}.cn-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.cn-t th.l,.cn-t td.l{text-align:left}.cn-off{opacity:.45;text-decoration:line-through}.cn-k{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}.cn-k div{flex:1 1 150px;border:1px solid var(--bdr);border-radius:8px;padding:8px 10px}.cn-k small{display:block;font-size:10px;opacity:.7;text-transform:uppercase}.cn-k b{font-size:16px}</style>';
   const form = `<div class="card"><div class="ctitle">${ed ? '✏️ Modificando ' + _cnmEsc(ed.numero) : 'Nuevo documento'}</div>
-    <div class="row"><div class="col"><label>Documento</label><select id="cnm-tipo" ${ed ? 'disabled' : ''} onchange="cnmRender()"><option value="nomina" ${tipoSel === 'nomina' ? 'selected' : ''}>Nómina (pago de sueldo + provisión de beneficios)</option><option value="pago_beneficios" ${tipoSel === 'pago_beneficios' ? 'selected' : ''}>Pago de beneficios (cargas, aguinaldo, vacaciones…)</option></select></div>
+    <div class="row"><div class="col"><label>Documento</label><select id="cnm-tipo" ${ed ? 'disabled' : ''} onchange="cnmRender()"><option value="nomina" ${tipoSel === 'nomina' ? 'selected' : ''}>Nómina de personal propio (sueldo contra Caja + provisión de beneficios)</option><option value="pago_mo" ${tipoSel === 'pago_mo' ? 'selected' : ''}>Pago a proveedor de mano de obra contratada</option><option value="horas_reales" ${tipoSel === 'horas_reales' ? 'selected' : ''}>Horas reales trabajadas del período (contratada)</option><option value="pago_beneficios" ${tipoSel === 'pago_beneficios' ? 'selected' : ''}>Pago de beneficios (cargas, aguinaldo, vacaciones…)</option></select></div>
       <div class="col"><label>Fecha</label><input type="date" id="cnm-f" value="${_cnmEsc(ed ? String(ed.fecha).slice(0, 10) : pmHoy())}"></div>
       <div class="col"><label>Sale de</label><select id="cnm-met"><option value="sinpe" ${ed && ed.medio === 'sinpe' || !ed ? 'selected' : ''}>Banco / SINPE</option><option value="efectivo" ${ed && ed.medio === 'efectivo' ? 'selected' : ''}>Efectivo</option></select></div></div>
-    ${tipoSel === 'nomina' ? `<div class="row"><div class="col" style="flex:2"><label>Colaborador</label><select id="cnm-col" onchange="cnmDefectos();cnmPreview()" ${ed ? 'disabled' : ''}><option value="">— Elegir —</option>${colOpts}</select></div>
-      <div class="col"><label>Horas trabajadas (contratada)</label><input type="number" id="cnm-h" min="0" step="0.25" value="${ed && Number(ed.horas) ? Number(ed.horas) : ''}" oninput="cnmDefectosHoras()"></div>
-      <div class="col"><label>Sueldo del período (₡)</label><input type="number" id="cnm-s" min="0" step="1" value="${ed ? Number(ed.sueldo) : ''}" oninput="cnmPreview()"></div>
-      <div class="col"><label>Anticipos que se descuentan (₡)</label><input type="number" id="cnm-a" min="0" step="1" value="${ed ? Number(ed.anticipo) || 0 : ''}" oninput="cnmPreview()"></div>
+    ${tipoSel === 'pago_mo' ? `<div class="row"><div class="col" style="flex:2"><label>Concepto (opcional)</label><input type="text" id="cnm-c" placeholder="Pago de horas de la semana…" value="${_cnmEsc(ed ? ed.concepto || '' : '')}"></div>
+      <div class="col"><label>Monto pagado (₡)</label><input type="number" id="cnm-m" min="0" step="1" value="${ed ? Number(ed.sueldo) : ''}"></div></div>
+      <div style="font-size:12px;margin-top:6px">Baja la cuenta por pagar <b>2202</b>. Cada orden de producción terminada la sube sola (horas estándar × tarifa estándar); el saldo se ve en el Balance de comprobación.</div>`
+    : tipoSel === 'horas_reales' ? `<div class="row"><div class="col" style="flex:2"><label>Concepto / período (opcional)</label><input type="text" id="cnm-c" placeholder="Diciembre 2026 · Víctor y Gabriela" value="${_cnmEsc(ed ? ed.concepto || '' : '')}"></div>
+      <div class="col"><label>Horas reales trabajadas</label><input type="number" id="cnm-hr" min="0" step="0.25" value="${ed && Number(ed.horas) ? Number(ed.horas) : ''}"></div>
+      <div class="col"><label>Tarifa real (₡/h)</label><input type="number" id="cnm-tr" min="0" step="1" value="${ed && Number(ed.tarifa) ? Number(ed.tarifa) : (Math.round(cnmTarifaPersonal()) || '')}"></div></div>
+      <div style="font-size:12px;margin-top:6px">La <b>fecha</b> manda: el mes de esa fecha se compara con lo que las órdenes de producción de ese mes ya generaron al estándar. La diferencia (horas pagadas − horas estándar y tarifa real − estándar) es la variación de mano de obra y va a costo de ventas. Si haces varios documentos en el mismo mes, se suman.</div>`
+    : tipoSel === 'nomina' ? `<div class="row"><div class="col" style="flex:2"><label>Colaborador (personal propio)</label><select id="cnm-col" onchange="cnmDefectos();cnmPreview()" ${ed ? 'disabled' : ''}><option value="">— Elegir —</option>${colOpts}</select></div>
+      <div class="col"><label>Sueldo pagado (₡)</label><input type="number" id="cnm-s" min="0" step="1" value="${ed ? Number(ed.sueldo) : ''}" oninput="cnmPreview()"></div>
       <div class="col"><label>Beneficios provisionados (₡)</label><input type="number" id="cnm-b" min="0" step="1" value="${ed ? Number(ed.beneficios) : ''}" oninput="cnmPreview()"></div></div>
       <div id="cnm-prev" style="font-size:12px;margin-top:6px"></div>`
     : `<div class="row"><div class="col" style="flex:2"><label>Concepto</label><input type="text" id="cnm-c" placeholder="CCSS, INS, aguinaldo…" value="${_cnmEsc(ed ? ed.concepto || '' : '')}"></div>
@@ -113,44 +126,30 @@ function cnmRender() {
       <span style="font-size:11px;opacity:.7">El sueldo y los beneficios pasan por cuentas de tránsito y se reparten solos según el reparto de tiempo de la persona.</span></div></div>`;
   const filtros = `<div class="card"><div class="ctitle">Documentos</div><div class="row">
     <div class="col"><label>Desde</label><input type="date" value="${_cnm.desde}" onchange="cnmSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cnm.hasta}" onchange="cnmSet('hasta',this.value)"></div>
-    <div class="col"><label>Tipo</label><select onchange="cnmSet('tipo',this.value)"><option value="">Todos</option><option value="nomina" ${_cnm.tipo === 'nomina' ? 'selected' : ''}>Nómina</option><option value="pago_beneficios" ${_cnm.tipo === 'pago_beneficios' ? 'selected' : ''}>Pago de beneficios</option></select></div>
+    <div class="col"><label>Tipo</label><select onchange="cnmSet('tipo',this.value)"><option value="">Todos</option><option value="nomina" ${_cnm.tipo === 'nomina' ? 'selected' : ''}>Nómina</option><option value="pago_beneficios" ${_cnm.tipo === 'pago_beneficios' ? 'selected' : ''}>Pago de beneficios</option><option value="pago_mo" ${_cnm.tipo === 'pago_mo' ? 'selected' : ''}>Pago a proveedor de mano de obra</option><option value="horas_reales" ${_cnm.tipo === 'horas_reales' ? 'selected' : ''}>Horas reales</option></select></div>
     <div class="col"><label>Buscar</label><input type="text" value="${_cnmEsc(_cnm.q)}" placeholder="Número, persona, concepto…" onchange="cnmSet('q',this.value)"></div></div>
-    <div class="cn-k"><div><small>Sueldos del período</small><b>${_cnmM(tS)}</b></div><div><small>Beneficios provisionados</small><b>${_cnmM(tB)}</b></div><div><small>Beneficios pagados</small><b>${_cnmM(tP)}</b></div><div><small>Saldo de la provisión (a hoy)</small><b>${_cnmM(_cnmSaldoProvision())}</b></div></div>
-    <div style="overflow-x:auto"><table class="cn-t"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Persona / concepto</th><th>Sueldo</th><th>Anticipo</th><th>Beneficios</th><th class="l">Sale de</th><th class="l">Estado</th><th></th></tr></thead><tbody>` +
-    (lista.map(d => `<tr class="${d.anulado ? 'cn-off' : ''}"><td class="l">${_cnmEsc(d.numero)}</td><td class="l">${_cnmEsc(String(d.fecha).slice(0, 10))}</td><td class="l">${d.tipo === 'nomina' ? 'Nómina' : 'Pago de beneficios'}</td><td class="l">${_cnmEsc(d.tipo === 'nomina' ? (d.colaborador_nom || '') + (Number(d.horas) > 0 ? ' · ' + Number(d.horas) + ' h' : '') : d.concepto || '')}</td><td>${d.tipo === 'nomina' ? _cnmM(d.sueldo) : ''}</td><td>${d.tipo === 'nomina' && cnmAnticipo(d) > 0 ? _cnmM(cnmAnticipo(d)) : ''}</td><td>${_cnmM(d.beneficios)}</td><td class="l">${d.medio === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}</td><td class="l">${d.anulado ? 'Anulado' + (d.anulado_motivo ? ' · ' + _cnmEsc(d.anulado_motivo) : '') : 'Vigente'}</td>` +
-      `<td style="white-space:nowrap">${d.anulado ? '' : `<button class="btn btn-sm btn-out" onclick="cnmEditar('${d.id}')">Modificar</button> <button class="btn btn-sm btn-out" onclick="cnmAnular('${d.id}')">Anular</button>`}</td></tr>`).join('') || '<tr><td colspan="10" style="text-align:center;opacity:.6;padding:14px">Sin documentos en el período</td></tr>') + '</tbody></table></div></div>';
+    <div class="cn-k"><div><small>Sueldos pagados</small><b>${_cnmM(tS)}</b></div><div><small>Pagado a mano de obra contratada</small><b>${_cnmM(vig.filter(d => d.tipo === 'pago_mo').reduce((a, d) => a + (Number(d.sueldo) || 0), 0))}</b></div><div><small>Beneficios provisionados</small><b>${_cnmM(tB)}</b></div><div><small>Beneficios pagados</small><b>${_cnmM(tP)}</b></div><div><small>Saldo de la provisión (a hoy)</small><b>${_cnmM(_cnmSaldoProvision())}</b></div></div>
+    <div style="overflow-x:auto"><table class="cn-t"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Persona / concepto</th><th>Sueldo</th><th>Beneficios</th><th class="l">Sale de</th><th class="l">Estado</th><th></th></tr></thead><tbody>` +
+    (lista.map(d => `<tr class="${d.anulado ? 'cn-off' : ''}"><td class="l">${_cnmEsc(d.numero)}</td><td class="l">${_cnmEsc(String(d.fecha).slice(0, 10))}</td><td class="l">${({ nomina: 'Nómina', pago_beneficios: 'Pago de beneficios', pago_mo: 'Pago a proveedor de mano de obra', horas_reales: 'Horas reales' })[d.tipo] || d.tipo}</td><td class="l">${_cnmEsc(d.tipo === 'nomina' ? d.colaborador_nom || '' : d.tipo === 'horas_reales' ? (d.concepto ? d.concepto + ' · ' : '') + Number(d.horas) + ' h × ' + _cnmM(d.tarifa) + ' = ' + _cnmM((Number(d.horas) || 0) * (Number(d.tarifa) || 0)) : d.concepto || '')}</td><td>${d.tipo === 'nomina' || d.tipo === 'pago_mo' ? _cnmM(d.sueldo) : ''}</td><td>${_cnmM(d.beneficios)}</td><td class="l">${d.medio === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}</td><td class="l">${d.anulado ? 'Anulado' + (d.anulado_motivo ? ' · ' + _cnmEsc(d.anulado_motivo) : '') : 'Vigente'}</td>` +
+      `<td style="white-space:nowrap">${d.anulado ? '' : `<button class="btn btn-sm btn-out" onclick="cnmEditar('${d.id}')">Modificar</button> <button class="btn btn-sm btn-out" onclick="cnmAnular('${d.id}')">Anular</button>`}</td></tr>`).join('') || '<tr><td colspan="9" style="text-align:center;opacity:.6;padding:14px">Sin documentos en el período</td></tr>') + '</tbody></table></div></div>';
   root.innerHTML = st + form + filtros;
   if (tipoSel === 'nomina') cnmPreview();
 }
 function _cnmColab() { const id = (document.getElementById('cnm-col') || {}).value; return _cnm.colabs.find(c => c.id === id) || (_cnm.edit ? _cnm.colabs.find(c => c.id === (_cnm.docs.find(d => d.id === _cnm.edit) || {}).colaborador_id) : null) || null; }
 function cnmDefectos() {
   const c = _cnmColab(); if (!c) return;
-  if (c.nomina_contratada) { cnmDefectosHoras(); return; }   // contratada: se paga por horas trabajadas, no el mes completo
   const s = document.getElementById('cnm-s'), b = document.getElementById('cnm-b');
   if (s && !s.value) s.value = Math.round(Number(c.sueldo_base) || 0);
   if (b && !b.value) b.value = cnmBeneficiosDefecto(c, _cnm.conceptos);
 }
-// Nómina contratada: lo que se paga es tarifa por hora × horas trabajadas (la tarifa ya trae los beneficios: costo cargado ÷ 190,67 h).
-// Sueldo y beneficios del documento son esa misma cantidad dividida en sus dos partes, proporcional a las horas del período.
-const CNM_HORAS_LEGALES = typeof CST_HORAS_LEGALES !== 'undefined' ? CST_HORAS_LEGALES : 190.67;
-function cnmDefectosHoras() {
-  const c = _cnmColab(); if (!c || !c.nomina_contratada) return;
-  const s = document.getElementById('cnm-s'), b = document.getElementById('cnm-b'), h = Number((document.getElementById('cnm-h') || {}).value) || 0;
-  if (!s || !b) return;
-  if (!(h > 0)) { s.value = ''; b.value = ''; cnmPreview(); return; }
-  const f = h / CNM_HORAS_LEGALES;
-  s.value = Math.round((Number(c.sueldo_base) || 0) * f);
-  b.value = Math.round(cnmBeneficiosDefecto(c, _cnm.conceptos) * f);
-  cnmPreview();
-}
 function cnmPreview() {
   const el = document.getElementById('cnm-prev'); if (!el) return;
-  const c = _cnmColab(), s = Number((document.getElementById('cnm-s') || {}).value) || 0, b = Number((document.getElementById('cnm-b') || {}).value) || 0, an = Math.min(Number((document.getElementById('cnm-a') || {}).value) || 0, s);
+  const c = _cnmColab(), s = Number((document.getElementById('cnm-s') || {}).value) || 0, b = Number((document.getElementById('cnm-b') || {}).value) || 0;
   if (!c) { el.innerHTML = '<span style="opacity:.6">Elige al colaborador para ver cómo se reparte.</span>'; return; }
   const ed = _cnm.edit ? _cnm.docs.find(d => d.id === _cnm.edit) : null;
   const dist = ed && Array.isArray(ed.distribucion) && ed.distribucion.length ? ed.distribucion : cnmDistribucion(c, _cnm.reparto.filter(r => r.colaborador_id === c.id), _cnm.deps);
   const rs = cnmReparte(s, dist), rb = cnmReparte(b, dist), nom = {}; (typeof _cont !== 'undefined' && _cont.cuentas ? _cont.cuentas : []).forEach(x => { nom[x.codigo] = x.nombre; });
-  el.innerHTML = `<b>Se reparte así</b>${c.nomina_contratada ? ' (nómina contratada: todo a mano de obra directa)' : ''}: ` + dist.map((x, i) => `${_cnmEsc(x.cta)} ${_cnmEsc(nom[x.cta] || '')} ${Math.round(x.pct * 100) / 100} % → sueldo ${_cnmM(rs[i].v)}${b > 0 ? ' + beneficios ' + _cnmM(rb[i].v) : ''}`).join(' · ') + (s > 0 ? `<br><b>Sale de ${document.getElementById('cnm-met') && document.getElementById('cnm-met').value === 'efectivo' ? 'Efectivo' : 'Banco / SINPE'}:</b> ${_cnmM(s - an)}${an > 0 ? ' (sueldo ' + _cnmM(s) + ' − anticipo ya entregado ' + _cnmM(an) + ')' : ''}` : '');
+  el.innerHTML = `<b>Se reparte así</b>${c.nomina_contratada ? ' (nómina contratada: todo a mano de obra directa)' : ''}: ` + dist.map((x, i) => `${_cnmEsc(x.cta)} ${_cnmEsc(nom[x.cta] || '')} ${Math.round(x.pct * 100) / 100} % → sueldo ${_cnmM(rs[i].v)}${b > 0 ? ' + beneficios ' + _cnmM(rb[i].v) : ''}`).join(' · ');
 }
 function cnmEditar(id) { const d = _cnm.docs.find(x => x.id === id); if (!d) return; if (_cnmCerrado(String(d.fecha).slice(0, 10))) { pmToast('Ese mes está cerrado (hasta ' + _cnm.cierre + '): reábrelo para modificar', 'err'); return; } _cnm.edit = id; cnmRender(); window.scrollTo && window.scrollTo(0, 0); }
 async function cnmGuardar() {
@@ -159,14 +158,20 @@ async function cnmGuardar() {
   if (!f) { pmToast('Falta la fecha', 'err'); return; }
   if (_cnmCerrado(f)) { pmToast('Ese mes está cerrado (hasta ' + _cnm.cierre + ')', 'err'); return; }
   let datos;
-  if (tipo === 'nomina') {
+  if (tipo === 'pago_mo') {
+    const m = Number(document.getElementById('cnm-m').value) || 0, conc = document.getElementById('cnm-c').value.trim();
+    if (!(m > 0)) { pmToast('Indica el monto pagado', 'err'); return; }
+    datos = { tipo, fecha: f, concepto: conc, sueldo: m, beneficios: 0, medio };
+  } else if (tipo === 'horas_reales') {
+    const hr = Number(document.getElementById('cnm-hr').value) || 0, tr = Number(document.getElementById('cnm-tr').value) || 0, conc = document.getElementById('cnm-c').value.trim();
+    if (!(hr > 0) || !(tr > 0)) { pmToast('Indica las horas reales y la tarifa real por hora', 'err'); return; }
+    datos = { tipo, fecha: f, concepto: conc, sueldo: 0, beneficios: 0, horas: hr, tarifa: tr, medio };
+  } else if (tipo === 'nomina') {
     const c = _cnmColab(); if (!c) { pmToast('Elige al colaborador', 'err'); return; }
-    const s = Number(document.getElementById('cnm-s').value) || 0, b = Number(document.getElementById('cnm-b').value) || 0, an = Number(document.getElementById('cnm-a').value) || 0;
+    if (c.nomina_contratada) { pmToast('Ese colaborador es de nómina contratada: su costo va por la cuenta por pagar 2202. Usa «Pago a proveedor de mano de obra contratada»', 'err'); return; }
+    const s = Number(document.getElementById('cnm-s').value) || 0, b = Number(document.getElementById('cnm-b').value) || 0;
     if (!(s > 0) && !(b > 0)) { pmToast('Indica el sueldo o los beneficios', 'err'); return; }
-    if (an < 0 || an > s) { pmToast('El anticipo que se descuenta no puede ser mayor que el sueldo del período', 'err'); return; }
-    const hs = Number((document.getElementById('cnm-h') || {}).value) || 0;
-    if (c.nomina_contratada && !(hs > 0)) { pmToast('Nómina contratada: indica las horas trabajadas (se paga tarifa × horas)', 'err'); return; }
-    datos = { tipo, fecha: f, colaborador_id: c.id, colaborador_nom: c.nombre, sueldo: s, anticipo: an, horas: hs, beneficios: b, medio, distribucion: ed && ed.distribucion ? ed.distribucion : cnmDistribucion(c, _cnm.reparto.filter(r => r.colaborador_id === c.id), _cnm.deps) };
+    datos = { tipo, fecha: f, colaborador_id: c.id, colaborador_nom: c.nombre, sueldo: s, beneficios: b, medio, distribucion: ed && ed.distribucion ? ed.distribucion : cnmDistribucion(c, _cnm.reparto.filter(r => r.colaborador_id === c.id), _cnm.deps) };
   } else {
     const m = Number(document.getElementById('cnm-m').value) || 0, conc = document.getElementById('cnm-c').value.trim();
     if (!(m > 0)) { pmToast('Indica el monto pagado', 'err'); return; }
