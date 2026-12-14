@@ -1020,29 +1020,10 @@ async function _repFacXCliRefrescar(cliId) {
     for (const sb of rows) {
       let lineasSb = [];
       try { lineasSb = await pmDB.get('pedido_lineas', { pedido_id: sb.id }, '*'); } catch(e) {}
-      const local  = G.pedidosCom.find(p => p._sbId === sb.id);
-      const lineas = (lineasSb||[]).map(l => {
-        const localLin = local?.lineas?.find(x => x._sbId === l.id);
-        return {
-          lid: localLin?.lid || pmId(),
-          sbId: l.producto_id,
-          pid: _sbProdMapInv?.[l.producto_id] || '',
-          cant: l.cantidad||1,
-          precio: l.precio_applied||0,
-          desc: l.descuento_pct||0,
-          _sbId: l.id
-        };
-      });
-      frescos.push({
-        id: local?.id || pmId(),
-        date: sb.fecha, cliId: sb.cliente_id, cliNom: sb.cliente_nom,
-        status: sb.status, metodoPago: local?.metodoPago || 'sinpe',
-        numPed: sb.numero_pedido,
-        numFac: sb.numero_factura || local?.numFac || null,
-        lineas, _sbId: sb.id,
-        ...(Number(sb.envio_monto) > 0 ? { envio: Number(sb.envio_monto) } : {}),
-        ...(sb.envio_nota ? { envioNota: sb.envio_nota } : {})
-      });
+      const local = G.pedidosCom.find(p => p._sbId === sb.id);
+      // Mismo armado que la pantalla de Pedidos Comerciales: conserva lo local (notas de crédito,
+      // fecha de entrega, datos de entrega) en vez de reconstruir el pedido a medias.
+      frescos.push(pcConstruirDeSb(sb, lineasSb, local));
     }
     // Reemplazar en G.pedidosCom solo los pedidos de este cliente que ya
     // están en Supabase — se conserva todo lo demás (otros clientes,
@@ -1050,6 +1031,7 @@ async function _repFacXCliRefrescar(cliId) {
     const idsFrescos = new Set(frescos.map(p => p._sbId));
     const resto = G.pedidosCom.filter(p => !idsFrescos.has(p._sbId));
     G.pedidosCom = [...resto, ...frescos];
+    await pcCargarNcs(frescos.map(p => p._sbId));   // notas de crédito vigentes y anuladas de estos pedidos
     pmSave('sistema');
   } catch(e) { console.warn('[repFacturasCliente] refresco:', e.message); }
 }
