@@ -77,6 +77,7 @@ async function _emCargar() {
           if (i >= 0) arr[i] = nuevo; else arr.push(nuevo);
         }
         cfg.setArr(arr);
+        if (_em.kind === 'com' && typeof pcCargarNcs === 'function') await pcCargarNcs(sbRows.map(s => s.id));   // notas de crédito de estos pedidos
         pmSave(cfg.saveKey || 'pedidos');
       } catch (e) {
         console.warn('[emision] carga:', e.message);
@@ -120,6 +121,8 @@ function emSeleccionar(id) {
 function _emDetalleHtml(p) {
   const kind = _em.kind, cfg = PV_CFG[kind];
   const sub = cfg.subtotal(p), envio = pmEnvioCom(p), iva = pmIvaDesde(sub, envio), tot = cfg.total(p);
+  const ncsV = (p.ncs || []).filter(n => n.estado !== 'anulada'), ncsA = (p.ncs || []).filter(n => n.estado === 'anulada');
+  const ncMonto = kind === 'com' ? pmNcMonto(p) : 0, bruto = kind === 'com' ? pmTotalComBruto(p) : tot;
   const lineas = (p.lineas || []).map(l => {
     const pr = _emPrecio(kind, l), cant = l.cant || 1;
     return `<tr style="border-bottom:1px solid var(--border)">
@@ -153,6 +156,9 @@ function _emDetalleHtml(p) {
       </tr></thead>
       <tbody>${lineas}
         ${(envio || iva) ? fila('Productos', sub) : ''}${envio ? fila('Envío', envio) : ''}${iva ? fila('IVA ' + pmIvaPct() + '%', iva) : ''}
+        ${ncMonto > 0 || ncsA.length ? fila('Total facturado' + (p.numFac ? ' · ' + pmEsc(p.numFac) : ''), bruto, true) : ''}
+        ${ncsV.map(n => `<tr><td colspan="3" style="padding:5px 8px;text-align:right;color:var(--red)">↩️ ${pmEsc(n.numero)} · ${pmFmtDate(n.fecha)}${n.motivo ? ' · ' + pmEsc(n.motivo) : ''}</td><td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace;color:var(--red)">−${pmMoney(Number(n.monto) || 0)}</td></tr>`).join('')}
+        ${ncsA.map(n => `<tr style="text-decoration:line-through;opacity:.55"><td colspan="3" style="padding:5px 8px;text-align:right">${pmEsc(n.numero)} · ANULADA (no cuenta)</td><td style="padding:5px 8px;text-align:right;font-family:'DM Mono',monospace">${pmMoney(Number(n.monto) || 0)}</td></tr>`).join('')}
         ${fila('Total a cobrar', tot, true)}
       </tbody></table></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center">
@@ -189,6 +195,7 @@ async function emisionRender() {
         <div style="font-size:12px;margin-top:3px;line-height:1.4">${prods}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
+        ${kind === 'com' && pmNcMonto(p) > 0 ? `<div style="font-family:'DM Mono',monospace;font-size:11px;color:var(--cream2);text-decoration:line-through">${pmMoney(pmTotalComBruto(p))}</div><div style="font-size:10px;color:var(--red)">↩️ ${(p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ')}</div>` : ''}
         <div style="font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(cfg.total(p))}</div>
         <div style="font-size:11px;color:${activo ? 'var(--gold)' : 'var(--cream2)'};margin-top:3px">${activo ? '▼ Seleccionado' : 'Seleccionar ›'}</div>
       </div>
@@ -253,7 +260,7 @@ function _emPagina(p, kind, tipo) {
     pie = ((envio || iva) ? fila('Subtotal productos', sub) : '')
       + (envio ? fila('Envío' + (p.envioNota ? ' (' + pmEsc(p.envioNota) + ')' : ''), envio) : '')
       + (iva ? fila('IVA ' + pmIvaPct() + '%', iva) : '')
-      + `<tr class="total-row"><td colspan="3">Total</td><td class="r">${num(cfg.total(p))}</td></tr>`;
+      + `<tr class="total-row"><td colspan="3">Total</td><td class="r">${num(kind === 'com' ? pmTotalComBruto(p) : cfg.total(p))}</td></tr>`;
   }
   const meta = (t, v) => v ? `<div class="meta-item"><label>${t}</label><div class="val">${v}</div></div>` : '';
   return `<div class="page">
