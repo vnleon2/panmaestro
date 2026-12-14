@@ -30,7 +30,7 @@ async function repDocumentosRender() {
       <div style="flex:1;min-width:0">
         <div style="font-weight:600;font-size:14px">${pmEsc(p.cliNom)}</div>
         <div style="font-size:11px;color:var(--cream2);margin-top:2px">
-          ${pmFmtDateShort(p.date)} · ${p.numPed||'pendiente'} · ${items} producto${items!==1?'s':''} · ₡${pmMoney(tot)}
+          ${pmFmtDateShort(p.date)} · ${p.numPed||'pendiente'} · ${items} producto${items!==1?'s':''} · ${pmMoney(tot)}
         </div>
       </div>
       <span style="font-size:11px;font-weight:600;padding:2px 10px;border-radius:10px;border:1px solid var(--border);color:var(--cream2)">${p.status}</span>
@@ -328,9 +328,9 @@ async function repContable(mes) {
   const rows = filas.map(f => {
     const tieneDiff = Math.abs(f.diff) > 1;
     const estado = tieneDiff
-      ? `<span style="color:var(--amber);font-weight:700">⚠️ Dif. ₡${pmMoney(Math.abs(f.diff))}</span>`
+      ? `<span style="color:var(--amber);font-weight:700">⚠️ Dif. ${pmMoney(Math.abs(f.diff))}</span>`
       : `<span style="color:var(--green);font-weight:700">✓</span>`;
-    const ventaCell = `<span id="vc-val-${f.venta.id}" style="font-family:'DM Mono',monospace">₡${pmMoney(f.montoVen)}</span>`;
+    const ventaCell = `<span id="vc-val-${f.venta.id}" style="font-family:'DM Mono',monospace">${pmMoney(f.montoVen)}</span>`;
     const editBtn = tieneDiff
       ? `<button class="btn btn-out btn-xs no-print" style="margin-left:6px;font-size:10px" onclick="contableEditVenta('${f.venta.id}',${f.montoVen})">✏️</button>`
       : '';
@@ -339,7 +339,7 @@ async function repContable(mes) {
       <td style="padding:8px 10px;font-size:11px">${f.tipo}</td>
       <td style="padding:8px 10px;font-weight:600">${f.cliente}</td>
       <td style="padding:8px 10px;font-size:10px;color:var(--cream2);font-family:'DM Mono',monospace">${f.ref}</td>
-      <td style="padding:8px 10px;text-align:right;font-family:'DM Mono',monospace;font-weight:700">₡${pmMoney(f.montoPed)}</td>
+      <td style="padding:8px 10px;text-align:right;font-family:'DM Mono',monospace;font-weight:700">${pmMoney(f.montoPed)}</td>
       <td style="padding:8px 10px;text-align:right" id="vc-cell-${f.venta.id}">
         ${ventaCell}${editBtn}
       </td>
@@ -363,9 +363,9 @@ async function repContable(mes) {
         <div style="font-size:12px;color:var(--cream2);margin-top:2px">${mes} · ${filas.length} venta(s) registrada(s)</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        ${repStatBox('Pedidos', '₡'+pmMoney(totalPeds))}
-        ${repStatBox('Ventas', '₡'+pmMoney(totalVents))}
-        ${repStatBox('Diferencia', '₡'+pmMoney(Math.abs(totalDiff)))}
+        ${repStatBox('Pedidos', pmMoney(totalPeds))}
+        ${repStatBox('Ventas', pmMoney(totalVents))}
+        ${repStatBox('Diferencia', pmMoney(Math.abs(totalDiff)))}
         ${conDiff>0 ? `<button class="btn btn-out btn-sm no-print" onclick="contableRecalcularTodo('${mes}')">🔧 Recalcular todo</button>` : ''}
         <button class="btn btn-gold btn-sm no-print" onclick="repPrintSection('rep-contable-inner')">🖨 Imprimir</button>
       </div>
@@ -385,10 +385,10 @@ async function repContable(mes) {
         <tbody>${rows}</tbody>
         <tfoot><tr style="border-top:2px solid var(--border);background:rgba(200,146,42,.08)">
           <td colspan="4" style="padding:10px;font-weight:700">TOTAL</td>
-          <td style="padding:10px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">₡${pmMoney(totalPeds)}</td>
-          <td style="padding:10px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">₡${pmMoney(totalVents)}</td>
+          <td style="padding:10px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(totalPeds)}</td>
+          <td style="padding:10px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(totalVents)}</td>
           <td style="padding:10px;text-align:center;font-weight:700;color:${Math.abs(totalDiff)<1?'var(--green)':'var(--red)'}">
-            ${Math.abs(totalDiff)<1?'✓ Cuadrado':'⚠️ Dif. ₡'+pmMoney(Math.abs(totalDiff))}
+            ${Math.abs(totalDiff)<1?'✓ Cuadrado':'⚠️ Dif. '+pmMoney(Math.abs(totalDiff))}
           </td>
         </tr></tfoot>
       </table>
@@ -815,8 +815,8 @@ async function repCom(fecha) {
         <td>${pmEsc(prod.nombre)}</td>
         <td style="text-align:center;font-family:'DM Mono',monospace;font-weight:700">${l.cant}</td>
         <td style="text-align:right;color:var(--cream2);font-family:'DM Mono',monospace">${l.desc||0}%</td>
-        <td style="text-align:right;font-family:'DM Mono',monospace">₡${pmMoney(pr)}</td>
-        <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">₡${pmMoney(subtot)}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace">${pmMoney(pr)}</td>
+        <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">${pmMoney(subtot)}</td>
       </tr>`;
     }).join('');
 
@@ -828,7 +828,7 @@ async function repCom(fecha) {
             ${pmFmtDate(p.date)} · ${p.numPed||'pendiente'} · ${pmBadge(p.status)}
           </div>
         </div>
-        <div style="font-family:'DM Mono',monospace;font-size:18px;font-weight:900;color:var(--gold)">₡${pmMoney(tot)}</div>
+        <div style="font-family:'DM Mono',monospace;font-size:18px;font-weight:900;color:var(--gold)">${pmMoney(tot)}</div>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr style="border-bottom:1px solid var(--border)">
@@ -841,7 +841,7 @@ async function repCom(fecha) {
         <tbody>${rows}</tbody>
         <tfoot><tr style="border-top:2px solid var(--border)">
           <td colspan="4" style="padding:8px;font-weight:700">Total ${pmEsc(p.cliNom)}</td>
-          <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">₡${pmMoney(tot)}</td>
+          <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(tot)}</td>
         </tr></tfoot>
       </table>
     </div>`;
@@ -849,7 +849,7 @@ async function repCom(fecha) {
 
   const resumen = pedsFiltro.length > 1
     ? `<div style="text-align:right;padding:12px 4px;font-family:'DM Mono',monospace;font-size:16px;font-weight:900;color:var(--gold);border-top:2px solid var(--border);margin-top:4px">
-        Total general: ₡${pmMoney(totalGlobal)}
+        Total general: ${pmMoney(totalGlobal)}
        </div>`
     : '';
 
@@ -863,7 +863,7 @@ async function repCom(fecha) {
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${repStatBox('Pedidos', pedsFiltro.length)}
-        ${repStatBox('Total', '₡'+pmMoney(totalGlobal))}
+        ${repStatBox('Total', pmMoney(totalGlobal))}
         <button class="btn btn-out btn-sm no-print" onclick="repComImprimir(window._repComPeds,'nota')">📋 Nota entrega</button>
         <button class="btn btn-gold btn-sm no-print" onclick="repComImprimir(window._repComPeds,'factura')">🧾 Factura</button>
       </div>
@@ -1108,15 +1108,19 @@ async function repFacturasCliente(mes) {
   }
 
   let totalGlobal = 0;
+  // Si algún pedido tiene notas de crédito, se muestra la columna: el Total pasa a ser lo que se cobra (facturado − notas)
+  const hayNc = peds.some(p => pmNcMonto(p) > 0);
   const rows = peds.map(p => {
     const tot = pmTotalCom(p);
     totalGlobal += tot;
+    const nc = pmNcMonto(p);
     return `<tr>
       <td>${pmFmtDate(p.date)}</td>
       <td style="font-family:'DM Mono',monospace">${p.numPed || 'pendiente'}</td>
       <td style="font-family:'DM Mono',monospace">${p.numFac || '—'}</td>
       <td>${pmBadge(p.status)}</td>
-      <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">₡${pmMoney(tot)}</td>
+      ${hayNc ? `<td style="text-align:right;font-family:'DM Mono',monospace;color:var(--cream2)">${nc ? '−' + pmMoney(nc) + '<div style="font-size:10px">' + (p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ') + '</div>' : '—'}</td>` : ''}
+      <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">${pmMoney(tot)}</td>
     </tr>`;
   }).join('');
 
@@ -1126,7 +1130,7 @@ async function repFacturasCliente(mes) {
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
       <div style="font-weight:700;font-size:15px;color:var(--cream)">${pmEsc(cli?.nombre||'')}</div>
       ${repStatBox('Pedidos', peds.length)}
-      ${repStatBox('Total', '₡'+pmMoney(totalGlobal))}
+      ${repStatBox('Total', pmMoney(totalGlobal))}
       <button class="btn btn-out btn-sm no-print" onclick="repPrintSection('rep-facxcli-inner')">🖨 Imprimir lista</button>
       <button class="btn btn-gold btn-sm no-print" onclick="repComImprimir(window._repFacXCliPeds,'factura')">🧾 Facturas</button>
     </div>
@@ -1136,12 +1140,13 @@ async function repFacturasCliente(mes) {
         <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">N° Pedido</th>
         <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">N° Factura</th>
         <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Estatus</th>
-        <th style="padding:6px 8px;text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Total</th>
+        ${hayNc ? '<th style="padding:6px 8px;text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Notas de crédito</th>' : ''}
+        <th style="padding:6px 8px;text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:.6px">${hayNc ? 'Total a cobrar' : 'Total'}</th>
       </tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr style="border-top:2px solid var(--border)">
-        <td colspan="4" style="padding:8px;font-weight:700">Total del mes</td>
-        <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">₡${pmMoney(totalGlobal)}</td>
+        <td colspan="${hayNc ? 5 : 4}" style="padding:8px;font-weight:700">Total del mes</td>
+        <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(totalGlobal)}</td>
       </tr></tfoot>
     </table>
   </div>`;
