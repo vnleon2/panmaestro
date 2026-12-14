@@ -308,10 +308,11 @@ function pcCard(p) {
       <div class="linea-info">
         <div class="linea-prod">${pmEsc(prod.nombre)}</div>
         ${l.desc ? `<div class="linea-inst">−${l.desc}% desc.</div>` : ''}
+        <div style="font-size:10px;color:var(--cream2)">${pmMoney(l.precio||0)} c/u</div>
       </div>
       <input type="number" class="linea-cant-in" min="1" step="1" value="${l.cant}"${pagado ? ' disabled title="Pedido pagado: la cantidad no se edita"' : ''} onchange="pcSetCant('${p.id}','${l.lid}',this.value)">
       <div class="linea-tot">${pmMoney(subt)}</div>
-      ${pagado ? '' : `<button class="btn btn-red btn-xs" onclick="pcDelLinea('${p.id}','${l.lid}')">✕</button>`}
+      ${pagado ? '' : `<button class="btn btn-out btn-xs" title="Ajustar precio y cantidad (con motivo)" onclick="pcAjustarLinea('${p.id}','${l.lid}')">✏️</button><button class="btn btn-red btn-xs" onclick="pcDelLinea('${p.id}','${l.lid}')">✕</button>`}
     </div>`;
   }).join('');
   const estOpts = G.estados.map(e => `<option value="${e}"${p.status===e?' selected':''}>${e}</option>`).join('');
@@ -612,6 +613,110 @@ function pcSetCant(pedId, lid, valor) {
   })().catch(e => {
     console.warn('[pmDB] pcSetCant error:', e.message);
     pmToast('⚠️ Cantidad cambiada solo local — no se actualizó en Supabase: ' + e.message, 'err');
+  });
+  _sbPedComLineasPendientes.push(escritura);
+  escritura.finally(() => { _sbPedComLineasPendientes = _sbPedComLineasPendientes.filter(x => x !== escritura); });
+}
+
+// ── Ajustar una línea (precio y/o cantidad) con motivo obligatorio ──
+// Para rebajas acordadas con el cliente (producto dañado, descuento, error de
+// precio...) mientras el pedido NO esté pagado. Acepta precio 0 (regalía o
+// producto dañado que no se cobra). Queda en el historial 📜 con el motivo.
+// Un pedido pagado no se toca: se corrige con nota de crédito.
+const PC_MOTIVOS_AJUSTE = ['Producto dañado', 'Descuento acordado', 'Error de precio', 'Error de cantidad', 'Cortesía / regalía', 'Otro'];
+let _pcAjCobrado = null;   // lo abonado al pedido (recibos vigentes), si se pudo leer
+
+function _pcAjCtx() {
+  const p = G.pedidosCom.find(x => String(x.id) === String(document.getElementById('la-ped').value));
+  const l = p && p.lineas.find(x => String(x.lid) === String(document.getElementById('la-lid').value));
+  return { p, l };
+}
+
+function pcAjustarLinea(pedId, lid) {
+  const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
+  if (!p || pvPagadoNoEdita(p)) return;
+  const l = p.lineas.find(x => String(x.lid) === String(lid));
+  if (!l) return;
+  document.getElementById('la-ped').value = pedId;
+  document.getElementById('la-lid').value = lid;
+  document.getElementById('la-titulo').textContent = pvNombreProd('com', l.pid) + ' · ' + (p.cliNom || '');
+  document.getElementById('la-cant').value = l.cant || 1;
+  document.getElementById('la-precio').value = l.precio != null ? l.precio : 0;
+  document.getElementById('la-motivo').innerHTML = '<option value="">— Elige el motivo —</option>' +
+    PC_MOTIVOS_AJUSTE.map(m => `<option value="${pmEsc(m)}">${pmEsc(m)}</option>`).join('');
+  document.getElementById('la-nota').value = '';
+  _pcAjCobrado = null;
+  if (p._sbId && typeof rcbDePedido === 'function' && typeof rcbCobrado === 'function') {
+    rcbDePedido(p._sbId).then(r => { _pcAjCobrado = rcbCobrado(r); pcAjusteResumen(); }).catch(() => {});
+  }
+  pcAjusteResumen();
+  mOpen('m-la');
+}
+
+// Vista previa en vivo: cuánto cambia la línea, el total y el saldo, con avisos.
+function pcAjusteResumen() {
+  const { p, l } = _pcAjCtx();
+  const el = document.getElementById('la-resumen');
+  if (!p || !l || !el) return;
+  const cant = Number(document.getElementById('la-cant').value);
+  const txt = String(document.getElementById('la-precio').value).trim().replace(',', '.');
+  const precio = Number(txt);
+  if (!(Number.isInteger(cant) && cant >= 1) || txt === '' || !isFinite(precio) || precio < 0) {
+    el.innerHTML = '<span style="color:var(--cream2)">Escribe una cantidad entera de 1 o más y un precio de 0 o más.</span>';
+    return;
+  }
+  const antes = (l.precio || 0) * (l.cant || 1);
+  const totAntes = pmTotalCom(p);
+  const totNuevo = pmTotalCom({ ...p, lineas: p.lineas.map(x => x === l ? { ...x, cant, precio } : x) });
+  let html = `Línea: ${pmMoney(antes)} → <b>${pmMoney(precio * cant)}</b><br>Total del pedido: ${pmMoney(totAntes)} → <b>${pmMoney(totNuevo)}</b>`;
+  const avisos = [];
+  if (_pcAjCobrado != null && _pcAjCobrado > 0) {
+    html += `<br>Abonado: ${pmMoney(_pcAjCobrado)} · Saldo por cobrar: <b>${pmMoney(Math.max(0, totNuevo - _pcAjCobrado))}</b>`;
+    if (_pcAjCobrado > totNuevo) avisos.push('Lo abonado supera el nuevo total: quedaría saldo a favor del cliente. Revisa los recibos antes de cerrar el pedido.');
+  }
+  if (cant < (l.cant || 1)) avisos.push('Bajar la cantidad de producto ya entregado devuelve esas unidades a la bodega de productos terminados. Si el producto salió y se dañó, deja la cantidad y rebaja el precio.');
+  if (p.numFac && precio !== (l.precio || 0)) avisos.push(`El pedido ya tiene factura ${p.numFac}: no se puede cambiar un precio. Anula la factura y emite otra.`);
+  el.innerHTML = html + avisos.map(a => `<div style="margin-top:6px;color:var(--amber)">⚠️ ${pmEsc(a)}</div>`).join('');
+}
+
+function pcAjusteGuardar() {
+  const { p, l } = _pcAjCtx();
+  if (!p || !l) return;
+  if (pvPagadoNoEdita(p)) return;
+  const pedId = p.id;
+  const cant = pvCantValida(document.getElementById('la-cant').value);
+  if (cant === null) return;
+  const txt = String(document.getElementById('la-precio').value).trim().replace(',', '.');
+  const precio = Number(txt);
+  if (txt === '' || !isFinite(precio) || precio < 0) { pmToast('Escribe un precio de 0 o más', 'err'); return; }
+  const motivo = document.getElementById('la-motivo').value;
+  if (!motivo) { pmToast('Elige el motivo del ajuste', 'err'); return; }
+  const nota = document.getElementById('la-nota').value.trim();
+  const cantAnt = l.cant || 1, precioAnt = l.precio || 0;
+  if (cant === cantAnt && precio === precioAnt) { pmToast('No hay cambios que guardar'); return; }
+  if (p.numFac && precio !== precioAnt) {
+    pmToast(`El pedido ya tiene factura ${p.numFac}: no se puede cambiar un precio. Anula la factura y emite otra.`, 'err', 6000); return;
+  }
+  const cambios = [];
+  if (cant !== cantAnt) cambios.push('cantidad ' + cantAnt + ' → ' + cant);
+  if (precio !== precioAnt) cambios.push('precio ₡' + precioAnt + ' → ₡' + precio);
+  pvLog('com', p, 'Línea ajustada', pvNombreProd('com', l.pid) + ': ' + cambios.join(', ') + ' · Motivo: ' + motivo + (nota ? ' — ' + nota : ''));
+  l.cant = cant; l.precio = precio;
+  pmSave('comercial'); mClose('m-la'); pcRender();
+  setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
+  pmToast('Línea ajustada ✓');
+
+  if (!pmDB.disponible()) return;
+  const previas = _sbPedComLineasPendientes.slice();
+  const escritura = (async () => {
+    await Promise.allSettled(previas);
+    if (!p._sbId && typeof p._sbCreatePromise?.then === 'function') await p._sbCreatePromise.catch(()=>{});
+    if (!p._sbId || !l._sbId) return; // nunca llegó a Supabase: lo cubre el insert, que lee l.cant y l.precio al escribir
+    await pmDB.update('pedido_lineas', l._sbId, { cantidad: l.cant, precio_applied: l.precio });
+    await pmDB.update('pedidos', p._sbId, { total: pmTotalCom(p) });
+  })().catch(e => {
+    console.warn('[pmDB] pcAjusteGuardar error:', e.message);
+    pmToast('⚠️ Ajuste guardado solo local — no se actualizó en Supabase: ' + e.message, 'err', 7000);
   });
   _sbPedComLineasPendientes.push(escritura);
   escritura.finally(() => { _sbPedComLineasPendientes = _sbPedComLineasPendientes.filter(x => x !== escritura); });

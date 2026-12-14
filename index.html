@@ -403,6 +403,33 @@
   </div>
 </div>
 
+<!-- Modal ajustar línea de pedido comercial (precio y cantidad, con motivo) -->
+<div class="modal-bg" id="m-la">
+  <div class="modal">
+    <div class="modal-title">Ajustar línea del pedido</div>
+    <div id="la-titulo" style="font-size:12px;color:var(--cream2);margin-bottom:12px"></div>
+    <input type="hidden" id="la-ped">
+    <input type="hidden" id="la-lid">
+    <div class="row" style="margin-bottom:10px">
+      <div class="col xs"><label>Cant.</label><input type="number" id="la-cant" min="1" step="1" oninput="pcAjusteResumen()"></div>
+      <div class="col xs"><label>Precio ₡ (c/u)</label><input type="number" id="la-precio" min="0" step="any" oninput="pcAjusteResumen()"></div>
+    </div>
+    <div style="margin-bottom:10px">
+      <label style="font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--cream2)">Motivo (obligatorio)</label>
+      <select id="la-motivo" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;margin-top:4px"></select>
+    </div>
+    <div style="margin-bottom:10px">
+      <label style="font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--cream2)">Nota (opcional)</label>
+      <input type="text" id="la-nota" maxlength="200" placeholder="Ej: 2 piñatas llegaron dañadas, se descuentan" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;margin-top:4px;box-sizing:border-box">
+    </div>
+    <div id="la-resumen" style="font-size:12px;line-height:1.5;margin-bottom:12px"></div>
+    <div class="modal-foot">
+      <button class="btn btn-out" onclick="mClose('m-la')">Cancelar</button>
+      <button class="btn btn-gold" onclick="pcAjusteGuardar()">Guardar ajuste</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══ 🔥 Producción ═══ -->
 <div class="page" id="pg-prod">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
