@@ -314,6 +314,8 @@ function rcCambioMes() {
 }
 
 function rcCambioFechas() {
+  const _d = (document.getElementById('rc-desde') || {}).value || '', _h = (document.getElementById('rc-hasta') || {}).value || '';
+  if ((_d && !pmFechaCompleta(_d)) || (_h && !pmFechaCompleta(_h))) return;   // fecha a medias al escribir
   document.getElementById('rc-mes').value = '';   // el rango manual manda sobre el mes
   rcActualizar();
 }

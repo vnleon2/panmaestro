@@ -126,6 +126,8 @@ async function lppInit() { await lppCargar(); }
 function lppOrden(v) { pmOrdenSet('listado', v); lppCargar(); }
 
 function lppSetRango() {
+  const _d = (document.getElementById('lpp-desde') || {}).value || '', _h = (document.getElementById('lpp-hasta') || {}).value || '';
+  if ((_d && !pmFechaCompleta(_d)) || (_h && !pmFechaCompleta(_h))) return;   // fecha a medias al escribir
   _lppDesde = (document.getElementById('lpp-desde') || {}).value || '';
   _lppHasta = (document.getElementById('lpp-hasta') || {}).value || '';
   lppRender();
