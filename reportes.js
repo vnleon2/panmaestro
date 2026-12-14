@@ -1279,7 +1279,12 @@ function repFiltroFechas(mes) {
   s.hasta = (document.getElementById('r-mhasta') || {}).value || '';
 }
 function repFechaOk(f) { return pmfPasaFecha('repm', f); }
-function repMesRango() { repRender(); }
+function repMesRango() {
+  const d = (document.getElementById('r-mdesde') || {}).value || '';
+  const h = (document.getElementById('r-mhasta') || {}).value || '';
+  if ((d && !pmFechaCompleta(d)) || (h && !pmFechaCompleta(h))) return;   // fecha a medias al escribir
+  repRender();
+}
 function repMesLimpiarRango() {
   ['r-mdesde', 'r-mhasta'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
   repRender();

@@ -369,6 +369,14 @@ function pmImport(input) {
   r.readAsText(file);
 }
 
+// ¿Es una fecha completa y razonable? Al escribir a mano, el navegador da por buena «0002-11-12»
+// apenas se teclea el primer dígito del año; esas fechas a medias no deben disparar el filtro.
+function pmFechaCompleta(s) {
+  if (!s) return false;
+  const m = /^(\d{4,})-(\d{2})-(\d{2})$/.exec(String(s));
+  return !!m && +m[1] >= 2000 && +m[1] <= 2100;
+}
+
 function pmHoy() {
   // FIX SESIÓN 1 (E1): antes usaba new Date().toISOString().slice(0,10),
   // que convierte a UTC. Costa Rica es UTC-6, así que entre las 6:00pm

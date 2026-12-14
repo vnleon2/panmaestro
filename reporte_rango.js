@@ -42,6 +42,8 @@ function rgoLimpiar() { _rgo.clave = {}; }
 
 // Cambió una fecha: se vuelven a traer los pedidos y se marcan todos.
 function rgoCambio() {
+  const _d = (document.getElementById('r-fecha') || {}).value || '', _h = (document.getElementById('r-hasta') || {}).value || '';
+  if ((_d && !pmFechaCompleta(_d)) || (_h && !pmFechaCompleta(_h))) return;   // fecha a medias al escribir
   rgoLimpiar();
   ['pan', 'galleta', 'com'].forEach(k => _rgo.fuera[k].clear());
   repRender();

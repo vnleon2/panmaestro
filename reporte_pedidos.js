@@ -66,6 +66,7 @@ function rpfRapido(q) {
 function rpfCambio() {
   const d = document.getElementById('rpf-desde');
   const h = document.getElementById('rpf-hasta');
+  if ((d && d.value && !pmFechaCompleta(d.value)) || (h && h.value && !pmFechaCompleta(h.value))) return;   // fecha a medias al escribir
   if (d && d.value) _rpf.desde = d.value;
   if (h && h.value) _rpf.hasta = h.value;
   // Si "Hasta" quedó antes que "Desde", se iguala para no mostrar un rango vacío.
