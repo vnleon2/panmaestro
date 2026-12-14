@@ -803,18 +803,30 @@ async function repCom(fecha) {
 
   const pedsFiltro = peds;
 
-  let totalGlobal = 0;
+  let totalGlobal = 0, totalBruto = 0, totalNc = 0;
   const bloques = pedsFiltro.map(p => {
     const lineas = p.lineas || [];
-    const tot    = pmTotalCom(p);
-    totalGlobal += tot;
+    const tot    = pmTotalCom(p);                  // a cobrar (neto de notas de crédito)
+    const bruto  = pmTotalComBruto(p);             // lo facturado originalmente
+    const ncsV   = (p.ncs || []).filter(n => n.estado !== 'anulada');
+    const ncsA   = (p.ncs || []).filter(n => n.estado === 'anulada');
+    const ncMonto = pmNcMonto(p);
+    const envio  = pmEnvioCom(p);
+    totalGlobal += tot; totalBruto += bruto; totalNc += ncMonto;
 
     const rows = lineas.map(l => {
       const prod   = getProd(l.pid);
       const pr     = l.precio || 0;
       const subtot = pr * (l.cant||1);
+      // Notas de crédito que tocan esta línea
+      const clave = String(l._sbId || l.lid);
+      const ncLin = [];
+      ncsV.forEach(n => (Array.isArray(n.detalle) ? n.detalle : []).forEach(d => {
+        if (String(d.linea_id || d.lid) === clave) ncLin.push(`↩️ ${pmEsc(n.numero)} −${pmMoney(Number(d.monto) || 0)}`);
+      }));
+      const marcaNc = ncLin.length ? `<div style="font-size:10px;color:var(--red);margin-top:2px">${ncLin.join(' · ')}</div>` : '';
       return `<tr>
-        <td>${pmEsc(prod.nombre)}</td>
+        <td>${pmEsc(prod.nombre)}${marcaNc}</td>
         <td style="text-align:center;font-family:'DM Mono',monospace;font-weight:700">${l.cant}</td>
         <td style="text-align:right;color:var(--cream2);font-family:'DM Mono',monospace">${l.desc||0}%</td>
         <td style="text-align:right;font-family:'DM Mono',monospace">${pmMoney(pr)}</td>
@@ -830,7 +842,10 @@ async function repCom(fecha) {
             ${pmFmtDate(p.date)} · ${p.numPed||'pendiente'} · ${pmBadge(p.status)}
           </div>
         </div>
-        <div style="font-family:'DM Mono',monospace;font-size:18px;font-weight:900;color:var(--gold)">${pmMoney(tot)}</div>
+        <div style="text-align:right">
+          ${ncMonto > 0 ? `<div style="font-family:'DM Mono',monospace;font-size:12px;color:var(--cream2);text-decoration:line-through">${pmMoney(bruto)}</div>` : ''}
+          <div style="font-family:'DM Mono',monospace;font-size:18px;font-weight:900;color:var(--gold)">${pmMoney(tot)}</div>
+        </div>
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr style="border-bottom:1px solid var(--border)">
@@ -841,8 +856,16 @@ async function repCom(fecha) {
           <th style="padding:6px 8px;text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Subtotal</th>
         </tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr style="border-top:2px solid var(--border)">
-          <td colspan="4" style="padding:8px;font-weight:700">Total ${pmEsc(p.cliNom)}</td>
+        <tfoot>${(ncMonto > 0 || ncsA.length || envio > 0) ? (() => {
+          const f = (txt, val, est) => `<tr><td colspan="4" style="padding:4px 8px;text-align:right;color:var(--cream2);${est || ''}">${txt}</td><td style="padding:4px 8px;text-align:right;font-family:'DM Mono',monospace;${est || ''}">${val}</td></tr>`;
+          let h = '';
+          if (envio > 0) h += f('Productos', pmMoney(pmSubtotalCom(p))) + f('Envío', pmMoney(envio));
+          h += f(`Total facturado${p.numFac ? ' · ' + pmEsc(p.numFac) : ''}`, pmMoney(bruto), 'font-weight:700');
+          ncsV.forEach(n => { h += f(`↩️ ${pmEsc(n.numero)} · ${pmFmtDate(n.fecha)}${n.motivo ? ' · ' + pmEsc(n.motivo) : ''}`, '−' + pmMoney(Number(n.monto) || 0), 'color:var(--red)'); });
+          ncsA.forEach(n => { h += f(`${pmEsc(n.numero)} · ANULADA (no cuenta)`, pmMoney(Number(n.monto) || 0), 'text-decoration:line-through;opacity:.55'); });
+          return h;
+        })() : ''}<tr style="border-top:2px solid var(--border)">
+          <td colspan="4" style="padding:8px;font-weight:700">${ncMonto > 0 ? 'Total a cobrar' : 'Total'} ${pmEsc(p.cliNom)}</td>
           <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(tot)}</td>
         </tr></tfoot>
       </table>
@@ -851,7 +874,7 @@ async function repCom(fecha) {
 
   const resumen = pedsFiltro.length > 1
     ? `<div style="text-align:right;padding:12px 4px;font-family:'DM Mono',monospace;font-size:16px;font-weight:900;color:var(--gold);border-top:2px solid var(--border);margin-top:4px">
-        Total general: ${pmMoney(totalGlobal)}
+        ${totalNc > 0 ? `<span style="font-size:12px;font-weight:400;color:var(--cream2)">Facturado ${pmMoney(totalBruto)} − notas de crédito ${pmMoney(totalNc)} · </span>` : ''}Total general: ${pmMoney(totalGlobal)}
        </div>`
     : '';
 
@@ -865,7 +888,8 @@ async function repCom(fecha) {
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${repStatBox('Pedidos', pedsFiltro.length)}
-        ${repStatBox('Total', pmMoney(totalGlobal))}
+        ${totalNc > 0 ? repStatBox('Facturado', pmMoney(totalBruto)) + repStatBox('Notas de crédito', '−' + pmMoney(totalNc)) : ''}
+        ${repStatBox(totalNc > 0 ? 'Total a cobrar' : 'Total', pmMoney(totalGlobal))}
         <button class="btn btn-out btn-sm no-print" onclick="repComImprimir(window._repComPeds,'nota')">📋 Nota entrega</button>
         <button class="btn btn-gold btn-sm no-print" onclick="repComImprimir(window._repComPeds,'factura')">🧾 Factura</button>
       </div>
