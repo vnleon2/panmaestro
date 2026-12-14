@@ -497,7 +497,9 @@ async function repRender() {
   const _mesOpcional = ['gastos', 'ventas', 'mensual'].includes(repCurrentTab) && _rangoMes;
   if (mesEl && !mesEl.value && !_mesOpcional) mesEl.value = pmHoy().slice(0,7);
   const fecha = fechaEl.value;
-  const mes   = mesEl ? mesEl.value : pmHoy().slice(0,7);
+  // Facturas por Cliente: si se escribió Desde / Hasta, el rango manda solo (puede cruzar meses); el mes solo vale sin rango.
+  const _rangoManda = repCurrentTab === 'facxcli' && _rangoMes;
+  const mes   = _rangoManda ? '' : (mesEl ? mesEl.value : pmHoy().slice(0,7));
   repFiltroFechas(mes);
   const out   = document.getElementById('rep-out');
   if (!out) { console.error('rep-out NOT FOUND'); return; }
@@ -1065,7 +1067,7 @@ async function repFacturasCliente(mes) {
   const header = `<div class="rep-header" style="margin-bottom:16px">
     <div>
       <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:900;color:var(--cream)">🧾 Facturas por Cliente</div>
-      <div style="font-size:12px;color:var(--cream2);margin-top:2px">${mes}</div>
+      <div style="font-size:12px;color:var(--cream2);margin-top:2px">${mes || pmfDescripcion('repm')}</div>
     </div>
   </div>`;
 
@@ -1086,7 +1088,7 @@ async function repFacturasCliente(mes) {
   window._repFacXCliPeds = peds;
 
   if (!peds.length) {
-    return `<div class="card">${header}${selectorHtml}<div class="ph"><span class="ph-icon">🧾</span>${cli?pmEsc(cli.nombre)+' — s':'S'}in pedidos comerciales en ${mes}</div></div>`;
+    return `<div class="card">${header}${selectorHtml}<div class="ph"><span class="ph-icon">🧾</span>${cli?pmEsc(cli.nombre)+' — s':'S'}in pedidos comerciales en ${mes || pmfDescripcion('repm')}</div></div>`;
   }
 
   let totalGlobal = 0;
@@ -1127,7 +1129,7 @@ async function repFacturasCliente(mes) {
       </tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr style="border-top:2px solid var(--border)">
-        <td colspan="${hayNc ? 5 : 4}" style="padding:8px;font-weight:700">Total del mes</td>
+        <td colspan="${hayNc ? 5 : 4}" style="padding:8px;font-weight:700">${mes ? 'Total del mes' : 'Total del período'}</td>
         <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(totalGlobal)}</td>
       </tr></tfoot>
     </table>
