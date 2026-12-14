@@ -71,6 +71,9 @@ async function invInit(modo) {
   _invEstilo();
   modo = modo || 'full';
   if (_inv.modo !== modo) { _inv.modo = modo; _inv.tab = modo === 'full' ? 'bod' : 'ex'; _inv.form = null; }
+  // Las tres pantallas (Inventarios, consulta de Ventas y consulta de Producción) comparten los mismos id internos
+  // (inv-cuerpo, inv-e-b…): se vacían las otras para que getElementById encuentre siempre la pantalla activa.
+  ['inv-root', 'invpt-root', 'invprod-root'].forEach(id => { if (id !== _invRootId()) { const o = document.getElementById(id); if (o) o.innerHTML = ''; } });
   const root = document.getElementById(_invRootId());
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   if (root && !_inv.cargado) root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
@@ -150,7 +153,7 @@ function invRender() {
     _inv.modo === 'prod' ? pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') : '';
   root.innerHTML = (pills ? `<div class="pills">${pills}</div>` : '') +
     `<div id="inv-cuerpo"></div>`;
-  const c = document.getElementById('inv-cuerpo');
+  const c = root.querySelector('#inv-cuerpo');
   if (_inv.tab === 'bod') c.innerHTML = _invHtmlBodegas();
   else if (_inv.tab === 'trx') c.innerHTML = _inv.form ? _invHtmlForm() : _invHtmlTrx();
   else if (_inv.tab === 'ubi') c.innerHTML = _invHtmlUbi();
