@@ -1091,22 +1091,65 @@ async function repFacturasCliente(mes) {
     return `<div class="card">${header}${selectorHtml}<div class="ph"><span class="ph-icon">🧾</span>${cli?pmEsc(cli.nombre)+' — s':'S'}in pedidos comerciales en ${mes || pmfDescripcion('repm')}</div></div>`;
   }
 
-  let totalGlobal = 0;
-  // Si algún pedido tiene notas de crédito, se muestra la columna: el Total pasa a ser lo que se cobra (facturado − notas)
+  // ── Estado de cuenta: facturado − notas de crédito − abonos (recibos vigentes) = saldo ──
+  const ids = new Set(peds.map(p => p._sbId).filter(Boolean));
+  let recibos = [];
+  try {
+    if (pmDB.disponible() && typeof rcbDePedido === 'function') {
+      recibos = ((await pmDB.get('recibo', { cliente_id: cliId })) || []).filter(r => ids.has(r.pedido_id));
+    }
+  } catch (e) { console.warn('[estado de cuenta] recibos:', e.message); }
+  recibos.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.numero).localeCompare(String(b.numero)));
+  const vigentes = r => r.estado !== 'anulado';
+  const _n = v => { const x = parseFloat(v); return isNaN(x) ? 0 : x; };
+  const pagadoSt = st => st === 'Pagado' || st === 'En recepción pagado' || st === 'en recepción pagado';
+
+  const t = { fact: 0, nc: 0, abo: 0, saldo: 0 };
   const hayNc = peds.some(p => pmNcMonto(p) > 0);
-  const rows = peds.map(p => {
-    const tot = pmTotalCom(p);
-    totalGlobal += tot;
-    const nc = pmNcMonto(p);
-    return `<tr>
+  const lineas = peds.map(p => {
+    const fact  = pmTotalComBruto(p);
+    const nc    = pmNcMonto(p);
+    const neto  = Math.max(0, fact - nc);
+    const cobrado = recibos.filter(r => r.pedido_id === p._sbId && vigentes(r)).reduce((x, r) => x + _n(r.monto), 0);
+    const pagado = pagadoSt(p.status);
+    // Pedido pagado: nada por cobrar; si no tiene recibos (dato antiguo) se toma el neto como abonado
+    const abo   = pagado ? Math.max(cobrado, neto) : cobrado;
+    const saldo = pagado ? 0 : Math.max(0, Math.round((neto - cobrado) * 100) / 100);
+    t.fact += fact; t.nc += nc; t.abo += abo; t.saldo += saldo;
+    return { p, fact, nc, abo, saldo };
+  });
+  window._repFacXCliPeds = peds;
+  const th = (txt, der) => `<th style="padding:6px 8px;text-align:${der ? 'right' : 'left'};font-size:10px;text-transform:uppercase;letter-spacing:.6px">${txt}</th>`;
+  const mono = 'font-family:\'DM Mono\',monospace';
+  const rows = lineas.map(({ p, fact, nc, abo, saldo }) => `<tr>
       <td>${pmFmtDate(p.date)}</td>
-      <td style="font-family:'DM Mono',monospace">${p.numPed || 'pendiente'}</td>
-      <td style="font-family:'DM Mono',monospace">${p.numFac || '—'}</td>
+      <td style="${mono}">${p.numPed || 'pendiente'}</td>
+      <td style="${mono}">${p.numFac || '—'}</td>
       <td>${pmBadge(p.status)}</td>
-      ${hayNc ? `<td style="text-align:right;font-family:'DM Mono',monospace;color:var(--cream2)">${nc ? '−' + pmMoney(nc) + '<div style="font-size:10px">' + (p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ') + '</div>' : '—'}</td>` : ''}
-      <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">${pmMoney(tot)}</td>
+      <td style="text-align:right;${mono}">${pmMoney(fact)}</td>
+      ${hayNc ? `<td style="text-align:right;${mono};color:var(--cream2)">${nc ? '−' + pmMoney(nc) + '<div style="font-size:10px">' + (p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ') + '</div>' : '—'}</td>` : ''}
+      <td style="text-align:right;${mono};color:var(--cream2)">${abo ? '−' + pmMoney(abo) : '—'}</td>
+      <td style="text-align:right;${mono};font-weight:700;color:var(--gold)">${pmMoney(saldo)}</td>
+    </tr>`).join('');
+  const colsAntes = 4;
+  const recRows = recibos.map(r => {
+    const anul = r.estado === 'anulado';
+    return `<tr style="${anul ? 'text-decoration:line-through;opacity:.55' : ''}">
+      <td>${pmFmtDate(r.fecha)}</td>
+      <td style="${mono}">${pmEsc(r.numero)}</td>
+      <td style="${mono}">${pmEsc(r.pedido_ref || '')}</td>
+      <td>${pmEsc(r.metodo_pago || '')}${r.referencia ? ' · ' + pmEsc(r.referencia) : ''}${anul ? ' · ANULADO' : ''}</td>
+      <td style="text-align:right;${mono}">${pmMoney(_n(r.monto))}</td>
     </tr>`;
   }).join('');
+  const recibosHtml = recibos.length ? `
+    <div style="font-weight:700;font-size:13px;margin:18px 0 6px;color:var(--cream)">Recibos (abonos y pagos)</div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px">
+      <thead><tr style="border-bottom:1px solid var(--border)">${th('Fecha')}${th('N° Recibo')}${th('Pedido')}${th('Forma de pago')}${th('Monto', true)}</tr></thead>
+      <tbody>${recRows}</tbody>
+      <tfoot><tr style="border-top:2px solid var(--border)"><td colspan="4" style="padding:8px;font-weight:700">Total recibido (vigentes)</td>
+        <td style="padding:8px;text-align:right;${mono};font-weight:900">${pmMoney(recibos.filter(vigentes).reduce((x, r) => x + _n(r.monto), 0))}</td></tr></tfoot>
+    </table>` : '<div style="font-size:12px;color:var(--cream2);margin-top:14px">Sin recibos registrados en este período.</div>';
 
   return `<div class="card" id="rep-facxcli-inner">
     ${header}
@@ -1114,25 +1157,27 @@ async function repFacturasCliente(mes) {
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
       <div style="font-weight:700;font-size:15px;color:var(--cream)">${pmEsc(cli?.nombre||'')}</div>
       ${repStatBox('Pedidos', peds.length)}
-      ${repStatBox('Total', pmMoney(totalGlobal))}
+      ${repStatBox('Facturado', pmMoney(t.fact))}
+      ${t.nc ? repStatBox('Notas de crédito', '−' + pmMoney(t.nc)) : ''}
+      ${repStatBox('Abonado', pmMoney(t.abo))}
+      ${repStatBox('Saldo por cobrar', pmMoney(t.saldo))}
       <button class="btn btn-out btn-sm no-print" onclick="repPrintSection('rep-facxcli-inner')">🖨 Imprimir lista</button>
       <button class="btn btn-gold btn-sm no-print" onclick="repComImprimir(window._repFacXCliPeds,'factura')">🧾 Facturas</button>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="border-bottom:1px solid var(--border)">
-        <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Fecha</th>
-        <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">N° Pedido</th>
-        <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">N° Factura</th>
-        <th style="padding:6px 8px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Estatus</th>
-        ${hayNc ? '<th style="padding:6px 8px;text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:.6px">Notas de crédito</th>' : ''}
-        <th style="padding:6px 8px;text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:.6px">${hayNc ? 'Total a cobrar' : 'Total'}</th>
+        ${th('Fecha')}${th('N° Pedido')}${th('N° Factura')}${th('Estatus')}${th('Facturado', true)}${hayNc ? th('Notas de crédito', true) : ''}${th('Abonado', true)}${th('Saldo', true)}
       </tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr style="border-top:2px solid var(--border)">
-        <td colspan="${hayNc ? 5 : 4}" style="padding:8px;font-weight:700">${mes ? 'Total del mes' : 'Total del período'}</td>
-        <td style="padding:8px;text-align:right;font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(totalGlobal)}</td>
+      <tfoot><tr style="border-top:2px solid var(--border);font-weight:900">
+        <td colspan="${colsAntes}" style="padding:8px">${mes ? 'Totales del mes' : 'Totales del período'}</td>
+        <td style="padding:8px;text-align:right;${mono}">${pmMoney(t.fact)}</td>
+        ${hayNc ? `<td style="padding:8px;text-align:right;${mono}">−${pmMoney(t.nc)}</td>` : ''}
+        <td style="padding:8px;text-align:right;${mono}">−${pmMoney(t.abo)}</td>
+        <td style="padding:8px;text-align:right;${mono};color:var(--gold)">${pmMoney(t.saldo)}</td>
       </tr></tfoot>
     </table>
+    ${recibosHtml}
   </div>`;
 }
 
