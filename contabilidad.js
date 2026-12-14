@@ -316,7 +316,7 @@ async function contApeGuardar() {
 // como Pagado) acredita 1201. Pedidos anulados no cuentan (ni sus ventas ni los reversos de esas ventas). Si el pedido se pagó
 // antes del arranque de la contabilidad no se reconoce; si se entregó antes pero se cobró después, se reconoce el día del arranque.
 async function contDevengar() {
-  const [peds, lins, vtas] = await Promise.all([_cajTodo('pedidos', 'created_at'), _cajTodo('pedido_lineas', 'id'), _cajTodo('ventas', 'created_at')]);
+  const [peds, lins, vtas, ncsAll] = await Promise.all([_cajTodo('pedidos', 'created_at'), _cajTodo('pedido_lineas', 'id'), _cajTodo('ventas', 'created_at'), _cajTodo('nota_credito_pedido', 'created_at').catch(() => [])]);
   _cont.pd = { peds, lins, vtas };
   const anul = new Set(peds.filter(p => p.anulado).map(p => p.id));
   const vAnul = new Set(vtas.filter(v => v.pedido_id && anul.has(v.pedido_id)).map(v => String(v.id).slice(0, 8)));
@@ -327,6 +327,7 @@ async function contDevengar() {
   });
   const linPor = {}; lins.forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
   const vPor = {}; vtas.filter(v => v.pedido_id && !v.es_reverso).forEach(v => { (vPor[v.pedido_id] = vPor[v.pedido_id] || []).push(v); });
+  const ncPor = {}; (ncsAll || []).filter(n => n.estado !== 'anulada').forEach(n => { (ncPor[n.pedido_id] = ncPor[n.pedido_id] || []).push(n); });   // notas de crédito vigentes por pedido
   peds.forEach(p => {
     if (p.anulado) return;
     const st = String(p.status || '').toLowerCase();
@@ -335,11 +336,15 @@ async function contDevengar() {
     const pago = vs.map(v => String(v.fecha_pago || '').slice(0, 10)).filter(Boolean).sort()[0];
     if (pago && pago < CONT_ARRANQUE) return;   // se cobró antes de que arrancara la contabilidad
     if (st.includes('pagado') && !vs.length) return;   // figura pagado pero no hay venta registrada: no hay cobro que cerrar la cuenta
+    const ncP = ncPor[p.id] || [];
     let monto = vs.reduce((s, v) => s + (Number(v.total) || 0), 0);
+    if (monto > 0) monto += ncP.reduce((s, n) => s + (Number(n.monto) || 0), 0);   // la venta cobrada ya viene neta de notas de crédito: la entrega se reconoce por lo FACTURADO y la nota la rebaja aparte
     if (!(monto > 0)) { const sub = (linPor[p.id] || []).reduce((s, l) => s + (parseFloat(l.precio_applied) || 0) * (Number(l.cantidad) || 1), 0); monto = pmTotalDesde(sub, Number(p.envio_monto) > 0 ? Number(p.envio_monto) : 0); }
     if (!(monto > 0)) return;   // donaciones y pedidos en ₡0
     const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10);
     _cont.movs.push({ f: f < CONT_ARRANQUE ? CONT_ARRANQUE : f, tipo: 'entrega', det: 'Entrega ' + (p.numero_pedido || '') + ' · ' + (p.cliente_nom || ''), monto: -monto });
+    // Nota de crédito financiera sobre el pedido facturado: Debe 4901 Devoluciones y rebajas / Haber 1201 Cuentas por cobrar (no toca inventario ni costo de ventas)
+    ncP.forEach(n => { const nf = String(n.fecha || '').slice(0, 10), mt = Number(n.monto) || 0; if (mt > 0) _cont.movs.push({ f: nf < CONT_ARRANQUE ? CONT_ARRANQUE : nf, tipo: 'directo', det: 'Nota de crédito ' + n.numero + (n.factura ? ' · factura ' + n.factura : '') + ' · ' + (p.cliente_nom || ''), debe: '4901', haber: '1201', monto: mt }); });
   });
 }
 
