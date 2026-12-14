@@ -403,6 +403,30 @@
   </div>
 </div>
 
+<!-- Modal nota de crédito financiera sobre pedido facturado y no pagado -->
+<div class="modal-bg" id="m-nc">
+  <div class="modal" style="max-width:640px;width:96%">
+    <div class="modal-title">↩️ Nota de crédito</div>
+    <div id="nc-titulo" style="font-size:12px;color:var(--cream2);margin-bottom:8px"></div>
+    <input type="hidden" id="nc-ped">
+    <div style="font-size:11px;color:var(--cream2);margin-bottom:10px;line-height:1.5">Nota de crédito <b>financiera</b>: corrige el monto facturado. No mueve inventario ni reversa costo (el producto se horneó y se entregó). La factura y las líneas quedan intactas.</div>
+    <div id="nc-lineas" style="margin-bottom:10px"></div>
+    <div style="margin-bottom:10px">
+      <label style="font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--cream2)">Motivo (obligatorio)</label>
+      <select id="nc-motivo" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;margin-top:4px"></select>
+    </div>
+    <div style="margin-bottom:10px">
+      <label style="font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--cream2)">Nota (opcional)</label>
+      <input type="text" id="nc-nota" maxlength="200" placeholder="Ej: 2 piñatas llegaron dañadas, se acordó no cobrarlas" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;margin-top:4px;box-sizing:border-box">
+    </div>
+    <div id="nc-resumen" style="font-size:12px;line-height:1.5;margin-bottom:12px"></div>
+    <div class="modal-foot">
+      <button class="btn btn-out" onclick="mClose('m-nc')">Cancelar</button>
+      <button class="btn btn-gold" onclick="pcNcEmitir()">Emitir nota de crédito</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal ajustar línea de pedido comercial (precio y cantidad, con motivo) -->
 <div class="modal-bg" id="m-la">
   <div class="modal">

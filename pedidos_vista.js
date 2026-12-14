@@ -676,6 +676,7 @@ async function pvCargar(kind) {
       if (i >= 0) arr[i] = nuevo; else arr.push(nuevo);
     }
     cfg.setArr(arr);
+    if (kind === 'com' && typeof pcCargarNcs === 'function') { try { await pcCargarNcs(todos.map(s => s.id)); } catch (e) { /* sin notas: se ve el pedido normal */ } }
     pmSave(cfg.saveKey || 'pedidos');
     // El catálogo de panes/galletas de este navegador solo se actualizaba al
     // abrir Maestros o con "Sincronizar todo". Si un pedido trae un producto

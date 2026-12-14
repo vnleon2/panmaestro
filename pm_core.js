@@ -785,8 +785,18 @@ function pmIvaCom(ped) {
   return pmIvaDesde(pmSubtotalCom(ped), pmEnvioCom(ped));
 }
 // Total a cobrar del pedido comercial (productos + envío + IVA).
-function pmTotalCom(ped) {
+// Notas de crédito vigentes de un pedido comercial facturado y no pagado (ped.ncs, tabla
+// nota_credito_pedido): bajan lo que falta por cobrar sin tocar las líneas ni la factura.
+function pmNcMonto(ped) {
+  return Math.round(((ped && ped.ncs) || []).filter(n => n.estado !== 'anulada').reduce((s, n) => s + (Number(n.monto) || 0), 0) * 100) / 100;
+}
+// Total FACTURADO (sin notas de crédito): lo que dice la factura.
+function pmTotalComBruto(ped) {
   return pmTotalDesde(pmSubtotalCom(ped), pmEnvioCom(ped));
+}
+// Total a cobrar = facturado − notas de crédito vigentes.
+function pmTotalCom(ped) {
+  return Math.max(0, pmTotalComBruto(ped) - pmNcMonto(ped));
 }
 
 // Filas de resumen (subtotal / envío / IVA) para las hojas de pedido: solo

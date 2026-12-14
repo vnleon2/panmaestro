@@ -124,7 +124,7 @@ function _docAbrir(peds, tipo) {
     }).join('');
 
     const totalRow = esFactura ? (() => {
-      const tot = pmTotalCom(p);
+      const tot = pmTotalComBruto(p);   // la factura no cambia: las notas de crédito van aparte
       return pmFilasEnvioIva(p, 3) + `<tr class="total-row">
         <td colspan="2">Total</td>
         <td class="r"></td>
