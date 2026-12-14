@@ -985,7 +985,7 @@ function ingRenderTabla(keys, sbCodMap) {
         return `<tr style="border-bottom:1px solid var(--border)">
           <td style="padding:6px 10px;font-family:'DM Mono',monospace;font-size:10px;color:var(--gold3)">${cod||'—'}</td>
           <td style="padding:6px 10px;font-weight:500">${k}</td>
-          <td style="padding:6px 10px;text-align:right;font-family:'DM Mono',monospace">₡${pmMoney(ing.price)}</td>
+          <td style="padding:6px 10px;text-align:right;font-family:'DM Mono',monospace">${pmMoney(ing.price)}</td>
           <td style="padding:6px 10px;text-align:right;font-family:'DM Mono',monospace">${ing.qty}g</td>
           <td style="padding:6px 10px;text-align:right;font-family:'DM Mono',monospace;color:var(--gold2)">₡${cpg}</td>
         </tr>`;
