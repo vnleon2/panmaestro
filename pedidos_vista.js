@@ -749,6 +749,8 @@ function pvRangoCambio(kind) {
   const d = (document.getElementById('pv-desde-' + kind) || {}).value || '';
   const h = (document.getElementById('pv-hasta-' + kind) || {}).value || '';
   if (!d && !h) return;
+  // Fecha a medias mientras se escribe (año 0002, etc.): se espera a que esté completa
+  if ((d && !pmFechaCompleta(d)) || (h && !pmFechaCompleta(h))) return;
   let desde = d || h, hasta = h || d;
   if (desde > hasta) { const x = desde; desde = hasta; hasta = x; }
   st.desde = desde; st.hasta = hasta; st.rango = 'rango'; st.busq = '';
