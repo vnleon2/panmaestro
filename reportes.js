@@ -1833,27 +1833,26 @@ async function repNoPagados() {
       </div>`;
     }
 
-    const filas = g.peds.map(p => `<tr>
-      <td>${pmFmtDate(p.date)}</td>
-      <td>${pmEsc(p.cli||'')}</td>
-      <td>${pmBadge(p.status)}</td>
-      <td style="text-align:right;font-family:'DM Mono',monospace">${pmMoney(p.bruto)}</td>
-      <td style="text-align:right;font-family:'DM Mono',monospace">${p.nc ? '−' + pmMoney(p.nc) : '—'}</td>
-      <td style="text-align:right;font-family:'DM Mono',monospace">${p.abonos ? '−' + pmMoney(p.abonos) : '—'}</td>
-      <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">${pmMoney(p.total)}</td>
-    </tr>`).join('');
+    const filas = g.peds.map(p => {
+      const det = ['Facturado ' + pmMoney(p.bruto)].concat(p.nc ? ['NC −' + pmMoney(p.nc)] : [], p.abonos ? ['Abonos −' + pmMoney(p.abonos)] : []).join(' · ');
+      return `<div style="padding:10px 4px;border-bottom:1px solid var(--border,rgba(255,255,255,.12))">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
+          <div style="font-weight:600;min-width:0;overflow-wrap:anywhere">${pmEsc(p.cli||'')}</div>
+          <div style="font-family:'DM Mono',monospace;font-weight:700;color:var(--gold);white-space:nowrap;font-size:15px">${pmMoney(p.total)}</div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">
+          <span style="font-size:12px;color:var(--cream2)">${pmFmtDate(p.date)} · ${pmBadge(p.status)}</span>
+        </div>
+        <div style="font-size:11px;color:var(--cream2);margin-top:3px;font-family:'DM Mono',monospace">${det}</div>
+      </div>`;
+    }).join('');
 
     return `<div style="margin-bottom:18px">
       <div class="rep-ph" style="display:flex;justify-content:space-between;align-items:baseline">
         <span>${g.label}</span>
         <span style="font-size:11px;color:var(--cream2);font-weight:400">${g.peds.length} pedido${g.peds.length!==1?'s':''} · ${pmMoney(subtotal)}</span>
       </div>
-      <table class="rep-tbl">
-        <thead><tr>
-          <th>Fecha</th><th>Cliente</th><th>Estatus</th><th style="text-align:right">Facturado</th><th style="text-align:right">Notas de crédito</th><th style="text-align:right">Abonos</th><th style="text-align:right">Saldo</th>
-        </tr></thead>
-        <tbody>${filas}</tbody>
-      </table>
+      <div>${filas}</div>
     </div>`;
   }).join('');
 
