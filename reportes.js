@@ -1426,6 +1426,8 @@ async function repGastos(mes) {
   </div>`;
 }
 
+function diffLabelCorto(d) { return (d > 0 ? '+' : '−') + pmMoney(Math.abs(d)); }
+
 // ── Sesión 8: repVentas — lee tabla ventas desde Supabase ──
 async function repVentas(mes) {
   const out = document.getElementById('rep-out');
@@ -1435,13 +1437,15 @@ async function repVentas(mes) {
     return `<div class="ph"><span class="ph-icon">⚠️</span>Sin conexión a Supabase — las ventas solo viven en la nube</div>`;
   }
 
-  let ventas = [], pedidosSb = [];
+  let ventas = [], pedidosSb = [], todosPeds = [], recsVig = [];
   try {
     // Leer ventas del periodo (mes y/o rango, filtro en cliente)
     const allVentas = await pmDB.ventas.listar();
     ventas = (allVentas || []).filter(v => repFechaOk(v.fecha_pago));
     // Leer pedidos cerrados del periodo para el comparativo
     const allPeds = await pmDB.pedidos.listar();
+    todosPeds = allPeds || [];
+    try { recsVig = ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado'); } catch (e) { console.warn('[Registro de Ventas] recibos:', e.message); }
     pedidosSb = (allPeds || []).filter(p =>
       repFechaOk(p.fecha) &&
       (p.status === 'Pagado' || p.status === 'En recepción pagado')
@@ -1538,6 +1542,41 @@ async function repVentas(mes) {
     </tr>`;
   });
 
+  // ── Facturado (devengado) vs cobrado, y conciliación de la diferencia ──
+  // Facturado = pedidos ENTREGADOS en el período (pagados o por pagar): la venta se reconoce al entregar (Contabilidad).
+  // Cobrado = ventas por fecha de pago. La diferencia entre ambos es la cuenta por cobrar.
+  const _stP = p => String(p.status || '').toLowerCase();
+  const _entregado = p => !p.anulado && (_stP(p).includes('entregado') || _stP(p).includes('pagado'));
+  const _fEnt = p => String(p.fecha_entrega || p.fecha || '').slice(0, 10);
+  const pedPorId = {}; todosPeds.forEach(p => { pedPorId[p.id] = p; });
+  const totalFacturado = todosPeds.filter(p => _entregado(p) && repFechaOk(_fEnt(p))).reduce((s, p) => s + (parseFloat(p.total) || 0), 0);
+  const abonosPor = {}; recsVig.forEach(r => { if (r.pedido_id) abonosPor[r.pedido_id] = (abonosPor[r.pedido_id] || 0) + (parseFloat(r.monto) || 0); });
+  const porCobrarLista = todosPeds.filter(p => !p.anulado && _stP(p).includes('entregado') && !_stP(p).includes('pagado'))
+    .map(p => ({ p, saldo: (parseFloat(p.total) || 0) - (abonosPor[p.id] || 0) })).filter(x => x.saldo > 0.5);
+  const totalPorCobrar = porCobrarLista.reduce((s, x) => s + x.saldo, 0);
+  // Conciliación: diferencia = A + C − B + D
+  const vtaPed = {}; ventas.forEach(v => { if (!v.es_reverso && v.pedido_id) vtaPed[v.pedido_id] = (vtaPed[v.pedido_id] || 0) + (parseFloat(v.total) || 0); });
+  const filasA = [], filasC = [], filasB = [];
+  ventas.forEach(v => {
+    const t = parseFloat(v.total) || 0, ped = v.pedido_id ? pedPorId[v.pedido_id] : null;
+    if (!ped) filasC.push({ ref: v.es_reverso ? (v.numero_nc || 'Reverso') : 'Venta sin pedido', cli: v.cliente_nom || '', f: v.fecha_pago, t });
+    else if (!v.es_reverso && !repFechaOk(String(ped.fecha || '').slice(0, 10))) filasA.push({ ref: ped.numero_pedido || '', cli: ped.cliente_nom || v.cliente_nom || '', f: ped.fecha, t });
+  });
+  pedidosSb.forEach(p => { if (!vtaPed[p.id]) filasB.push({ ref: p.numero_pedido || '', cli: p.cliente_nom || '', f: p.fecha, t: parseFloat(p.total) || 0 }); });
+  const sumA = filasA.reduce((s, x) => s + x.t, 0), sumB = filasB.reduce((s, x) => s + x.t, 0), sumC = filasC.reduce((s, x) => s + x.t, 0);
+  const sumD = diff - sumA - sumC + sumB;
+  const _fila = (x, signo) => `<tr><td style="padding:4px 8px">${pmEsc(x.ref)}</td><td style="padding:4px 8px">${pmEsc(x.cli)}</td><td style="padding:4px 8px;white-space:nowrap">${pmFmtDate(x.f)}</td><td style="padding:4px 8px;text-align:right;font-family:'DM Mono',monospace">${signo < 0 ? '−' : ''}${pmMoney(Math.abs(x.t))}</td></tr>`;
+  const _sec = (titulo, filas, signo) => filas.length ? `<tr><td colspan="4" style="padding:8px 8px 2px;font-size:11px;font-weight:600;color:var(--cream2)">${titulo}</td></tr>${filas.map(x => _fila(x, signo)).join('')}` : '';
+  const secConciliacion = Math.abs(diff) < 1 ? '' : `
+    <details style="margin-bottom:16px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--cream2)">¿De dónde sale la diferencia? (${diffLabelCorto(diff)})</summary>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px"><tbody>
+        ${_sec('➕ Cobrado en el período, de pedidos hechos en otro período', filasA, 1)}
+        ${_sec('➕ Ventas sin pedido ligado, reversos y notas de crédito', filasC, 1)}
+        ${_sec('➖ Pedidos del período pagados pero cobrados en otro período', filasB, -1)}
+        ${Math.abs(sumD) >= 1 ? `<tr><td colspan="3" style="padding:8px 8px 2px;font-size:11px;font-weight:600;color:var(--cream2)">± Otras diferencias (monto de la venta distinto al del pedido)</td><td style="padding:8px;text-align:right;font-family:'DM Mono',monospace">${sumD < 0 ? '−' : ''}${pmMoney(Math.abs(sumD))}</td></tr>` : ''}
+        <tr style="border-top:2px solid var(--border);font-weight:700"><td colspan="3" style="padding:6px 8px">Diferencia explicada</td><td style="padding:6px 8px;text-align:right;font-family:'DM Mono',monospace">${diff < 0 ? '−' : '+'}${pmMoney(Math.abs(diff))}</td></tr>
+      </tbody></table></details>`;
+
   const diffColor = Math.abs(diff) < 1 ? 'var(--green)' : diff > 0 ? 'var(--amber)' : 'var(--red)';
   const diffLabel = Math.abs(diff) < 1 ? 'Coinciden ✓' : diff > 0 ? `+${pmMoney(diff)} ventas > pedidos` : `${pmMoney(diff)} ventas < pedidos`;
 
@@ -1565,6 +1604,17 @@ async function repVentas(mes) {
         </div>
       </div>
     </div>
+
+    <!-- Facturado (devengado) vs cobrado -->
+    <div style="background:rgba(200,146,42,.07);border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:12px">
+      <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.7px;color:var(--cream2);margin-bottom:6px">Facturado vs cobrado</div>
+      <div style="display:flex;gap:20px;flex-wrap:wrap">
+        <div><div style="font-size:10px;color:var(--cream2)">Facturado (entregado) en el período</div><div style="font-family:'DM Mono',monospace;font-size:16px;font-weight:700;color:var(--gold)">${pmMoney(totalFacturado)}</div></div>
+        <div><div style="font-size:10px;color:var(--cream2)">Cobrado en el período</div><div style="font-family:'DM Mono',monospace;font-size:16px;font-weight:700;color:var(--cream2)">${pmMoney(totalVentas)}</div></div>
+        <div><div style="font-size:10px;color:var(--cream2)">Por cobrar hoy (entregado por pagar, neto de abonos)</div><div style="font-family:'DM Mono',monospace;font-size:16px;font-weight:700;color:var(--amber)">${pmMoney(totalPorCobrar)}</div><div style="font-size:10px;color:var(--cream2)">${porCobrarLista.length} pedido${porCobrarLista.length === 1 ? '' : 's'}</div></div>
+      </div>
+    </div>
+    ${secConciliacion}
 
     <!-- Por cliente -->
     ${secClientes}

@@ -24,17 +24,23 @@ const CAJ_ARRANQUE = '2026-12-01'; // el libro de Caja arranca este día, con su
 async function cajCargarMovs() { return (await cajCargarTodo()).movs; }
 // Devuelve { movs, aplic }.
 //  · movs  = movimientos que mueven la Caja (ventas cobradas, cobros por recibo, servicios, compras).
-//  · aplic = parte de una venta que ya se había cobrado por recibos (abono/prepago): reconoce la venta pero NO mueve Caja.
+//  · aplic = parte de una venta que ya se había cobrado por recibos como PREPAGO (antes de entregar): pasa de 2101 a 1201 y NO mueve Caja.
+//    Los abonos cobrados después de entregado el pedido llevan pos:true y bajan la 1201 directo (Debe Caja · Haber 1201).
 // Un recibo vigente entra a Caja el día que se recibió; la venta del pedido solo suma lo NO cubierto por sus recibos (sin contar doble).
 async function cajCargarTodo() {
-  const [vtas, gas, docs, lins, recs, asis, ctas] = await Promise.all([
-    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('recibo', 'created_at'), _cajTodo('cont_asientos', 'created_at'), _cajTodo('cont_cuentas', 'created_at'),
+  const [vtas, gas, docs, lins, recs, asis, ctas, peds] = await Promise.all([
+    _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('recibo', 'created_at'), _cajTodo('cont_asientos', 'created_at'), _cajTodo('cont_cuentas', 'created_at'), _cajTodo('pedidos', 'created_at'),
   ]);
-  const m = [], aplic = [], rem = {};
+  const m = [], aplic = [], rem = {}, remPre = {};
+  const pedPor = {}; peds.forEach(p => { pedPor[p.id] = p; });
+  // Un recibo cobrado DESPUÉS de entregado el pedido ya es cobro de una cuenta por cobrar: baja la 1201 directo (pos).
+  // Un recibo cobrado ANTES de la entrega es un prepago (anticipo de cliente, 2101) y pasa a la 1201 al cerrarse la venta.
+  const entregadoAl = (p, f) => { if (!p || p.anulado) return false; const st = String(p.status || '').toLowerCase(); if (!(st.includes('entregado') || st.includes('pagado'))) return false; return String(p.fecha_entrega || p.fecha || '').slice(0, 10) <= f; };
   recs.filter(r => r.estado !== 'anulado').forEach(r => {
     const f = String(r.fecha || '').slice(0, 10), mt = Number(r.monto) || 0; if (!f || !(mt > 0)) return;
-    if (r.pedido_id) rem[r.pedido_id] = (rem[r.pedido_id] || 0) + mt;
-    m.push({ f, tipo: 'venta', rec: true, det: 'Cobro ' + r.numero + ' · ' + (r.cliente_nom || '') + (r.pedido_ref ? ' · ' + r.pedido_ref : '') + (r.notas === 'Prepago (anticipo)' ? ' (prepago)' : r.es_abono ? ' (abono)' : ''), monto: mt, met: r.metodo_pago });
+    const pos = !!r.pedido_id && entregadoAl(pedPor[r.pedido_id], f);
+    if (r.pedido_id) { rem[r.pedido_id] = (rem[r.pedido_id] || 0) + mt; if (!pos) remPre[r.pedido_id] = (remPre[r.pedido_id] || 0) + mt; }
+    m.push({ f, tipo: 'venta', rec: true, pos, det: 'Cobro ' + r.numero + ' · ' + (r.cliente_nom || '') + (r.pedido_ref ? ' · ' + r.pedido_ref : '') + (r.notas === 'Prepago (anticipo)' ? ' (prepago)' : r.es_abono ? ' (abono)' : ''), monto: mt, met: r.metodo_pago });
   });
   vtas.forEach(v => {
     const f = String(v.fecha_pago || '').slice(0, 10); if (!f) return;
@@ -42,7 +48,9 @@ async function cajCargarTodo() {
     const det = (v.es_reverso ? 'Reverso · ' : 'Venta · ') + (v.cliente_nom || '') + (v.es_reverso && v.motivo ? ' (' + v.motivo + ')' : '');
     if (!v.es_reverso && t > 0 && v.pedido_id && rem[v.pedido_id] > 0) {
       const cub = Math.min(t, rem[v.pedido_id]); rem[v.pedido_id] -= cub; t -= cub;
-      aplic.push({ f, tipo: 'aplic', det: 'Venta cubierta por cobros anteriores · ' + (v.cliente_nom || ''), monto: cub });
+      // solo lo cobrado como prepago pasa de 2101 a 1201; lo cobrado después de la entrega ya bajó la 1201 al recibirse
+      const pre = Math.min(cub, remPre[v.pedido_id] || 0); remPre[v.pedido_id] = (remPre[v.pedido_id] || 0) - pre;
+      if (pre > 0) aplic.push({ f, tipo: 'aplic', det: 'Venta cubierta por cobros anteriores · ' + (v.cliente_nom || ''), monto: pre });
     }
     if (t !== 0) m.push({ f, tipo: 'venta', det, monto: v.es_reverso ? (Number(v.total) || 0) : t, met: v.metodo_pago, vid: v.id, notas: v.notas });
   });
