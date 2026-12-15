@@ -45,7 +45,8 @@ function contAsientos(movs, manuales) {
   (movs || []).forEach(m => {
     if (m.f < CONT_ARRANQUE || m.manual) return;   // los manuales entran por cont_asientos (no duplicar)
     if (m.tipo === 'directo') { const mt = Math.abs(Number(m.monto) || 0); if (mt > 0) out.push({ f: m.f, det: m.det, tipo: 'directo', debe: m.debe, haber: m.haber, monto: mt, moStd: m.moStd, varCod: m.varCod }); return; }   // asiento ya armado (inventarios)
-    const mp = CONT_MAP[(m.rec && !m.pos) ? 'cobro' : m.tipo];   // recibo posterior a la entrega (pos): baja la 1201 directo; prepago: anticipo 2101 const monto = Math.abs(Number(m.monto) || 0);
+    // recibo posterior a la entrega (pos): baja la 1201 directo; prepago: anticipo 2101
+    const mp = CONT_MAP[(m.rec && !m.pos) ? 'cobro' : m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
     const inv = m.tipo === 'venta' && m.monto < 0;
