@@ -2,7 +2,8 @@
 // Tabla propia: cont_cuentas (codigo, nombre, tipo, activo; RLS).
 // Los ASIENTOS NO SE GUARDAN: se calculan al vuelo desde los documentos que ya existen (siempre cuadran con ellos):
 //   · Venta cobrada      → Debe Caja 1101 · Haber Ventas 4101        (un reverso de venta lo invierte)
-//   · Cobro por recibo (abono/prepago) → Debe Caja 1101 · Haber Anticipos de clientes 2101; al cerrarse la venta, lo ya cobrado pasa de 2101 a Ventas 4101
+//   · Cobro por recibo ANTES de entregar (prepago) → Debe Caja · Haber Anticipos de clientes 2101; al cerrarse la venta pasa de 2101 a 1201
+//   · Cobro por recibo DESPUÉS de entregar (abono a una factura) → Debe Caja · Haber Cuentas por cobrar 1201 (directo)
 //   · Compra inventario  → Debe Compras 5101 · Haber Caja 1101      (monto realmente pagado, todo al contado)
 //   · Pago de servicios  → Debe Gastos 6101 · Haber Caja 1101
 // Reusa cajCargarMovs() de caja.js. Más adelante se agregan asientos manuales y más cuentas sobre la marcha.
@@ -44,7 +45,7 @@ function contAsientos(movs, manuales) {
   (movs || []).forEach(m => {
     if (m.f < CONT_ARRANQUE || m.manual) return;   // los manuales entran por cont_asientos (no duplicar)
     if (m.tipo === 'directo') { const mt = Math.abs(Number(m.monto) || 0); if (mt > 0) out.push({ f: m.f, det: m.det, tipo: 'directo', debe: m.debe, haber: m.haber, monto: mt, moStd: m.moStd, varCod: m.varCod }); return; }   // asiento ya armado (inventarios)
-    const mp = CONT_MAP[m.rec ? 'cobro' : m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
+    const mp = CONT_MAP[(m.rec && !m.pos) ? 'cobro' : m.tipo];   // recibo posterior a la entrega (pos): baja la 1201 directo; prepago: anticipo 2101 const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
     const inv = m.tipo === 'venta' && m.monto < 0;
