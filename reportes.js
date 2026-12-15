@@ -1766,6 +1766,12 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
       todos = [];
     }
     const filtrados = (todos||[]).filter(p => !_pmEstaPagado(p.status));
+    // Notas de crédito y recibos (abonos) vigentes por pedido: lo que falta por cobrar es factura − NC − abonos
+    const ncPor = {}, abPor = {};
+    try {
+      ((await pmDB.get('nota_credito_pedido')) || []).filter(n => n.estado !== 'anulada' && n.pedido_id).forEach(n => { ncPor[n.pedido_id] = (ncPor[n.pedido_id] || 0) + (Number(n.monto) || 0); });
+      ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado' && r.pedido_id).forEach(r => { abPor[r.pedido_id] = (abPor[r.pedido_id] || 0) + (Number(r.monto) || 0); });
+    } catch(e) { console.warn('[pmDB] NC/recibos en No pagados:', e.message); }
     for (const sb of filtrados) {
       let total = 0;
       try {
@@ -1774,7 +1780,8 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
         // Pedidos comerciales: el envío (y el IVA, si aplica) también se cobra.
         total = pmTotalDesde(total, Number(sb.envio_monto) > 0 ? Number(sb.envio_monto) : 0);
       } catch(e) { console.warn('[pmDB] lineas de pedido', sb.id, e.message); }
-      out.push({ _sbId: sb.id, date: sb.fecha, cli: sb.cliente_nom, status: sb.status, total, numPed: sb.numero_pedido||null });
+      const nc = Math.round((ncPor[sb.id] || 0) * 100) / 100, abonos = Math.round((abPor[sb.id] || 0) * 100) / 100;
+      out.push({ _sbId: sb.id, date: sb.fecha, cli: sb.cliente_nom, status: sb.status, bruto: total, nc, abonos, total: Math.max(0, Math.round((total - nc - abonos) * 100) / 100), numPed: sb.numero_pedido||null });
       vistos.add(sb.id);
     }
   }
@@ -1785,7 +1792,7 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
   const totalFn  = tipo === 'pan' ? pmTotalPan   : tipo === 'galleta' ? pmTotalGall   : pmTotalCom;
   (arrLocal||[]).filter(p => !_pmEstaPagado(p.status) && (!p._sbId || !vistos.has(p._sbId)))
     .forEach(p => {
-      out.push({ _sbId: p._sbId||null, date: p.date, cli: p.cliNom||p.cli, status: p.status, total: totalFn(p), numPed: p.numPed||null });
+      const t = totalFn(p); out.push({ _sbId: p._sbId||null, date: p.date, cli: p.cliNom||p.cli, status: p.status, bruto: t, nc: 0, abonos: 0, total: t, numPed: p.numPed||null });
     });
 
   return { peds: out.sort((a,b) => (a.date||'').localeCompare(b.date||'')), error };
@@ -1830,6 +1837,9 @@ async function repNoPagados() {
       <td>${pmFmtDate(p.date)}</td>
       <td>${pmEsc(p.cli||'')}</td>
       <td>${pmBadge(p.status)}</td>
+      <td style="text-align:right;font-family:'DM Mono',monospace">${pmMoney(p.bruto)}</td>
+      <td style="text-align:right;font-family:'DM Mono',monospace">${p.nc ? '−' + pmMoney(p.nc) : '—'}</td>
+      <td style="text-align:right;font-family:'DM Mono',monospace">${p.abonos ? '−' + pmMoney(p.abonos) : '—'}</td>
       <td style="text-align:right;font-family:'DM Mono',monospace;font-weight:700;color:var(--gold)">${pmMoney(p.total)}</td>
     </tr>`).join('');
 
@@ -1840,7 +1850,7 @@ async function repNoPagados() {
       </div>
       <table class="rep-tbl">
         <thead><tr>
-          <th>Fecha</th><th>Cliente</th><th>Estatus</th><th style="text-align:right">Monto</th>
+          <th>Fecha</th><th>Cliente</th><th>Estatus</th><th style="text-align:right">Facturado</th><th style="text-align:right">Notas de crédito</th><th style="text-align:right">Abonos</th><th style="text-align:right">Saldo</th>
         </tr></thead>
         <tbody>${filas}</tbody>
       </table>
