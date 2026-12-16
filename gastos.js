@@ -28,12 +28,14 @@ async function gastosSincSB(forzar) {
   if (typeof pmSaveLocal === 'function') pmSaveLocal();
   return true;
 }
-function gastoAdd() {
+async function gastoAdd() {
   const fecha = document.getElementById('g-fecha').value || pmHoy();
   const prov  = document.getElementById('g-prov').value.trim();
   const det   = document.getElementById('g-det').value.trim();
   const monto = parseFloat(document.getElementById('g-monto').value)||0;
   if (!prov||!monto) { pmToast('Completá proveedor y monto','err'); return; }
+  const cie = typeof contMesCerrado === 'function' ? await contMesCerrado(fecha) : '';
+  if (cie) { pmToast('Ese mes está cerrado (hasta ' + cie + '). Registrá el gasto con fecha del mes abierto y explicá en el detalle a qué mes pertenece.', 'err', 8000); return; }
   const newId = pmId();
   const cat = (document.getElementById('g-cat') || {}).value || '';
   const met = (document.getElementById('g-met') || {}).value === 'efectivo' ? 'efectivo' : 'sinpe';
@@ -103,6 +105,8 @@ function gastoRender() {
 async function gastoAnular(id) {
   const g = G.gastos.find(x => x.id === id);
   if (!g) return;
+  const cie = typeof contMesCerrado === 'function' ? await contMesCerrado(g.fecha) : '';
+  if (cie) { pmToast('Ese gasto es de un mes cerrado (hasta ' + cie + '): no se anula. Corregilo con un asiento del mes abierto que explique el mes al que pertenece.', 'err', 8000); return; }
   const motivo = prompt('Anular el gasto de ' + g.prov + ' por ' + pmMoney(g.monto) + ' (' + g.fecha + ').\nNo se borra: queda en «Anulados» con este motivo y deja de contar.\n\nMotivo de la anulación:');
   if (motivo === null) return;
   if (!motivo.trim()) { pmToast('Hace falta un motivo para anular', 'err'); return; }

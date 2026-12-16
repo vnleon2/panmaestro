@@ -33,6 +33,7 @@ async function contInit(vista) {
   contRender();
 }
 function contRender() { if (_cont.vista === 'plan') contRenderPlan(); else if (_cont.vista === 'ape') contRenderApe(); else contRenderBal(); }
+function contPeriodo(t) { const h = _cont.hasta || pmHoy(); _cont.desde = t === 'mes' ? h.slice(0, 8) + '01' : t === 'ytd' ? h.slice(0, 4) + '-01-01' : CONT_ARRANQUE; contRender(); }
 function contSet(k, v) { _cont[k] = v; contRender(); }
 // Atajo del menú: abre el Balance de comprobación directamente en una de sus vistas ('er' estado de resultados, 'bg' balance general)
 function contAbrir(v) { _cont.ver = v; showTab('pg-cont-bal'); }
@@ -116,7 +117,7 @@ async function contIvaGuardar(cambio) {
   } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
 async function contCargarIva() {
-  try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; _cont.cierre = m.cierre_hasta || ''; }
+  try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; _cont.cierre = m.cierre_hasta || ''; _cont.snaps = {}; Object.keys(m).forEach(k => { if (k.startsWith('cierre_snap_') && m[k]) { try { _cont.snaps[k.slice(12)] = JSON.parse(m[k]); } catch (e) { /* snapshot ilegible: se ignora */ } } }); }
   catch (e) { _cont.iva = { declara: false, tasa: 13, desde: '' }; }
 }
 
@@ -184,24 +185,98 @@ function contHtmlBG(asi, nombre) {
     <tr><td class="l" style="opacity:.75">Comprobación: activos − pasivos = patrimonio</td><td style="opacity:.75">${_contMp(b.tA)} − ${_contMp(b.tP)} = ${_contMp(b.tA - b.tP)}</td></tr></tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(dif) < 0.5 ? '✓ Activos = Pasivos + Patrimonio: el balance cuadra.' : '⚠ No cuadra por ' + _contM(dif) + '.'} El inventario aparece a costo estándar (materiales; el producto terminado incluye la mano de obra y la carga fabril aplicadas) y los equipos a valor de compra menos la depreciación acumulada.</div></div>`;
 }
+
+// ── Estado de cambios en el patrimonio y Flujo de efectivo (estándar) ──
+function contHtmlPat(asi, nombre) {
+  const d = _cont.desde, h = _cont.hasta, ant = asi.filter(a => a.f < d), per = asi.filter(a => a.f >= d && a.f <= h), todos = asi.filter(a => a.f <= h);
+  const cap = l => -contSaldoD(l, '3101') - contSaldoD(l, '3301') - contSaldoD(l, '3302');
+  const util = l => l.reduce((s, a) => { const t = contTipoCod(a.debe), u = contTipoCod(a.haber); return s + (['ingreso', 'costo', 'gasto'].includes(u) ? a.monto : 0) - (['ingreso', 'costo', 'gasto'].includes(t) ? a.monto : 0); }, 0);
+  const ini = cap(ant) + util(ant) + contSaldoD(ant, '3201') * -1, aportes = -contSaldoD(per, '3101'), ut = util(per), ret = contSaldoD(per, '3201'), fin = ini + aportes + ut - ret;
+  const bgFin = (() => { const b = contEstados(asi, d, h).bg; return b.tPat + b.util; })();
+  const r = (t, v, b) => `<tr${b ? ' class="tot"' : ''}><td class="l">${t}</td><td>${_contMp(v)}</td></tr>`;
+  return `<div class="card"><div class="ctitle">Estado de cambios en el patrimonio · ${_contEsc(d)} a ${_contEsc(h)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
+    ${r('Patrimonio al inicio del período', ini, 1)}${r('+ Aportes de capital (3101)', aportes)}${r('+ Utilidad (pérdida) del período', ut)}${r('− Retiros del propietario (3201)', -ret)}${r('Patrimonio al final del período', fin, 1)}</tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(fin - bgFin) < 0.5 ? '✓ Coincide con el patrimonio del Balance general.' : '⚠ Difiere del Balance general por ' + _contM(fin - bgFin) + '.'}</div></div>`;
+}
+// Flujo de efectivo (método directo): cada asiento que toca Caja (1101) o Bancos (1102) se clasifica por su contrapartida
+function contHtmlFlu(asi, nombre) {
+  const d = _cont.desde, h = _cont.hasta, esC = c => c === '1101' || c === '1102', ant = asi.filter(a => a.f < d), per = asi.filter(a => a.f >= d && a.f <= h);
+  const sal = l => l.reduce((s, a) => s + (esC(a.debe) ? a.monto : 0) - (esC(a.haber) ? a.monto : 0), 0);
+  const grupo = c => /^(15)/.test(c) ? 'Inversión' : /^(3|25)/.test(c) ? 'Financiamiento' : 'Operación';
+  const g = { 'Operación': { e: {}, s: {} }, 'Inversión': { e: {}, s: {} }, 'Financiamiento': { e: {}, s: {} } };
+  per.forEach(a => { if (esC(a.debe) === esC(a.haber)) return; const e = esC(a.debe), otra = e ? a.haber : a.debe, k = otra + ' ' + nombre(otra), t = g[grupo(otra)][e ? 'e' : 's']; t[k] = (t[k] || 0) + a.monto; });
+  const sum = o => Object.values(o).reduce((s, v) => s + v, 0), filas = o => Object.entries(o).sort().map(([k, v]) => `<tr><td class="l" style="padding-left:22px">${_contEsc(k)}</td><td>${_contM(v)}</td></tr>`).join('');
+  let neto = 0, html = '';
+  Object.keys(g).forEach(k => { const e = sum(g[k].e), s = sum(g[k].s); neto += e - s; html += `<tr><td class="l" colspan="2"><b>Actividades de ${k.toLowerCase() === 'operación' ? 'operación' : k.toLowerCase()}</b></td></tr>${Object.keys(g[k].e).length ? '<tr><td class="l" style="padding-left:12px;opacity:.7" colspan="2">Entradas</td></tr>' + filas(g[k].e) : ''}${Object.keys(g[k].s).length ? '<tr><td class="l" style="padding-left:12px;opacity:.7" colspan="2">Salidas</td></tr>' + filas(g[k].s).replace(/<td>/g, '<td>(').replace(/<\/td><\/tr>/g, ')</td></tr>') : ''}<tr class="tot"><td class="l">Flujo neto de ${k.toLowerCase()}</td><td>${_contMp(e - s)}</td></tr>`; });
+  const ini = sal(ant), fin = ini + neto, bal = sal(asi.filter(a => a.f <= h));
+  return `<div class="card"><div class="ctitle">Flujo de efectivo · ${_contEsc(d)} a ${_contEsc(h)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>${html}
+    <tr class="tot"><td class="l">Variación neta del efectivo</td><td>${_contMp(neto)}</td></tr><tr><td class="l">Efectivo al inicio (1101 + 1102)</td><td>${_contMp(ini)}</td></tr><tr class="tot"><td class="l">Efectivo al final</td><td>${_contMp(fin)}</td></tr></tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(fin - bal) < 0.5 ? '✓ Coincide con Caja + Bancos del Balance general.' : '⚠ Difiere del Balance general por ' + _contM(fin - bal) + '.'}</div></div>`;
+}
 async function contCfgSet(clave, valor) {
   const ex = (await pmDB.get('cont_config')) || [], r = ex.find(x => x.clave === clave);
   if (r) await pmDB.update('cont_config', r.id, { valor }); else await pmDB.insert('cont_config', { clave, valor }, false);
 }
 function contFinMes(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return ym + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0'); }
+// ── Cierre de mes ──
+// Al cerrar: (1) se verifica la contabilidad (chequeos de conciliación), (2) se guarda una foto del mes (saldos acumulados, movimiento, resultados) en cont_config
+// «cierre_snap_AAAA-MM», (3) se congela (cierre_hasta: no admite asientos manuales ni apertura con fecha en él). Las cuentas NO se ponen en cero: todo lo acumulado
+// del ejercicio sigue a la vista (mes, año a la fecha, acumulado). Un error de un mes cerrado se corrige con un asiento del mes abierto que explique a qué mes pertenece.
+const CONT_REAL = c => ['1', '2', '3'].includes(String(c)[0]);
+function contSaldosA(asi, hasta) { const s = {}; asi.forEach(a => { if (a.f > hasta) return; s[a.debe] = (s[a.debe] || 0) + a.monto; s[a.haber] = (s[a.haber] || 0) - a.monto; }); Object.keys(s).forEach(k => { s[k] = Math.round(s[k] * 100) / 100; if (Math.abs(s[k]) < 0.005) delete s[k]; }); return s; }
+function contSiguienteMes() { const u = _cont.cierre; if (!u) return CONT_ARRANQUE.slice(0, 7); const y = +u.slice(0, 4), m = +u.slice(5, 7); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); }
+// Chequeos de conciliación al cierre. crit = impide cerrar.
+function contChequeos(asi, ym) {
+  const fin = contFinMes(ym), s = contSaldosA(asi, fin), v = k => s[k] || 0, res = [];
+  const dif = Object.values(s).reduce((t, x) => t + x, 0);
+  const cuentas = _cont.cuentas || [], nat = c => { const x = cuentas.find(y => y.codigo === c); return x && (x.tipo === 'pasivo' || CONT_ACREEDORAS.includes(c)) ? -1 : 1; };
+  res.push({ t: 'Débitos = créditos', ok: Math.abs(dif) < 0.5, crit: true, det: Math.abs(dif) < 0.5 ? '' : 'Diferencia ' + _contM(dif) });
+  const E = contEstados(asi.filter(a => a.f <= fin), CONT_ARRANQUE, fin).bg, d2 = E.tA - (E.tP + E.tPat + E.util);
+  res.push({ t: 'Activos = Pasivos + Patrimonio', ok: Math.abs(d2) < 0.5, crit: true, det: Math.abs(d2) < 0.5 ? '' : 'No cuadra por ' + _contM(d2) });
+  ['1101', '1102', '1301', '1302', '1303', '1201'].forEach(k => { if (v(k) < -0.5) res.push({ t: 'Saldo contrario a su naturaleza en ' + k + ' ' + (cuentas.find(y => y.codigo === k) || {}).nombre, ok: false, crit: false, det: _contM(v(k)) }); });
+  ['2101', '2201', '2202', '2210'].forEach(k => { if (v(k) > 0.5) res.push({ t: 'Pasivo con saldo deudor en ' + k + ' ' + ((cuentas.find(y => y.codigo === k) || {}).nombre || ''), ok: false, crit: false, det: _contM(v(k)) + ' (debería ser anticipo en un activo)' }); });
+  const trans = v('5110') + v('5111');
+  res.push({ t: 'Nómina y beneficios en tránsito (5110/5111) en cero', ok: Math.abs(trans) < 0.5, crit: false, det: Math.abs(trans) < 0.5 ? '' : _contM(trans) + ' sin distribuir' });
+  // conciliación de costos: la conversión aplicada a producción (5115/5116) contra la real (5105/5106/5109) deja variaciones; deben estar registradas (5118/5119) o explicadas
+  const aplic = -(v('5115') + v('5116')), real = v('5105') + v('5106') + v('5109') + v('5110') + v('5111'), vr = v('5118') + v('5119');
+  res.push({ t: 'Conversión: real − aplicada al estándar', ok: true, crit: false, det: 'Real ' + _contM(real) + ' · aplicada ' + _contM(aplic) + ' · diferencia ' + _contM(real - aplic) + (Math.abs(vr) > 0.5 ? ' (variaciones de carga fabril: ' + _contM(vr) + ')' : '') });
+  const pm = asi.filter(a => a.f > fin).length; if (pm) res.push({ t: 'Hay asientos posteriores al mes (se ignoran en este cierre)', ok: true, crit: false, det: pm + ' asientos' });
+  return res;
+}
 async function contCerrarMes() {
-  const ym = String(_cont.hasta || pmHoy()).slice(0, 7), fin = contFinMes(ym);
-  if (fin >= pmHoy()) { pmToast('Ese mes aún no termina: se cierra a partir del día siguiente a su último día', 'err'); return; }
-  if (_cont.cierre && fin <= _cont.cierre) { pmToast('Ese mes ya está cerrado', 'err'); return; }
-  if (!confirm('¿Cerrar el mes ' + ym + '? Ya no se podrán registrar asientos manuales con fecha hasta el ' + fin + ' (puedes reabrirlo).')) return;
-  try { await contCfgSet('cierre_hasta', fin); _cont.cierre = fin; pmToast('Mes cerrado hasta ' + fin); contRender(); } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+  const ym = contSiguienteMes(), fin = contFinMes(ym);
+  if (fin >= pmHoy()) { pmToast('El mes ' + ym + ' aún no termina: se cierra a partir del día siguiente a su último día', 'err'); return; }
+  const asi = contAsientos(_cont.movs, _cont.manuales).sort((a, b) => String(a.f).localeCompare(String(b.f)));
+  const ch = contChequeos(asi, ym), fallas = ch.filter(x => !x.ok), crit = fallas.filter(x => x.crit);
+  const lista = ch.map(x => (x.ok ? '✓ ' : x.crit ? '✗ ' : '⚠ ') + x.t + (x.det ? ' — ' + x.det : '')).join('\n');
+  if (crit.length) { alert('No se puede cerrar ' + ym + ': hay chequeos críticos sin cumplir.\n\n' + lista); return; }
+  if (!confirm('Cerrar el mes ' + ym + '\n\n' + lista + '\n\nSe guarda la foto del mes y se congela: ya no admite asientos manuales con fecha hasta el ' + fin + '. Un error posterior se corrige con un asiento del mes abierto. ¿Cerrar?')) return;
+  const e = contEstados(asi, ym + '-01', fin), eAcum = contEstados(asi, CONT_ARRANQUE, fin);
+  const snap = { ym, fin, ts: new Date().toISOString(), saldos: contSaldosA(asi, fin), ventas: Math.round(e.er.ventas), cv: Math.round(e.er.cv), gastos: Math.round(e.er.gastos), neta: Math.round(e.er.neta), netaAcum: Math.round(eAcum.er.neta), activos: Math.round(e.bg.tA), pasivos: Math.round(e.bg.tP), patrimonio: Math.round(e.bg.tPat + e.bg.util), chequeos: ch.map(x => ({ t: x.t, ok: x.ok, det: x.det })) };
+  try { await contCfgSet('cierre_snap_' + ym, JSON.stringify(snap)); await contCfgSet('cierre_hasta', fin); _cont.cierre = fin; (_cont.snaps = _cont.snaps || {})[ym] = snap; pmToast('Mes ' + ym + ' cerrado y guardado'); contRender(); } catch (er) { pmToast('No se guardó: ' + er.message, 'err'); }
 }
 async function contReabrirMes() {
   if (!_cont.cierre) return;
-  const y = +_cont.cierre.slice(0, 4), m = +_cont.cierre.slice(5, 7), pm = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'), nuevo = m === 1 && y - 1 < 2026 ? '' : contFinMes(pm);
-  if (!confirm('¿Reabrir el mes ' + _cont.cierre.slice(0, 7) + '?')) return;
-  try { await contCfgSet('cierre_hasta', nuevo >= CONT_ARRANQUE ? nuevo : ''); _cont.cierre = nuevo >= CONT_ARRANQUE ? nuevo : ''; pmToast('Mes reabierto'); contRender(); } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+  const ym0 = _cont.cierre.slice(0, 7), y = +ym0.slice(0, 4), m = +ym0.slice(5, 7), pm = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'), nuevo = contFinMes(pm) >= CONT_ARRANQUE ? contFinMes(pm) : '';
+  if (!confirm('¿Reabrir el mes ' + ym0 + '? Se descarta su foto de cierre y se vuelve a guardar al cerrarlo de nuevo.')) return;
+  try { await contCfgSet('cierre_hasta', nuevo); await contCfgSet('cierre_snap_' + ym0, ''); _cont.cierre = nuevo; if (_cont.snaps) delete _cont.snaps[ym0]; pmToast('Mes reabierto'); contRender(); } catch (er) { pmToast('No se guardó: ' + er.message, 'err'); }
 }
+// Pantalla «Cierres de mes»: estado de cada mes cerrado, su foto y control de integridad (¿cambió algo del mes después de cerrarlo?)
+function contHtmlCie(asi, nombre) {
+  const sn = _cont.snaps || {}, meses = Object.keys(sn).sort(), prox = contSiguienteMes();
+  const filas = meses.map(ym => {
+    const s = sn[ym], hoy = contSaldosA(asi, s.fin), cambios = [...new Set([...Object.keys(hoy), ...Object.keys(s.saldos)])].filter(k => Math.abs((hoy[k] || 0) - (s.saldos[k] || 0)) >= 0.5);
+    const est = cambios.length ? `<span style="color:var(--red)">⚠ cambió: ${cambios.map(k => _contEsc(k) + ' (' + _contM((hoy[k] || 0) - (s.saldos[k] || 0)) + ')').join(', ')}</span>` : '<span style="color:var(--green,#2a7)">✓ intacto</span>';
+    return `<tr><td class="l">${_contEsc(ym)}</td><td>${_contM(s.ventas)}</td><td>${_contM(s.neta)}</td><td>${_contM(s.netaAcum)}</td><td>${_contM(s.activos)}</td><td>${_contM(s.patrimonio)}</td><td class="l">${est}</td></tr>`;
+  }).join('');
+  const ch = contChequeos(asi, prox), puede = contFinMes(prox) < pmHoy();
+  return `<div class="card"><div class="ctitle">Cierres de mes</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Mes</th><th>Ventas</th><th>Utilidad del mes</th><th>Utilidad acumulada</th><th>Activos</th><th>Patrimonio</th><th class="l">Integridad</th></tr></thead><tbody>${filas || '<tr><td class="l" colspan="7" style="opacity:.6">Ningún mes cerrado todavía</td></tr>'}</tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">Si un mes cerrado «cambió», alguien modificó o anuló un documento de ese mes. No se reescribe el pasado: se registra un asiento de ajuste en el mes abierto, con la explicación de a qué mes pertenece.</div></div>
+    <div class="card"><div class="ctitle">Próximo cierre: ${_contEsc(prox)}</div><div style="font-size:12px;line-height:1.7">${ch.map(x => (x.ok ? '✓ ' : x.crit ? '✗ ' : '⚠ ') + _contEsc(x.t) + (x.det ? ' — <span style="opacity:.75">' + _contEsc(x.det) + '</span>' : '')).join('<br>')}</div>
+    <div class="row" style="margin-top:10px"><div class="col"><button class="btn btn-gold" ${puede ? '' : 'disabled'} onclick="contCerrarMes()">Cerrar ${_contEsc(prox)}</button> ${_cont.cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>${puede ? '' : '<div style="font-size:11px;opacity:.7;margin-top:6px">Ese mes aún no termina.</div>'}</div>`;
+}
+// Devuelve la fecha de cierre si la fecha dada cae en un mes cerrado (lee la configuración, por si la pantalla de Contabilidad aún no se abrió); si no, ''
+async function contMesCerrado(f) { try { const x = ((await pmDB.get('cont_config')) || []).find(y => y.clave === 'cierre_hasta'), cie = x && x.valor || ''; return cie && String(f).slice(0, 10) <= cie ? cie : ''; } catch (e) { return ''; } }
 const _contCerrado = f => !!_cont.cierre && String(f) <= _cont.cierre;
 
 // ── Plan de cuentas ──
@@ -243,11 +318,14 @@ function contRenderBal() {
   });
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
-  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button></div>`;
-  const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button><button class="pill ${_cont.ver === 'cie' ? 'on' : ''}" onclick="contSet('ver','cie')">🔒 Cierres de mes</button></div>`;
+  const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div><div class="col"><label>Período rápido</label><div><button class="btn btn-sm btn-out" onclick="contPeriodo('mes')">Mes</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ytd')">Año a la fecha</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('todo')">Acumulado</button></div></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
   if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
   else if (_cont.ver === 'aux') cuerpo = contHtmlAux(asi, nombre);
+  else if (_cont.ver === 'cie') cuerpo = contHtmlCie(asi, nombre);
+  else if (_cont.ver === 'pat') cuerpo = contHtmlPat(asi, nombre);
+  else if (_cont.ver === 'flu') cuerpo = contHtmlFlu(asi, nombre);
   else if (_cont.ver === 'bal') {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
@@ -476,7 +554,14 @@ function contInvAsientos(d, arranque) {
       if (real > std) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '5107', haber: cj, monto: R(real - std) });
       else if (std > real) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '1301', haber: '5107', monto: R(std - real) });
     } else if (x.tipo === 'devolucion') {
-      const v = ls.reduce((s, l) => s + lineasVal(l, f), 0); if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución a proveedor ' + x.numero, debe: '5107', haber: '1301', monto: R(v) });
+      // lo devuelto vuelve en dinero (Debe caja·banco) por lo realmente pagado; el inventario baja al estándar; la diferencia es variación de precio
+      const v = ls.reduce((s, l) => s + lineasVal(l, f), 0), real = ls.reduce((s, l) => s + (Number(l.costo_real_total) || 0), 0), cj = cajaDe(x), dt = 'Devolución a proveedor ' + x.numero;
+      if (v > 0 || real > 0) {
+        const cobro = real > 0 ? real : v;   // sin monto real registrado, se asume devuelto al estándar
+        out.push({ f, tipo: 'directo', det: dt, debe: cj, haber: '1301', monto: R(Math.min(cobro, v || cobro)) });
+        if (cobro > v && v > 0) out.push({ f, tipo: 'directo', det: dt + ' · variación de precio', debe: cj, haber: '5107', monto: R(cobro - v) });
+        else if (v > cobro) out.push({ f, tipo: 'directo', det: dt + ' · variación de precio', debe: '5107', haber: '1301', monto: R(v - cobro) });
+      }
     } else if (x.tipo === 'consumo') {
       const v = ls.reduce((s, l) => s + lineasVal(l, f), 0);
       if (v > 0) { out.push({ f, tipo: 'directo', det: 'Consumo ' + (x.origen_ref || x.numero), debe: '1302', haber: '1301', monto: R(v) }); consumoOP[x.origen_ref] = (consumoOP[x.origen_ref] || 0) + v; }
