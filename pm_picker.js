@@ -101,14 +101,24 @@ function _pmPkPintar(id, filtro) {
   p.sel = k;   // -1 si ninguna es elegible: no se resalta nada
   m.querySelectorAll('.pmpk-o.on').forEach(e => e.classList.remove('on'));
   const el = m.querySelector('.pmpk-o[data-i="' + p.sel + '"]'); if (el) el.classList.add('on');
-  // posición fija junto al campo (no se recorta dentro de tablas ni tarjetas)
+  _pmPkPos(id);
+  m.style.display = 'block';
+}
+
+// posición fija junto al campo (no se recorta dentro de tablas ni tarjetas).
+// Usa el alto VISIBLE (visualViewport): en el celular el teclado tapa la parte de abajo y la lista debe caber arriba o abajo del campo.
+function _pmPkPos(id) {
+  const m = document.getElementById(id + '-m'), t = document.getElementById(id + '-txt');
+  if (!m || !t) return;
+  const vv = window.visualViewport;
+  const altoVis = vv ? vv.height + vv.offsetTop : window.innerHeight;
   const r = t.getBoundingClientRect();
-  const abajo = window.innerHeight - r.bottom, alto = Math.min(320, m.scrollHeight + 4);
+  const abajo = altoVis - r.bottom, arriba = r.top - (vv ? vv.offsetTop : 0);
+  const alto = Math.min(320, m.scrollHeight + 4);
   m.style.left = Math.max(4, Math.min(r.left, window.innerWidth - Math.max(r.width, 220) - 4)) + 'px';
   m.style.width = Math.max(r.width, 220) + 'px';
-  if (abajo < alto && r.top > abajo) { m.style.top = ''; m.style.bottom = (window.innerHeight - r.top) + 'px'; }
-  else { m.style.bottom = ''; m.style.top = r.bottom + 'px'; }
-  m.style.display = 'block';
+  if (abajo < alto && arriba > abajo) { m.style.top = ''; m.style.bottom = (window.innerHeight - r.top) + 'px'; m.style.maxHeight = Math.max(120, Math.min(320, arriba - 8)) + 'px'; }
+  else { m.style.bottom = ''; m.style.top = r.bottom + 'px'; m.style.maxHeight = Math.max(120, Math.min(320, abajo - 8)) + 'px'; }
 }
 
 function pmPkAbrir(id) {
@@ -152,9 +162,19 @@ function pmPkTecla(ev, id) {
   else if (ev.key === 'Escape') { pmPkCerrar(id); }
 }
 // Si la pantalla se desplaza, el menú abierto se cierra (está fijo y quedaría flotando)
+// Con el campo enfocado (teclado abierto en el celular) el navegador desplaza la pantalla solo: ahí la lista NO se cierra, se reubica.
 window.addEventListener('scroll', e => {
-  document.querySelectorAll('.pmpk-m').forEach(m => { if (m.style.display === 'block' && !m.contains(e.target)) m.style.display = 'none'; });
+  document.querySelectorAll('.pmpk-m').forEach(m => {
+    if (m.style.display !== 'block' || m.contains(e.target)) return;
+    const t = document.getElementById(m.id.replace(/-m$/, '-txt'));
+    if (t && document.activeElement === t) _pmPkPos(m.id.replace(/-m$/, '')); else m.style.display = 'none';
+  });
 }, true);
+function _pmPkReubicar() {
+  document.querySelectorAll('.pmpk-m').forEach(m => { if (m.style.display === 'block') _pmPkPos(m.id.replace(/-m$/, '')); });
+}
+window.addEventListener('resize', _pmPkReubicar);
+if (window.visualViewport) { window.visualViewport.addEventListener('resize', _pmPkReubicar); window.visualViewport.addEventListener('scroll', _pmPkReubicar); }
 
 // ── Ayudante para panes y galletas ─────────────────────────────
 // items: [{key,tipo,cod,nombre,recCode}] (como _exItems / _pvItems).
