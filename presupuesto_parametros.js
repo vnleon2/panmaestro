@@ -130,6 +130,10 @@ function pppStdPrecio(i, nombre) {
   if (r.origen === 'maestro') return i;
   return Object.assign({}, i, { price: r.cpg * Number(i.qty) });
 }
+async function pppAsegurarPrecios() {
+  if (typeof pmDB === 'undefined' || !pmDB.disponible()) return;
+  try { await pppCargarPrecios(); } catch (e) { console.warn('[pppAsegurarPrecios]', e.message); }
+}
 function pppConPreciosStd(inicio, fn) {
   const ym = /^\d{4}-\d{2}/.test(String(inicio || '')) ? String(inicio).slice(0, 7) : null;
   const prev = _pppStdCtx;
