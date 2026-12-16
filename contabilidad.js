@@ -45,7 +45,7 @@ function contCtaGasto(cat, porDefecto) { return CONT_CTA_GASTO[String(cat || '')
 // ── Asientos (puro): una línea Debe y otra Haber por movimiento ──
 function contAsientos(movs, manuales) {
   const out = [];
-  (manuales || []).forEach(a => { if (a.anulado) return; const m = Number(a.monto) || 0; if (m > 0) out.push({ f: a.fecha, det: a.concepto, tipo: 'manual', debe: a.debe_codigo, haber: a.haber_codigo, monto: m, id: a.id }); });
+  (manuales || []).forEach(a => { if (a.anulado) return; const m = Number(a.monto) || 0; if (m > 0) out.push({ f: a.fecha, det: a.concepto, tipo: 'manual', debe: a.debe_codigo, haber: a.haber_codigo, monto: m, id: a.id, cierreEj: /^Cierre del ejercicio/i.test(a.concepto || '') }); });
   (movs || []).forEach(m => {
     if (m.f < CONT_ARRANQUE || m.manual) return;   // los manuales entran por cont_asientos (no duplicar)
     if (m.tipo === 'directo') { const mt = Math.abs(Number(m.monto) || 0); if (mt > 0) out.push({ f: m.f, det: m.det, tipo: 'directo', debe: m.debe, haber: m.haber, monto: mt, moStd: m.moStd, varCod: m.varCod }); return; }   // asiento ya armado (inventarios)
@@ -147,7 +147,7 @@ function contVariacionesER(costo) {
   return grupos.map(g => ({ c: g[0].join('/'), n: g[1], v: g[0].reduce((t, c) => t + sv(c), 0) })).filter(x => Math.abs(x.v) >= 0.005);
 }
 function contEstados(asi, desde, hasta) {
-  const per = asi.filter(a => a.f >= desde && a.f <= hasta), acu = asi.filter(a => a.f <= hasta);
+  const per = asi.filter(a => !a.cierreEj && a.f >= desde && a.f <= hasta), acu = asi.filter(a => a.f <= hasta);   // los asientos de cierre del ejercicio no son ingresos ni gastos del período
   const cods = new Set(); asi.forEach(a => { cods.add(a.debe); cods.add(a.haber); });
   const lista = (lst, tipo, signo) => [...cods].filter(c => contTipoCod(c) === tipo).sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })).map(c => ({ c, v: signo * contSaldoD(lst, c) })).filter(x => Math.abs(x.v) >= 0.005);
   const suma = l => l.reduce((s, x) => s + x.v, 0);
@@ -196,7 +196,7 @@ function contHtmlBG(asi, nombre) {
 
 // ── Estado de cambios en el patrimonio y Flujo de efectivo (estándar) ──
 function contHtmlPat(asi, nombre) {
-  const d = _cont.desde, h = _cont.hasta, ant = asi.filter(a => a.f < d), per = asi.filter(a => a.f >= d && a.f <= h), todos = asi.filter(a => a.f <= h);
+  const d = _cont.desde, h = _cont.hasta, ant = asi.filter(a => a.f < d), per = asi.filter(a => !a.cierreEj && a.f >= d && a.f <= h), todos = asi.filter(a => a.f <= h);
   const cap = l => -contSaldoD(l, '3101') - contSaldoD(l, '3301') - contSaldoD(l, '3302');
   const util = l => l.reduce((s, a) => { const t = contTipoCod(a.debe), u = contTipoCod(a.haber); return s + (['ingreso', 'costo', 'gasto'].includes(u) ? a.monto : 0) - (['ingreso', 'costo', 'gasto'].includes(t) ? a.monto : 0); }, 0);
   const ini = cap(ant) + util(ant) + contSaldoD(ant, '3201') * -1, aportes = -contSaldoD(per, '3101'), ut = util(per), ret = contSaldoD(per, '3201'), fin = ini + aportes + ut - ret;
@@ -231,7 +231,7 @@ function contFinMes(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return
 // «cierre_snap_AAAA-MM», (3) se congela (cierre_hasta: no admite asientos manuales ni apertura con fecha en él). Las cuentas NO se ponen en cero: todo lo acumulado
 // del ejercicio sigue a la vista (mes, año a la fecha, acumulado). Un error de un mes cerrado se corrige con un asiento del mes abierto que explique a qué mes pertenece.
 const CONT_REAL = c => ['1', '2', '3'].includes(String(c)[0]);
-function contSaldosA(asi, hasta) { const s = {}; asi.forEach(a => { if (a.f > hasta) return; s[a.debe] = (s[a.debe] || 0) + a.monto; s[a.haber] = (s[a.haber] || 0) - a.monto; }); Object.keys(s).forEach(k => { s[k] = Math.round(s[k] * 100) / 100; if (Math.abs(s[k]) < 0.005) delete s[k]; }); return s; }
+function contSaldosA(asi, hasta, sinCierre) { const s = {}; asi.forEach(a => { if (a.f > hasta || (sinCierre && a.cierreEj)) return; s[a.debe] = (s[a.debe] || 0) + a.monto; s[a.haber] = (s[a.haber] || 0) - a.monto; }); Object.keys(s).forEach(k => { s[k] = Math.round(s[k] * 100) / 100; if (Math.abs(s[k]) < 0.005) delete s[k]; }); return s; }
 function contSiguienteMes() { const u = _cont.cierre; if (!u) return CONT_ARRANQUE.slice(0, 7); const y = +u.slice(0, 4), m = +u.slice(5, 7); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); }
 // Chequeos de conciliación al cierre. crit = impide cerrar.
 function contChequeos(asi, ym) {
@@ -268,6 +268,39 @@ async function contCerrarMes() {
   const snap = { ym, fin, ts: new Date().toISOString(), saldos: contSaldosA(asi, fin), ventas: Math.round(e.er.ventas), cv: Math.round(e.er.cv), gastos: Math.round(e.er.gastos), neta: Math.round(e.er.neta), netaAcum: Math.round(eAcum.er.neta), activos: Math.round(e.bg.tA), pasivos: Math.round(e.bg.tP), patrimonio: Math.round(e.bg.tPat + e.bg.util), chequeos: ch.map(x => ({ t: x.t, ok: x.ok, det: x.det })) };
   try { await contCfgSet('cierre_snap_' + ym, JSON.stringify(snap)); await contCfgSet('cierre_hasta', fin); _cont.cierre = fin; (_cont.snaps = _cont.snaps || {})[ym] = snap; pmToast('Mes ' + ym + ' cerrado y guardado'); contRender(); } catch (er) { pmToast('No se guardó: ' + er.message, 'err'); }
 }
+// ── Cierre anual del ejercicio (estándar) ──
+// Al terminar el año: cada cuenta de ingreso, costo y gasto se lleva a cero contra 3302 «Utilidad del período», y 3302 pasa a 3301 «Utilidades acumuladas».
+// Son asientos con fecha 31 dic y concepto «Cierre del ejercicio AAAA …»; no cuentan como ingreso ni gasto en ningún reporte del período.
+// Solo se cierra un año cuyos 12 meses ya están cerrados. Se puede anular (con motivo) y volver a hacer.
+function contCierreEjPlan(asi, anio) {
+  const desde = anio + '-01-01' > CONT_ARRANQUE ? anio + '-01-01' : CONT_ARRANQUE, hasta = anio + '-12-31', per = asi.filter(a => !a.cierreEj && a.f >= desde && a.f <= hasta);
+  const cods = [...new Set(per.flatMap(a => [a.debe, a.haber]))].filter(c => ['ingreso', 'costo', 'gasto'].includes(contTipoCod(c))).sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
+  const lin = [], R = n => Math.round(n * 100) / 100; let neta = 0;
+  cods.forEach(c => { const sd = R(contSaldoD(per, c)); if (Math.abs(sd) < 0.5) return; neta -= sd; lin.push(sd > 0 ? { debe: '3302', haber: c, monto: sd } : { debe: c, haber: '3302', monto: -sd }); });
+  neta = R(neta);
+  if (Math.abs(neta) >= 0.5) lin.push(neta > 0 ? { debe: '3302', haber: '3301', monto: neta } : { debe: '3301', haber: '3302', monto: -neta });
+  return { lin, neta };
+}
+function contCierreEjVigente(anio) { return (_cont.manuales || []).some(a => !a.anulado && String(a.concepto || '').startsWith('Cierre del ejercicio ' + anio)); }
+async function contCerrarEjercicio(anio) {
+  if (!_cont.cierre || _cont.cierre < anio + '-12-31') { pmToast('Primero cierra los 12 meses de ' + anio + ' (Cierres de mes)', 'err', 6000); return; }
+  if (contCierreEjVigente(anio)) { pmToast('El ejercicio ' + anio + ' ya está cerrado', 'err'); return; }
+  const asi = contAsientos(_cont.movs, _cont.manuales), pl = contCierreEjPlan(asi, anio);
+  if (!pl.lin.length) { pmToast('No hay ingresos, costos ni gastos que cerrar en ' + anio, 'err'); return; }
+  if (!confirm('Cerrar el ejercicio ' + anio + '\n\nIngresos, costos y gastos de ' + anio + ' quedan en cero contra 3302, y la ' + (pl.neta >= 0 ? 'utilidad' : 'pérdida') + ' de ' + _contM(Math.abs(pl.neta)) + ' pasa a 3301 Utilidades acumuladas.\n' + pl.lin.length + ' asientos con fecha ' + anio + '-12-31. Se puede anular con motivo.')) return;
+  try {
+    await pmDB.insert('cont_asientos', pl.lin.map((x, i) => ({ fecha: anio + '-12-31', concepto: 'Cierre del ejercicio ' + anio + ' · ' + ((x.debe === '3302' && x.haber === '3301') || (x.debe === '3301' && x.haber === '3302') ? 'resultado a utilidades acumuladas' : 'cuenta ' + (x.debe === '3302' ? x.haber : x.debe)), debe_codigo: x.debe, haber_codigo: x.haber, monto: x.monto })), false);
+    pmToast('Ejercicio ' + anio + ' cerrado ✓'); await contInit('bal');
+  } catch (e) { pmToast('No se cerró el ejercicio: ' + e.message, 'err'); }
+}
+async function contAnularEjercicio(anio) {
+  const filas = (_cont.manuales || []).filter(a => !a.anulado && String(a.concepto || '').startsWith('Cierre del ejercicio ' + anio));
+  if (!filas.length) return;
+  const m = (prompt('Anular el cierre del ejercicio ' + anio + ' (' + filas.length + ' asientos). Motivo (obligatorio):') || '').trim();
+  if (!m) { pmToast('Hace falta el motivo', 'err'); return; }
+  try { for (const a of filas) await pmDB.update('cont_asientos', a.id, { anulado: true, anulado_motivo: m }); pmToast('Cierre del ejercicio ' + anio + ' anulado'); await contInit('bal'); }
+  catch (e) { pmToast('No se anuló: ' + e.message, 'err'); }
+}
 async function contReabrirMes() {
   if (!_cont.cierre) return;
   const ym0 = _cont.cierre.slice(0, 7), y = +ym0.slice(0, 4), m = +ym0.slice(5, 7), pm = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'), nuevo = contFinMes(pm) >= CONT_ARRANQUE ? contFinMes(pm) : '';
@@ -296,15 +329,20 @@ function contHtmlCxc(asi, nombre) {
 function contHtmlCie(asi, nombre) {
   const sn = _cont.snaps || {}, meses = Object.keys(sn).sort(), prox = contSiguienteMes();
   const filas = meses.map(ym => {
-    const s = sn[ym], hoy = contSaldosA(asi, s.fin), cambios = [...new Set([...Object.keys(hoy), ...Object.keys(s.saldos)])].filter(k => Math.abs((hoy[k] || 0) - (s.saldos[k] || 0)) >= 0.5);
+    const s = sn[ym], dif = h => [...new Set([...Object.keys(h), ...Object.keys(s.saldos)])].filter(k => Math.abs((h[k] || 0) - (s.saldos[k] || 0)) >= 0.5), hoy = contSaldosA(asi, s.fin), hoyS = contSaldosA(asi, s.fin, true), cambios = dif(hoy).length && dif(hoyS).length ? dif(hoyS) : [];   // el cierre anual del ejercicio no cuenta como cambio de un mes ya cerrado
     const est = cambios.length ? `<span style="color:var(--red)">⚠ cambió: ${cambios.map(k => _contEsc(k) + ' (' + _contM((hoy[k] || 0) - (s.saldos[k] || 0)) + ')').join(', ')}</span>` : '<span style="color:var(--green,#2a7)">✓ intacto</span>';
     return `<tr><td class="l">${_contEsc(ym)}</td><td>${_contM(s.ventas)}</td><td>${_contM(s.neta)}</td><td>${_contM(s.netaAcum)}</td><td>${_contM(s.activos)}</td><td>${_contM(s.patrimonio)}</td><td class="l">${est}</td></tr>`;
   }).join('');
   const ch = contChequeos(asi, prox), puede = contFinMes(prox) < pmHoy();
+  // Cierre anual del ejercicio: años con los 12 meses ya cerrados
+  const anios = []; for (let y = +CONT_ARRANQUE.slice(0, 4); y <= +pmHoy().slice(0, 4); y++) anios.push(y);
+  const filasEj = anios.map(y => { const hecho = contCierreEjVigente(y), listo = !!_cont.cierre && _cont.cierre >= y + '-12-31', pl = listo && !hecho ? contCierreEjPlan(asi, y) : null;
+    return `<tr><td class="l">${y}</td><td class="l">${hecho ? '✓ cerrado' : listo ? 'listo para cerrar' : 'faltan meses por cerrar'}</td><td>${pl ? _contM(pl.neta) : ''}</td><td>${hecho ? `<button class="btn btn-sm btn-out" onclick="contAnularEjercicio(${y})">Anular cierre</button>` : listo ? `<button class="btn btn-sm btn-gold" onclick="contCerrarEjercicio(${y})">Cerrar ejercicio ${y}</button>` : ''}</td></tr>`; }).join('');
+  const cardEj = `<div class="card"><div class="ctitle">Cierre anual del ejercicio</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Año</th><th class="l">Estado</th><th>Resultado del año</th><th></th></tr></thead><tbody>${filasEj}</tbody></table></div><div style="font-size:11px;opacity:.7;margin-top:6px">Lleva los ingresos, costos y gastos del año a cero contra 3302 y el resultado a 3301 Utilidades acumuladas. Requiere los 12 meses cerrados. Estos asientos no cuentan como ingreso o gasto en ningún reporte.</div></div>`;
   return `<div class="card"><div class="ctitle">Cierres de mes</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Mes</th><th>Ventas</th><th>Utilidad del mes</th><th>Utilidad acumulada</th><th>Activos</th><th>Patrimonio</th><th class="l">Integridad</th></tr></thead><tbody>${filas || '<tr><td class="l" colspan="7" style="opacity:.6">Ningún mes cerrado todavía</td></tr>'}</tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Si un mes cerrado «cambió», alguien modificó o anuló un documento de ese mes. No se reescribe el pasado: se registra un asiento de ajuste en el mes abierto, con la explicación de a qué mes pertenece.</div></div>
     <div class="card"><div class="ctitle">Próximo cierre: ${_contEsc(prox)}</div><div style="font-size:12px;line-height:1.7">${ch.map(x => (x.ok ? '✓ ' : x.crit ? '✗ ' : '⚠ ') + _contEsc(x.t) + (x.det ? ' — <span style="opacity:.75">' + _contEsc(x.det) + '</span>' : '')).join('<br>')}</div>
-    <div class="row" style="margin-top:10px"><div class="col"><button class="btn btn-gold" ${puede ? '' : 'disabled'} onclick="contCerrarMes()">Cerrar ${_contEsc(prox)}</button> ${_cont.cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>${puede ? '' : '<div style="font-size:11px;opacity:.7;margin-top:6px">Ese mes aún no termina.</div>'}</div>`;
+    <div class="row" style="margin-top:10px"><div class="col"><button class="btn btn-gold" ${puede ? '' : 'disabled'} onclick="contCerrarMes()">Cerrar ${_contEsc(prox)}</button> ${_cont.cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>${puede ? '' : '<div style="font-size:11px;opacity:.7;margin-top:6px">Ese mes aún no termina.</div>'}</div>` + cardEj;
 }
 // Devuelve la fecha de cierre si la fecha dada cae en un mes cerrado (lee la configuración, por si la pantalla de Contabilidad aún no se abrió); si no, ''
 async function contMesCerrado(f) { try { const x = ((await pmDB.get('cont_config')) || []).find(y => y.clave === 'cierre_hasta'), cie = x && x.valor || ''; return cie && String(f).slice(0, 10) <= cie ? cie : ''; } catch (e) { return ''; } }
