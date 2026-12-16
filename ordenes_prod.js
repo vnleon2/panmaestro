@@ -339,6 +339,7 @@ async function opgInit() {
   _opgEstilo();
   if (!_opgFilas.length) _opgFilas = [_opgFilaNueva()];
   if (!_opgFechaTanda) _opgFechaTanda = pmHoy();
+  if (typeof pppAsegurarPrecios === 'function') await pppAsegurarPrecios();   // precios STD del trimestre para el costo que congela la OP
   if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache) {
     try { await _sbCosteoCargar(); } catch (e) { console.warn('[opgInit]', e.message); }
   }

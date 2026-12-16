@@ -1531,6 +1531,7 @@ function hjpQuitarVB(rc) { if (_hjpBloq(rc)) return; _hjpCambio(rc); }
 // Al entrar a la pantalla: se ve la LISTA de hojas emitidas (nunca una hoja llena por sorpresa).
 async function hjpInit() {
   _hjpEstilo();
+  if (typeof pppAsegurarPrecios === 'function') await pppAsegurarPrecios();   // precios STD del trimestre para el costo que congela la OP
   try { localStorage.removeItem(HJP_LS); } catch (e) { /* nada */ }
   _hjpCat = null;   // el catálogo se rearma cada vez que se abre (por si cambió el maestro o las recetas)
   if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }   // no perder lo último que se tecleó

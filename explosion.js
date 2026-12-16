@@ -188,7 +188,11 @@ function _exPesoDefecto(item) {
 
 // Calcula todo el reporte para un producto, unos g por unidad y unas unidades.
 // Devuelve null si no se puede.
+// El costo estándar de una explosión (y el que congela cada OP al emitirse) usa el precio STD del trimestre de hoy
 function exCalcular(item, pesoU, unidades) {
+  return typeof pppConPreciosStd === 'function' ? pppConPreciosStd(pmHoy(), () => _exCalcularBase(item, pesoU, unidades)) : _exCalcularBase(item, pesoU, unidades);
+}
+function _exCalcularBase(item, pesoU, unidades) {
   const r = item && item.recCode ? _exRecPorCodigo(item.recCode) : null;
   if (!r) return null;
   const masaBase = _exMasaBase(r);
@@ -389,6 +393,7 @@ function _exAsegurarEstilo() {
 async function exReporteHTML() {
   _exAsegurarEstilo();
   if (pmDB.disponible() && !_sbRecCache) { await _sbCosteoCargar(); }
+  if (typeof pppAsegurarPrecios === 'function') await pppAsegurarPrecios();
   const items = _exItems();
   if (!_exSel || !items.find(i => i.key === _exSel)) {
     const primero = items.find(i => i.recCode && _exRecPorCodigo(i.recCode));
