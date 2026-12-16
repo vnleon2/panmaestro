@@ -76,10 +76,10 @@ async function pcvCargar() {
     const [docs, lineas, ings] = await Promise.all([
       pmDB.get('inv_docs', {}, '*&tipo=eq.compra&order=fecha.desc&limit=5000'),
       pmDB.get('inv_lineas', {}, '*&item_tipo=eq.ingrediente&limit=20000'),
-      pmDB.get('ingredientes', {}, 'id,nombre,price,qty&limit=5000')
+      pmDB.get('ingredientes', {}, 'id,nombre,precio_ref,qty_base&limit=5000')
     ]);
     const mapa = new Map();
-    (ings || []).forEach(i => mapa.set(i.id, { nombre: i.nombre, cpg: i.price && i.qty ? Number(i.price) / Number(i.qty) : 0 }));
+    (ings || []).forEach(i => mapa.set(i.id, { nombre: i.nombre, cpg: i.precio_ref && i.qty_base ? Number(i.precio_ref) / Number(i.qty_base) : 0 }));
     _pcvUI.datos = { docs: docs || [], lineas: lineas || [], ings: mapa, error: '' };
   } catch (e) {
     _pcvUI.datos = { docs: [], lineas: [], ings: new Map(), error: e.message || String(e) };
