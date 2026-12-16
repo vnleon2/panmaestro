@@ -237,8 +237,8 @@ async function pvAnular(kind, id) {
   const cfg = PV_CFG[kind];
   const p = cfg.arr().find(x => String(x.id) === String(id));
   if (!p || p.anulado) return;
-  if (pmEstaPagado(p.status)) {
-    pmToast('Un pedido pagado no se anula ni se reabre: se corrige con una nota de crédito (↩️ Reversar venta).', 'err', 9000);
+  if (pvEsVenta(p.status)) {
+    pmToast('Un pedido entregado o pagado es una venta: no se anula ni se reabre, se corrige con una nota de crédito (↩️ Reversar venta).', 'err', 9000);
     return;
   }
   const etiqueta = (p.numPed ? '#' + p.numPed + ' · ' : '') + (p.cli || 'sin cliente');
@@ -322,10 +322,17 @@ function pvHojaEntrega(kind) {
   win.document.close();
 }
 
-// ── Pedido pagado = solo lectura. Se corrige con NOTA DE CRÉDITO (↩️ Reversar venta) ──
-function pvAvisoPagado() { pmToast('🔒 Pedido pagado: no se edita ni se reabre. Para corregirlo usa ↩️ Nota de crédito.', 'err', 6500); }
-function pvPagadoNoEdita(p) { if (p && pmEstaPagado(p.status)) { pvAvisoPagado(); return true; } return false; }
-function pvPagadoBloqueaCambio(prev, nuevo) { if (pmEstaPagado(prev) && !pmEstaPagado(nuevo)) { pvAvisoPagado(); return true; } return false; }
+// ── Ciclo del pedido (regla de Victor, 16 dic 2026) ──
+//  · Pedido / En proceso: venta potencial, se modifica al 100 %.
+//  · Por entregar: ya producido y reservado (inventario reservado), no despachado → NO se modifica (se regresa a En proceso o se anula).
+//  · Entregado / Entregado por pagar / Colocado en recepción / Pagado: es VENTA → solo lectura, se corrige con NOTA DE CRÉDITO.
+function pvEsVenta(st) { const s = String(st || '').toLowerCase(); return pmEstaPagado(s) || pmEstaEntregado(s) || s.includes('recepción'); }
+function pvEsReservado(st) { const s = String(st || '').toLowerCase(); return !pvEsVenta(s) && s.includes('por entregar'); }
+function pvAvisoPagado() { pmToast('🔒 Este pedido ya es una venta: no se edita ni se reabre. Para corregirlo usa ↩️ Nota de crédito.', 'err', 6500); }
+function pvAvisoReservado() { pmToast('🔒 Pedido por entregar (ya producido, inventario reservado): no se modifica. Regrésalo a «En proceso» para liberar la reserva y cambiarlo, o anúlalo.', 'err', 7500); }
+function pvPagadoNoEdita(p) { if (!p) return false; if (pvEsVenta(p.status)) { pvAvisoPagado(); return true; } if (pvEsReservado(p.status)) { pvAvisoReservado(); return true; } return false; }
+// Una venta (entregada o pagada) no vuelve atrás por cambio de estado; lo pagado tampoco deja de estar pagado
+function pvPagadoBloqueaCambio(prev, nuevo) { if ((pvEsVenta(prev) && !pvEsVenta(nuevo)) || (pmEstaPagado(prev) && !pmEstaPagado(nuevo))) { pvAvisoPagado(); return true; } return false; }
 // Cantidad válida = entero ≥ 1. Antes un vacío o 0 se volvía 1 en silencio y un negativo pasaba.
 function pvCantValida(v) {
   const n = Number(String(v === undefined || v === null ? '' : v).trim().replace(',', '.'));
