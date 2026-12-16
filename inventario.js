@@ -396,6 +396,12 @@ async function invGuardar() {
     if (f.tipo === 'compra' && !(Number(l.costo) > 0)) { pmToast('Indicá lo pagado (₡) en cada línea de la compra: es la salida de caja', 'err'); return; }
     vistos.add(l.item_id);
   }
+  // Mes cerrado (Contabilidad › Cierres de mes): no se crea ni se modifica un documento con fecha dentro de él.
+  if (typeof contMesCerrado === 'function') {
+    const orig = f.id ? _invById(_inv.docs, f.id) : null;
+    const cie = await contMesCerrado(f.fecha) || (orig ? await contMesCerrado(orig.fecha) : '');
+    if (cie) { pmToast('El mes está cerrado (hasta el ' + cie + '): registrá el ajuste con fecha de este mes y explicá a qué mes corresponde.', 'err', 7000); return; }
+  }
   const itemTipo = _invEsPT(f.bodega_id) ? 'producto' : 'ingrediente';
   const cab = { fecha: f.fecha, bodega_id: f.bodega_id, bodega_destino_id: f.tipo === 'transferencia' ? f.bodega_destino_id : null,
     proveedor: (f.proveedor || '').trim() || null, factura: (f.factura || '').trim() || null, orden_compra: (f.orden_compra || '').trim() || null,
@@ -422,6 +428,8 @@ async function invGuardar() {
 }
 async function invAnular(id) {
   const d = _invById(_inv.docs, id);
+  const cie = typeof contMesCerrado === 'function' ? await contMesCerrado(d.fecha) : '';
+  if (cie) { pmToast('El mes de ' + d.numero + ' está cerrado (hasta el ' + cie + '): no se anula. Corregilo con un documento de este mes que explique a qué mes corresponde.', 'err', 7000); return; }
   const m = prompt(`Anular ${d.numero}. Motivo (obligatorio). El documento se conserva con su número:`);
   if (m === null) return;
   if (!m.trim()) { pmToast('Hace falta el motivo', 'err'); return; }
