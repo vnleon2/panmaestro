@@ -63,8 +63,11 @@ function _rcLotes(arr, n) {
 // largo de la URL ni del tope de filas de Supabase).
 async function _rcTraerPorIds(tabla, columna, ids) {
   const out = [];
+  // pmDB.get esconde los pedidos anulados salvo que la consulta mencione «anulado»: aquí se piden
+  // todos, porque una venta cobrada cuyo pedido se anuló después sigue existiendo (y su reverso).
+  const todos = tabla === 'pedidos' ? '&or=(anulado.is.null,anulado.eq.true,anulado.eq.false)' : '';
   for (const lote of _rcLotes([...new Set(ids)], 40)) {
-    const rows = await pmDB.get(tabla, {}, `*&${columna}=in.(${lote.join(',')})`);
+    const rows = await pmDB.get(tabla, {}, `*&${columna}=in.(${lote.join(',')})${todos}`);
     if (rows) out.push(...rows);
   }
   return out;
@@ -198,6 +201,7 @@ async function _rcCalcular(desde, hasta) {
       cliente:  (ped && ped.cliente_nom) || v.cliente_nom || '—',
       tipo:     v.es_reverso ? 'Reverso' : prmId ? 'Promocional' : v.tipo === 'comercial' ? 'Comercial' : v.tipo === 'pan' ? 'Pan' : v.tipo === 'galleta' ? 'Galleta' : (v.tipo || '—'),
       venta:    parseFloat(v.total) || 0,
+      pedAnulado: !!(ped && ped.anulado),
       sinPedido: !v.es_reverso && !ped,
       sinLineas: !v.es_reverso && !lins.length,
       mat, mo, gg, sinCosto
@@ -228,6 +232,7 @@ function _rcTablaHTML(filas, desde, hasta, pct) {
     const puedeVincular = f.sinPedido && !f.reverso && ['pan', 'galleta', 'comercial'].includes(f.tipoRaw);
     const aviso = (avisos.length
       ? ` <span title="${pmEsc(avisos.join(' · '))}" style="color:var(--amber);cursor:help">⚠️</span>` : '')
+      + (f.pedAnulado ? ` <span style="font-size:10px;color:var(--cream2);font-weight:400">(pedido anulado)</span>` : '')
       + (puedeVincular ? ` <button class="btn btn-out btn-xs no-print" onclick="rcBuscarPedido('${f.id}')">🔗 Buscar pedido</button>` : '');
     return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px 10px;font-size:11px;color:var(--cream2);white-space:nowrap">${_rcFmtFecha(f.fecha)}</td>
