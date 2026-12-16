@@ -35,7 +35,7 @@ async function cajCargarTodo() {
   const pedPor = {}; peds.forEach(p => { pedPor[p.id] = p; });
   // Un recibo cobrado DESPUÉS de entregado el pedido ya es cobro de una cuenta por cobrar: baja la 1201 directo (pos).
   // Un recibo cobrado ANTES de la entrega es un prepago (anticipo de cliente, 2101) y pasa a la 1201 al cerrarse la venta.
-  const entregadoAl = (p, f) => { if (!p || p.anulado) return false; const st = String(p.status || '').toLowerCase(); if (!(st.includes('entregado') || st.includes('pagado'))) return false; return String(p.fecha_entrega || p.fecha || '').slice(0, 10) <= f; };
+  const entregadoAl = (p, f) => { if (!p || p.anulado) return false; const st = String(p.status || '').toLowerCase(); if (!(pmEstaEntregado(st) || st.includes('pagado'))) return false; return String(p.fecha_entrega || p.fecha || '').slice(0, 10) <= f; };
   recs.filter(r => r.estado !== 'anulado').forEach(r => {
     const f = String(r.fecha || '').slice(0, 10), mt = Number(r.monto) || 0; if (!f || !(mt > 0)) return;
     const pos = !!r.pedido_id && entregadoAl(pedPor[r.pedido_id], f);

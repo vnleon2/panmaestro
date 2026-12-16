@@ -1547,12 +1547,12 @@ async function repVentas(mes) {
   // Facturado = pedidos ENTREGADOS en el período (pagados o por pagar): la venta se reconoce al entregar (Contabilidad).
   // Cobrado = ventas por fecha de pago. La diferencia entre ambos es la cuenta por cobrar.
   const _stP = p => String(p.status || '').toLowerCase();
-  const _entregado = p => !p.anulado && (_stP(p).includes('entregado') || _stP(p).includes('pagado'));
+  const _entregado = p => !p.anulado && (pmEstaEntregado(_stP(p)) || _stP(p).includes('pagado'));
   const _fEnt = p => String(p.fecha_entrega || p.fecha || '').slice(0, 10);
   const pedPorId = {}; todosPeds.forEach(p => { pedPorId[p.id] = p; });
   const totalFacturado = todosPeds.filter(p => _entregado(p) && repFechaOk(_fEnt(p))).reduce((s, p) => s + (parseFloat(p.total) || 0), 0);
   const abonosPor = {}; recsVig.forEach(r => { if (r.pedido_id) abonosPor[r.pedido_id] = (abonosPor[r.pedido_id] || 0) + (parseFloat(r.monto) || 0); });
-  const porCobrarLista = todosPeds.filter(p => !p.anulado && _stP(p).includes('entregado') && !_stP(p).includes('pagado'))
+  const porCobrarLista = todosPeds.filter(p => !p.anulado && pmEstaEntregado(_stP(p)) && !_stP(p).includes('pagado'))
     .map(p => ({ p, saldo: (parseFloat(p.total) || 0) - (abonosPor[p.id] || 0) })).filter(x => x.saldo > 0.5);
   const totalPorCobrar = porCobrarLista.reduce((s, x) => s + x.saldo, 0);
   // Conciliación: diferencia = A + C − B + D
