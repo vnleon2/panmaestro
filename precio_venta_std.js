@@ -266,14 +266,13 @@ async function pvsReporteHTML() {
     const primero = items.find(i => i.recCode && _pvRecPorCodigo(i.recCode) && _pvsFila(i)) || items.find(i => i.recCode && _pvRecPorCodigo(i.recCode));
     _pvsSel = primero ? primero.key : '';
   }
-  setTimeout(() => { cstPerLlenarSelectId('pvs-periodo', '— Sin períodos —'); pvsActualizar(); }, 0);
+  setTimeout(pvsActualizar, 0);
   return `
   <div class="card no-print" style="margin-bottom:12px">
     <div class="row">
       <div class="col"><label>Producto</label>
         ${pmPickPanes({ id: 'pvs-sel', items, value: _pvsSel, cb: pvsElegir, recOk: i => i.recCode && _pvRecPorCodigo(i.recCode) })}
       </div>
-      <div class="col" style="flex:2"><label>Período del costo estándar (nómina y tarifas)</label><select id="pvs-periodo" onchange="pvsElegirPer(this.value)"></select></div>
       <div class="col" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         <button class="btn btn-gold btn-sm" onclick="pvsImprimir()">🖨 Imprimir</button>
         <button class="btn btn-out btn-sm" onclick="pvsImprimirTodos()">🖨 Todos los productos</button>
@@ -317,20 +316,29 @@ function _pvsPintarHoja() {
 function pvsActualizar() {
   const box = document.getElementById('pvs-supuestos');
   if (!box) return;
-  const per = document.getElementById('pvs-periodo'); if (per && _cstPerSel) per.value = _cstPerSel;
   const ctx = _pvsCtx(_pvsSel);
-  if (!ctx) { box.innerHTML = ''; _pvsPintarHoja(); return; }
-  const { s } = ctx;
+  const campoPer = `
+    <div class="col"><label>Período del costo estándar</label><select id="pvs-periodo" onchange="pvsElegirPer(this.value)"></select></div>`;
+  if (!ctx) { box.innerHTML = `<div class="row">${campoPer}</div>`; cstPerLlenarSelectId('pvs-periodo', '— Sin períodos —'); _pvsPintarHoja(); return; }
+  const { s, d } = ctx;
   const campo = (k, lab, suf) => `
     <div class="col sm"><label>${lab} ${_pvsEtiqueta(s[k].origen)}</label>
       <input type="number" step="1" min="0" value="${s[k].v}" oninput="pvsEditar('${k}', this.value)" style="text-align:right"> <span style="font-size:11px;color:var(--cream2)">${suf}</span></div>`;
+  // Mano de obra y otros costos: valor estándar del período (₡ por unidad), solo lectura
+  const fijo = (lab, v, suf) => `
+    <div class="col sm"><label>${lab} ${_pvsEtiqueta('estandar')}</label>
+      <input type="number" value="${v === null || v === undefined ? '' : v}" disabled style="text-align:right"> <span style="font-size:11px;color:var(--cream2)">${suf}</span></div>`;
   box.innerHTML = `
-    <div style="font-size:11px;color:var(--cream2);margin-bottom:6px">Mano de obra y otros costos salen del costo estándar vigente del período (no se editan aquí). Margen e IVA se pueden cambiar y la hoja se recalcula.</div>
+    <div style="font-size:11px;color:var(--cream2);margin-bottom:6px">Supuestos (${pmEsc(s.claseLabel)}). La mano de obra y los otros costos salen del costo estándar vigente del período; el margen y el IVA se pueden cambiar aquí y la hoja se recalcula.</div>
     <div class="row">
+      ${campoPer}
+      ${fijo('Mano de obra', d && !d.error ? d.modR : null, '₡ por unidad')}
+      ${fijo('Otros costos', d && !d.error ? d.ggR : null, '₡ por unidad')}
       ${campo('margen', 'Margen', '%')}
       ${campo('iva', 'IVA', '%')}
       <div class="col sm" style="display:flex;align-items:flex-end"><button class="btn btn-out btn-sm" onclick="pvsRestablecer()">↺ Restablecer</button></div>
     </div>`;
+  cstPerLlenarSelectId('pvs-periodo', '— Sin períodos —');
   _pvsPintarHoja();
 }
 
