@@ -49,6 +49,8 @@ function cstPerSugerir() {
 async function cstPerCargar() {
   const r = await pmDB.get('cost_periodos');
   _cstPeriodos = (r || []).sort((a, b) => (b.inicio || '').localeCompare(a.inicio || '') || b.version - a.version);
+  // precios estándar por trimestre: el costo de materiales de cada período se valora con ellos
+  if (typeof pppCargarPrecios === 'function') { try { await pppCargarPrecios(); } catch (e) { console.warn('[cstPerCargar] precios estándar', e.message); } }
 }
 
 function cstPerLlenarSelect() {

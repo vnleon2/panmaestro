@@ -45,8 +45,10 @@ function cstIcCalcular() {
   const r = cstUnCalcular();
   if (!r) return null;
   const cache = new Map();
+  const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
+  const conStd = fn => (typeof pppConPreciosStd === 'function' ? pppConPreciosStd(per ? per.inicio : null, fn) : fn());
   const filas = r.filas.map(f => {
-    const d = cstIcMateriales(f, cache);
+    const d = conStd(() => cstIcMateriales(f, cache));
     const masa = d.ok ? d.harina + d.levadura + d.pref + d.otros : null;
     const utilidad = f.precioSin !== null && f.precioSin !== undefined && f.total !== null && f.total !== undefined ? f.precioSin - f.total : null;
     return { p: f.p, f, d, masa, rel: d.ok ? d.relleno : null, cob: d.ok ? d.cobertura : null, emp: f.emp, mat: f.matEmp, mod: f.mod, fija: f.fija, vari: f.vari,

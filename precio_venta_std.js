@@ -51,7 +51,10 @@ function _pvsSupuestos(r, item, f) {
 
 // ── Cálculo (colones enteros, para que la hoja cuadre) ─────────
 function _pvsCalcular(r, item, s, f) {
-  const base = _pvCalcular(r, item, _pvSupuestos(r, item));   // ingredientes de la receta (no usa MOD/GG de este cálculo)
+  const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
+  const base = typeof pppConPreciosStd === 'function'
+    ? pppConPreciosStd(per ? per.inicio : null, () => _pvCalcular(r, item, _pvSupuestos(r, item)))
+    : _pvCalcular(r, item, _pvSupuestos(r, item));   // ingredientes de la receta (no usa MOD/GG de este cálculo)
   if (!base) return { error: 'La receta aún no tiene costo calculable (revisa que tenga ingredientes con precio y masa total).' };
   const faltan = [];
   if (f.mod === null || f.fija === null || f.vari === null) faltan.push(...f.avisos.filter(a => a.startsWith('Conversión')));
