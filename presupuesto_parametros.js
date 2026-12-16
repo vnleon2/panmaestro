@@ -271,6 +271,7 @@ async function pppCargarTodo() {
     _pppGet('pres_politica'),
     _pppGet('pres_politica_mp', '*&limit=2000')
   ]);
+  await _pppCargarMesesRev();
   _pppRev = rev; _pppProg = prog; _pppPrecios = pre; _pppPol = pol; _pppPolMp = polmp;
   _pppIdxPrecios = pppIndexarPrecios(pre);
   // Corridas: si falta su SQL, el resto de la pantalla sigue funcionando
@@ -703,15 +704,36 @@ function _pppHtmlCmp() {
 // (ene, abr, jul, oct) y estando en ese mes calendario, con motivo (business review). Un trimestre aún SIN precios se puede
 // fijar por primera vez mientras no haya empezado. Fuera de eso, no. Los cambios reales de precio se ven como variación en las compras.
 // Devuelve '' si se puede, o el motivo del bloqueo. Puro.
-function pppTriBloqueo(anio, tri, hoyYm, tienePrecios) {
+// meses: parámetro del sistema con los meses en que hay budget review (por defecto 1, 4, 7, 10 = cabecera de cada trimestre).
+function pppTriBloqueo(anio, tri, hoyYm, tienePrecios, meses) {
   const cab = anio + '-' + String(tri * 3 - 2).padStart(2, '0'), mes = String(hoyYm).slice(0, 7);
-  if (mes === cab) return '';
+  const ok = (Array.isArray(meses) && meses.length ? meses : [1, 4, 7, 10]).map(Number);
+  if (mes === cab && ok.includes(tri * 3 - 2)) return '';
   if (!tienePrecios && cab > mes) return '';
-  const nm = ['', 'enero', '', '', 'abril', '', '', 'julio', '', '', 'octubre', '', ''][tri * 3 - 2];
-  return 'El estándar de T' + tri + ' ' + anio + ' no se cambia con efecto retroactivo: solo se modifica en ' + nm + ' ' + anio + ' (mes cabecera del trimestre), mediante una budget review. Hoy es ' + mes + '. Las alzas reales de precio se ven como variación en las compras.';
+  const nm = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][tri * 3 - 2];
+  return 'El estándar de T' + tri + ' ' + anio + ' no se cambia con efecto retroactivo: solo se modifica en ' + nm + ' ' + anio + ' (mes cabecera del trimestre) y si ese mes es de budget review, mediante una budget review. Hoy es ' + mes + '. Las alzas reales de precio se ven como variación en las compras.';
 }
 function _pppBloqueo() {
-  return pppTriBloqueo(_pppAnio, _pppTri, pmHoy(), _pppPrecios.some(r => Number(r.anio) === _pppAnio && Number(r.trimestre) === _pppTri));
+  return pppTriBloqueo(_pppAnio, _pppTri, pmHoy(), _pppPrecios.some(r => Number(r.anio) === _pppAnio && Number(r.trimestre) === _pppTri), _pppMesesRev);
+}
+// Meses de budget review: parámetro del sistema (cont_config › std_meses_review), editable desde esta pantalla.
+let _pppMesesRev = [1, 4, 7, 10];
+async function _pppCargarMesesRev() {
+  try { const r = ((await pmDB.get('cont_config')) || []).find(x => x.clave === 'std_meses_review'); if (r && r.valor) { const m = String(r.valor).split(',').map(x => parseInt(x, 10)).filter(x => x >= 1 && x <= 12); if (m.length) _pppMesesRev = [...new Set(m)].sort((a, b) => a - b); } }
+  catch (e) { /* sin parámetro: se usan los de cabecera de trimestre */ }
+}
+async function pppGuardarMesesRev() {
+  const el = document.getElementById('ppp-mesesrev'); if (!el) return;
+  const m = [...new Set(String(el.value).split(/[ ,;]+/).map(x => parseInt(x, 10)).filter(x => x >= 1 && x <= 12))].sort((a, b) => a - b);
+  if (!m.length) { pmToast('Escribe al menos un mes (1 a 12), separados por coma', 'err'); return; }
+  const motivo = (prompt('Los meses de budget review son un parámetro del sistema. Nuevo valor: ' + m.join(', ') + '\nMotivo del cambio (obligatorio):') || '').trim();
+  if (!motivo) { pmToast('Sin motivo no se cambia el parámetro', 'err'); return; }
+  try {
+    const ex = ((await pmDB.get('cont_config')) || []).find(x => x.clave === 'std_meses_review');
+    if (ex) await pmDB.update('cont_config', ex.id, { valor: m.join(',') }); else await pmDB.insert('cont_config', { clave: 'std_meses_review', valor: m.join(',') }, false);
+    await pmDB.insert('cont_config', { clave: 'bitacora_std_' + Date.now(), valor: JSON.stringify({ ts: new Date().toISOString(), parametro: 'std_meses_review', nuevo: m, motivo }) }, false);
+    _pppMesesRev = m; pmToast('Meses de budget review: ' + m.join(', ') + ' ✓'); pppRender();
+  } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
 // Deja constancia de la business review (quién, cuándo, por qué y qué cambió) en cont_config; no se borra.
 async function _pppBitacora(motivo, cambios) {
@@ -747,6 +769,7 @@ function _pppHtmlPre() {
         <button class="btn btn-out btn-sm" onclick="pppTraerMaestro()">⬇ Traer precios del maestro a T${_pppTri}</button>
         <button class="btn btn-out btn-sm" onclick="pppRellenar('anterior')">Rellenar vacíos con T${ant.tri} ${ant.anio}</button>
         <button class="btn btn-gold btn-sm" onclick="pppGuardarPrecios()">Guardar T${_pppTri}</button></div>
+      <div style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">Meses de budget review (parámetro del sistema; cambiar estándares solo en el mes cabecera de trimestre que esté en esta lista): <input id="ppp-mesesrev" value="${_pppMesesRev.join(', ')}" style="width:110px;${_PPP_INP}"> <button class="btn btn-out btn-sm" onclick="pppGuardarMesesRev()">Guardar</button></div>
       ${_pppBloqueo() ? `<div style="font-size:12px;padding:8px 10px;margin-bottom:8px;border:1px solid var(--bdr);border-radius:8px">🔒 ${pmEsc(_pppBloqueo())}</div>` : ''}
       <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">El precio del trimestre es el estándar (presupuesto y variaciones de compra) y solo cambia aquí; el maestro de ingredientes sigue siendo el precio vigente para lo demás. El precio se fija una vez por trimestre: «precio» es lo que cuestan «cantidad» gramos (como en el maestro de ingredientes). Compras de materiales valora cada mes con el precio de su trimestre; si no hay, usa el último trimestre fijado y, si no, el precio actual del maestro. Las columnas ₡/kg son solo de lectura.</div>
       <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:1px solid var(--bdr)">
