@@ -575,6 +575,7 @@ async function ppChgStatus(id, st) {
     // quedaba sin pedido_id (y el estado sin guardar) — «venta sin pedido de origen».
     if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
     if (p._sbId) pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] ppChgStatus:', e.message));
+    if (typeof pmFacturarAlEstado === 'function') await pmFacturarAlEstado('pan', p, st);
     // Crear venta al pagar
     if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
       // Recibo (recibos.js): emite el recibo por el saldo; si ya estaba cubierto por abonos no emite nada.

@@ -227,19 +227,59 @@ async function emisionRender() {
 }
 
 // ── Documentos ──────────────────────────────────────────────────────────────
-// Asigna el número de factura (una sola vez por pedido) y lo guarda.
-async function _emAsegurarFactura(p) {
-  if (p.numFac) return true;
-  const n = await _corrSiguiente('factura');
-  if (!n) { pmToast('Sin conexión: no se puede asignar el número de factura. Probá de nuevo con internet.', 'err'); return false; }
-  p.numFac = _corrFmt(n, 'FAC-');
-  pmSave(PV_CFG[_em.kind].saveKey || 'pedidos');
-  pmSave('sistema');
-  if (p._sbId && pmDB.disponible()) {
-    try { await pmDB.update('pedidos', p._sbId, { numero_factura: p.numFac }); }
-    catch (e) { console.warn('[emision] no se pudo guardar numero_factura en Supabase:', e.message); pmToast('⚠️ La factura quedó numerada solo en este navegador: ' + e.message, 'err'); }
+// ── Numeración de facturas (Victor, 16 dic 2026) ─────────────────────────────
+// · Un consecutivo propio por tipo de pedido: comercial FAC-, pan FP-, galleta FG-.
+//   (Comercial continúa el FAC- que ya traía; lo anterior no se toca.)
+// · Un número de control único y consecutivo para TODAS las facturas (solo fiscal).
+// · Lo asigna la función emitir_factura de la base, sin huecos ni repetidos; una sola vez por pedido.
+const _FAC_CFG = { pan: { tipo: 'pan', pref: 'FP-' }, galleta: { tipo: 'galleta', pref: 'FG-' }, com: { tipo: 'comercial', pref: 'FAC-' } };
+
+// ¿Este estado genera factura? Entregado, entregado por pagar, colocado en recepción y pagado.
+// No: pedido / en proceso / por entregar (aunque sea prepagado).
+function pvEmiteFactura(st) {
+  const s = String(st || '').toLowerCase();
+  if (s.includes('por producir') || s.includes('en proceso') || s.includes('por entregar')) return false;
+  return (typeof pvEsVenta === 'function') ? pvEsVenta(s) : (s.includes('entregado') || s.includes('pagado') || s.includes('recepción'));
+}
+
+// Asigna número de factura y de control (una sola vez por pedido) y los guarda.
+async function _emAsegurarFactura(p, kind) {
+  kind = kind || _em.kind;
+  const c = _FAC_CFG[kind];
+  if (!c) return false;
+  if (p.numFac && p.numCtrl) return true;
+  if (!pmDB.disponible() || !p._sbId) {
+    if (p.numFac) return true; // ya numerada antes (sin control): se imprime como está
+    pmToast('Sin conexión o pedido sin guardar: no se puede asignar el número de factura. Probá de nuevo con internet.', 'err'); return false;
   }
-  return true;
+  try {
+    if (!p.numFac) {
+      const total = (kind === 'com') ? pmTotalComBruto(p) : PV_CFG[kind].total(p);
+      let r = await pmDB.rpc('emitir_factura', { p_tipo: c.tipo, p_pedido: p._sbId, p_cliente: p.cliNom || p.cli || '', p_total: total || 0 });
+      if (Array.isArray(r)) r = r[0];
+      if (!r || !r.numero_tipo) throw new Error('la base no devolvió el número');
+      p.numFac = c.pref + String(r.numero_tipo).padStart(7, '0');
+      p.numCtrl = r.numero_control;
+      await pmDB.update('pedidos', p._sbId, { numero_factura: p.numFac });
+    } else {
+      const f = await pmDB.get('facturas_emitidas', { pedido_id: p._sbId });
+      if (f && f.length) p.numCtrl = f[0].numero_control;
+    }
+    pmSave(PV_CFG[kind].saveKey || 'pedidos');
+    pmSave('sistema');
+    return true;
+  } catch (e) {
+    console.warn('[factura] no se pudo emitir:', e.message);
+    pmToast('⚠️ No se pudo emitir la factura: ' + e.message, 'err', 6000);
+    return false;
+  }
+}
+
+// Emisión automática al pasar el pedido a un estado de venta (se llama desde los cambios de estado).
+async function pmFacturarAlEstado(kind, p, st) {
+  if (!p || !pvEmiteFactura(st) || p.numFac && p.numCtrl) return;
+  if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
+  if (await _emAsegurarFactura(p, kind)) pmToast('🧾 Factura ' + p.numFac + (p.numCtrl ? ' · control ' + p.numCtrl : ''), 'ok');
 }
 
 function _emPagina(p, kind, tipo) {
@@ -266,7 +306,7 @@ function _emPagina(p, kind, tipo) {
   return `<div class="page">
     <div class="header">
       <div><div class="brand">PanMaestro</div><div class="brand-sub">Panadería artesanal</div></div>
-      <div><div class="doc-label">${esFactura ? 'Factura' : 'Nota de entrega'}</div><div class="doc-num">#${pmEsc(docNum)}</div></div>
+      <div><div class="doc-label">${esFactura ? 'Factura' : 'Nota de entrega'}</div><div class="doc-num">#${pmEsc(docNum)}</div>${esFactura && p.numCtrl ? `<div class="doc-label" style="margin-top:4px">N° de control ${pmEsc(String(p.numCtrl).padStart(8,'0'))}</div>` : ''}</div>
     </div>
     <div class="meta">
       ${meta('Cliente', pmEsc(p.cliNom || p.cli || ''))}${meta('Fecha', pmFmtDate(p.date))}${meta('Entrega', p.fechaEntrega ? pmFmtDate(p.fechaEntrega) : '')}${meta('Estado', pmEsc(p.status || ''))}${meta('N° Pedido', esFactura && p.numPed ? pmEsc(p.numPed) : '')}
