@@ -94,7 +94,7 @@ async function cnmInit() {
       if (!(_cont.cuentas || []).length) _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
       if (!_cont.desde) { _cont.desde = hoy.slice(0, 8) + '01'; _cont.hasta = hoy; }
       await contCargarBal();
-      _cnm.asi2202 = contAsientos(_cont.movs, _cont.manuales).filter(a => a.debe === '2202' || a.haber === '2202');
+      _cnm.asi2202 = contAsientos(_cont.movs, _cont.manuales).filter(a => a.debe === '2202' || a.haber === '2202' || a.debe === '1202' || a.haber === '1202');
     } else _cnm.asi2202 = [];
   } catch (e) { console.warn('[cnmPanel2202]', e.message); _cnm.asi2202 = []; }
   const pn = document.getElementById('cnm-panel-mo'); if (pn) pn.innerHTML = cnmPanelMO(); else cnmRender();   // solo el panel: no pisa lo que estés escribiendo
@@ -108,14 +108,16 @@ function cnmPanelMO() {
   const m2 = _cnm.asi2202;
   if (!m2) return '<div class="card cn-mo"><div class="ctitle">👷 Mano de obra contratada · cuenta por pagar 2202</div><div style="font-size:12px;opacity:.75">Calculando el saldo con el proveedor…</div></div>';
   const gen = m2.filter(a => a.moStd).reduce((x, a) => x + a.monto, 0);
-  const pag = m2.filter(a => a.debe === '2202' && !a.varCod && !/Variaci/.test(a.det || '')).reduce((x, a) => x + a.monto, 0);
+  // Pagado al proveedor = pagos que bajan la 2202 + lo pagado de más que quedó como anticipo en la 1202 (la aplicación del anticipo no es un pago nuevo)
+  const pag = m2.filter(a => (a.debe === '2202' && !a.varCod && !/Variaci|Aplicación del anticipo/.test(a.det || '')) || a.debe === '1202').reduce((x, a) => x + a.monto, 0);
+  const ant = m2.reduce((x, a) => x + (a.debe === '1202' ? a.monto : 0) - (a.haber === '1202' ? a.monto : 0), 0);
   const vr = c => m2.filter(a => a.varCod === c).reduce((x, a) => x + (a.debe === '5105' ? a.monto : -a.monto), 0);
   const vH = vr('VAR-005'), vT = vr('VAR-006'), vN = m2.filter(a => !a.moStd && !a.varCod && /Variaci/.test(a.det || '')).reduce((x, a) => x + (a.debe === '5105' ? a.monto : -a.monto), 0);
-  const saldo = m2.reduce((x, a) => x + (a.haber === '2202' ? a.monto : 0) - (a.debe === '2202' ? a.monto : 0), 0);
+  const saldo = m2.reduce((x, a) => x + (a.haber === '2202' ? a.monto : 0) - (a.debe === '2202' ? a.monto : 0), 0);   // la 2202 nunca queda negativa: lo pagado de más es anticipo (1202)
   const k = (t, v, nota, cls) => `<div class="cn-tile ${cls || ''}"><small>${t}</small><b>${_cnmM(v)}</b>${nota ? `<span>${nota}</span>` : ''}</div>`;
   return `<div class="card cn-mo"><div class="ctitle">👷 Mano de obra contratada · cuenta por pagar 2202</div>
-    <div class="cn-tiles">${k('Generado por las OP', gen, 'horas estándar × tarifa estándar')}${k('Pagado al proveedor', pag, 'PMO y retiros')}
-    ${k(saldo > 0.5 ? 'Se le debe al proveedor' : saldo < -0.5 ? 'Adelantado al proveedor' : 'Saldo con el proveedor', Math.abs(saldo), saldo < -0.5 ? 'saldo a favor de PanMaestro' : '', saldo < -0.5 ? 'ok' : saldo > 0.5 ? 'warn' : '')}
+    <div class="cn-tiles">${k('Generado por las OP', gen, 'horas estándar × tarifa estándar')}${k('Pagado al proveedor', pag, 'PMO, incluido el anticipo')}
+    ${k(saldo > 0.5 ? 'Se le debe al proveedor' : 'Saldo con el proveedor', Math.abs(saldo), '', saldo > 0.5 ? 'warn' : '')}${ant > 0.5 ? k('Anticipo al proveedor', ant, 'cuenta 1202 · se aplica solo con las próximas OP', 'ok') : ''}
     ${k('Variación de horas', vH + vN, 'volumen · + es desfavorable', vH + vN > 0.5 ? 'warn' : vH + vN < -0.5 ? 'ok' : '')}${k('Variación de tarifa', vT, 'precio · + es desfavorable', vT > 0.5 ? 'warn' : vT < -0.5 ? 'ok' : '')}</div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Cada OP terminada sube la deuda al estándar; cada PMO la baja. Las horas reales (HRS) solo mueven las dos variaciones, que van al costo de ventas.</div></div>`;
 }
