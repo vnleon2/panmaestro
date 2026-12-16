@@ -38,6 +38,9 @@ function contSet(k, v) { _cont[k] = v; contRender(); }
 function contAbrir(v) { _cont.ver = v; showTab('pg-cont-bal'); }
 const _contEstilo = `<style>.ct-t{border-collapse:collapse;width:100%;font-size:12px}.ct-t th{padding:6px 8px;text-align:right;font-size:11px;border-bottom:1px solid var(--bdr);white-space:nowrap}.ct-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.ct-t th.l,.ct-t td.l{text-align:left}.ct-t tr.tot td{font-weight:700;border-top:2px solid var(--bdr)}.ct-off{opacity:.45}</style>`;
 
+// Tipo de gasto (campo «categoria» del gasto) → cuenta contable. Sin tipo, o tipo desconocido: 6101. «Retiro del propietario» NO es gasto: va a 3201 (patrimonio).
+const CONT_CTA_GASTO = { 'servicios': '5106', 'servicios de fábrica': '5106', 'mercadeo y publicidad': '6104', 'comisiones y gastos financieros': '6106', 'fletes y delivery': '6107', 'mantenimiento': '6108', 'impuestos y patentes': '6109', 'otros gastos': '6110', 'retiro del propietario': '3201' };
+function contCtaGasto(cat, porDefecto) { return CONT_CTA_GASTO[String(cat || '').trim().toLowerCase()] || porDefecto; }
 // ── Asientos (puro): una línea Debe y otra Haber por movimiento ──
 function contAsientos(movs, manuales) {
   const out = [];
@@ -53,7 +56,7 @@ function contAsientos(movs, manuales) {
     // Caja (1101 efectivo) o Bancos/SINPE (1102) según cómo se cobró o pagó; sin dato → SINPE
     const cj = String(m.met || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
     let dB = mp.debe === '1101' ? cj : mp.debe; const hB = mp.haber === '1101' ? cj : mp.haber;
-    if (m.tipo === 'gasto' && String(m.cat || '').toLowerCase() === 'servicios') dB = '5106';   // servicios de fábrica (luz, agua, internet, alquiler…) = carga fabril real
+    if (m.tipo === 'gasto') dB = contCtaGasto(m.cat, dB);   // tipo de gasto elegido al registrarlo → su cuenta (carga fabril, mercadeo, fletes, retiro del propietario…)
     out.push(inv ? { f: m.f, det: m.det, tipo: m.tipo, debe: '4901', haber: cj, monto } : { f: m.f, det: m.det, tipo: m.tipo, debe: dB, haber: hB, monto });
   });
   return contIvaSplit(contAnticipoMO(out));
