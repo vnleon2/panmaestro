@@ -93,7 +93,11 @@ async function rcbListar(f = {}) {
 }
 
 // ── Emisión ────────────────────────────────────────────────────
+// Un mes cerrado no se toca: crear, modificar o anular un recibo con fecha de un mes ya cerrado se bloquea (se corrige con un registro del mes abierto que lo explique).
+async function _rcbCerrado(fecha) { try { return (typeof contMesCerrado === 'function' && fecha) ? (await contMesCerrado(String(fecha).slice(0, 10))) : ''; } catch (e) { return ''; } }
+function _rcbMsgCerrado(cie) { pmToast('Ese recibo es de un mes cerrado (hasta ' + cie + '). Registra la corrección en el mes abierto y explica a qué mes pertenece.', 'err', 7000); }
 async function _rcbCrear(tipo, p, datos) {
+  const _cie = await _rcbCerrado(datos.fecha || pmHoy()); if (_cie) { _rcbMsgCerrado(_cie); throw new Error('mes cerrado (hasta ' + _cie + ')'); }
   const n = await _corrSiguiente('recibo');
   if (!n) throw new Error('no se pudo obtener el correlativo del recibo');
   const t = RCB_TIPOS[tipo];
@@ -138,6 +142,7 @@ async function rcbAlReabrir(tipo, p) {
     if (!p || !p._sbId || !pmDB.disponible()) return;
     const cierres = (await rcbDePedido(p._sbId)).filter(r => r.estado !== 'anulado' && !r.es_abono);   // automáticos
     for (const r of cierres) {
+      const cie = await _rcbCerrado(r.fecha); if (cie) { _rcbMsgCerrado(cie); continue; }
       await pmDB.update('recibo', r.id, { estado: 'anulado', anulado_at: new Date().toISOString(), anulado_motivo: 'Pedido reabierto' });
     }
     if (cierres.length) pmToast('Recibo automático anulado (pedido reabierto)', 'ok', 3500);
@@ -194,6 +199,7 @@ async function rcbModificar(reciboId) {
   const r = (await pmDB.get('recibo', { id: reciboId }))[0];
   if (!r) return;
   if (r.estado === 'anulado') { pmToast('Un recibo anulado no se modifica', 'err', 3500); return; }
+  { const cie = await _rcbCerrado(r.fecha); if (cie) { _rcbMsgCerrado(cie); return; } }
   const t = RCB_TIPOS[r.tipo]; const p = _rcbPedidoLocal(r);
   const otros = rcbCobrado((await rcbDePedido(r.pedido_id)).filter(x => x.id !== r.id));
   const total = p ? Math.round(t.total(p)) : _rcbN(r.total_pedido);
@@ -227,6 +233,7 @@ function _rcbPedidoLocal(r) {
 async function rcbAnular(reciboId) {
   const r = (await pmDB.get('recibo', { id: reciboId }))[0];
   if (!r || r.estado === 'anulado') return;
+  { const cie = await _rcbCerrado(r.fecha); if (cie) { _rcbMsgCerrado(cie); return; } }
   const motivo = await pmPedirMotivo('Anular el recibo ' + r.numero, 'Monto <b>' + _rcbMon(r.monto) + '</b>. No se borra: conserva su número y este motivo.');
   if (motivo === null) return;
   try {

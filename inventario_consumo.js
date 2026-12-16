@@ -17,7 +17,13 @@
 //    se avisan y quedan anotados en el documento.
 
 const _invcNorm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
-const _invcCpg = i => (i && i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0;
+// Costo por gramo del ingrediente: al estándar del trimestre de la OP (precio fijado en el presupuesto aprobado); si ese trimestre no tiene precio, el del maestro.
+const _invcCpgMaestro = i => (i && i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0;
+function _invcCpg(i, ym) {
+  const m = _invcCpgMaestro(i); if (!i) return 0;
+  const idx = _invcEd && _invcEd.pidx; if (!idx || !ym || typeof pppBuscarPrecio !== 'function') return m;
+  return (pppBuscarPrecio(idx, i.nombre, ym, m) || {}).cpg || m;
+}
 
 // nombre de la OP → ingrediente del maestro (exacto; si no, el único cuyo nombre empiece por ese texto)
 function _invcResolver(nombre, ings, mapa) {
@@ -75,14 +81,14 @@ async function opgConsumoReal(id) {
   const o = (typeof _opgLista !== 'undefined' ? _opgLista : []).find(x => x.id === id);
   if (!o) return;
   try {
-    const [paq, ings] = await Promise.all([opgCargarPaquete(o), pmDB.get('ingredientes')]);
+    const [paq, ings, pres] = await Promise.all([opgCargarPaquete(o), pmDB.get('ingredientes'), pmDB.get('pres_precio_mp').catch(() => [])]);
     const rows = [];
     paq.docs.forEach(d => d.lineas.filter(l => !l.es_sub).forEach(l => {
       const apr = Number(l.cant_std_g) || 0, real = l.cant_real_g == null ? apr : Number(l.cant_real_g) || 0;
       rows.push({ id: l.id, docId: d.id, doc: d.tipo === 'principal' ? 'Orden principal' : (d.titulo || d.tipo), nombre: l.ingrediente, apr, real, orig: l.cant_real_g == null ? null : real, extra: !!l.es_extra, nota: l.nota || '', nuevo: false });
     }));
     const prin = paq.docs.find(d => d.tipo === 'principal');
-    _invcEd = { o, rows, ings: (ings || []).filter(i => i.activo !== false), principalId: prin ? prin.id : (paq.docs[0] || {}).id, solo: o.estado === 'terminada' || o.estado === 'anulada' };
+    _invcEd = { o, rows, ings: (ings || []).filter(i => i.activo !== false), principalId: prin ? prin.id : (paq.docs[0] || {}).id, solo: o.estado === 'terminada' || o.estado === 'anulada', pidx: (typeof pppIndexarPrecios === 'function') ? pppIndexarPrecios(pres || []) : null, ym: String(o.fecha_terminacion || pmHoy()).slice(0, 7) };
     invcPintar();
   } catch (e) { pmToast('No pude abrir el consumo: ' + e.message, 'err'); }
 }
@@ -100,7 +106,7 @@ function _invcCostos() {
   let a = 0, r = 0;
   _invcEd.rows.forEach(x => {
     const res = _invcResolver(x.nombre, _invcEd.ings, mapa);
-    const c = _invcCpg(res.ing);
+    const c = _invcCpg(res.ing, _invcEd.ym);
     a += x.apr * c; r += x.real * c;
   });
   return { a, r };
@@ -147,7 +153,7 @@ async function invcGuardar() {
     for (const r of e.rows) {
       if (r.nuevo) {
         const ing = mapa[_invcNorm(r.nombre)];
-        await pmDB.insert('op_lineas', { documento_id: r.docId || e.principalId, orden_id: e.o.id, orden: 900 + (k++), ingrediente: ing.nombre, pct_panadero: null, cant_std_g: 0, cpg_std: _invcCpg(ing), costo_std: 0, es_sub: false, es_extra: true, cant_real_g: r.real, nota: r.nota }, false);
+        await pmDB.insert('op_lineas', { documento_id: r.docId || e.principalId, orden_id: e.o.id, orden: 900 + (k++), ingrediente: ing.nombre, pct_panadero: null, cant_std_g: 0, cpg_std: _invcCpg(ing, e.ym), costo_std: 0, es_sub: false, es_extra: true, cant_real_g: r.real, nota: r.nota }, false);
       } else {
         const igual = r.orig === null ? Math.abs(r.real - r.apr) < 0.0001 : Math.abs(r.real - r.orig) < 0.0001;
         if (!igual) await pmDB.update('op_lineas', r.id, { cant_real_g: r.real });
