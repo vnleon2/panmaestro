@@ -15,14 +15,14 @@ async function gastosSincSB(forzar) {
   const porSb = new Map(locales.filter(g => g._sbId != null).map(g => [String(g._sbId), g]));
   const deSb = rows.map(r => {
     const l = porSb.get(String(r.id));
-    return { id: l ? l.id : -Number(r.id), fecha: String(r.fecha || '').slice(0, 10), prov: r.proveedor_nom || '', det: r.detalle || '', monto: Number(r.monto) || 0, _sbId: r.id };
+    return { id: l ? l.id : -Number(r.id), fecha: String(r.fecha || '').slice(0, 10), prov: r.proveedor_nom || '', det: r.detalle || '', monto: Number(r.monto) || 0, cat: r.categoria || '', _sbId: r.id };
   });
   // Los que este aparato anotó y aún no tienen _sbId se conservan, salvo que ya estén en Supabase (misma fecha, proveedor y monto)
   const clave = g => [g.fecha, String(g.prov || '').trim().toLowerCase(), Math.round(g.monto * 100)].join('|');
   const enSb = new Set(deSb.map(clave));
   const pendientes = locales.filter(g => g._sbId == null && !enSb.has(clave(g)));
   const nuevo = [...deSb, ...pendientes];
-  const firma = a => a.map(g => g.id + ':' + (g._sbId == null ? '' : g._sbId) + ':' + g.fecha + ':' + g.monto + ':' + g.prov + ':' + g.det).sort().join('|');
+  const firma = a => a.map(g => g.id + ':' + (g._sbId == null ? '' : g._sbId) + ':' + g.fecha + ':' + g.monto + ':' + g.prov + ':' + g.det + ':' + (g.cat || '')).sort().join('|');
   if (firma(nuevo) === firma(locales)) return false;
   G.gastos = nuevo;
   if (typeof pmSaveLocal === 'function') pmSaveLocal();
@@ -35,15 +35,16 @@ function gastoAdd() {
   const monto = parseFloat(document.getElementById('g-monto').value)||0;
   if (!prov||!monto) { pmToast('Completá proveedor y monto','err'); return; }
   const newId = pmId();
+  const cat = (document.getElementById('g-cat') || {}).value || '';
   const met = (document.getElementById('g-met') || {}).value === 'efectivo' ? 'efectivo' : 'sinpe';
-  G.gastos.push({ id: newId, fecha, prov, det, monto, metodo: met, _sbId: null });
+  G.gastos.push({ id: newId, fecha, prov, det, monto, metodo: met, cat, _sbId: null });
   document.getElementById('g-prov').value='';
   document.getElementById('g-det').value='';
   document.getElementById('g-monto').value='';
   pmSave('sistema'); gastoRender(); pmToast('Gasto registrado ✓');
   // ── Sesión 8: dual write a Supabase ──
   if (pmDB.disponible()) {
-    pmDB.gastos.crear({ fecha, proveedor_nom: prov, detalle: det, monto, metodo_pago: met })
+    pmDB.gastos.crear({ fecha, proveedor_nom: prov, detalle: det, monto, metodo_pago: met, categoria: cat || null })
       .then(rows => {
         if (rows?.[0]?.id) {
           const g = G.gastos.find(x => x.id === newId);
@@ -92,7 +93,7 @@ function gastoRender() {
     </div>` : `
     <div class="item-row">
       <div style="min-width:48px;font-size:10px;color:var(--cream2)">${pmFmtDateShort(g.fecha)}</div>
-      <div style="flex:1"><div class="item-name">${g.prov}</div><div style="font-size:11px;color:var(--cream2)">${g.det||''}</div></div>
+      <div style="flex:1"><div class="item-name">${g.prov}</div><div style="font-size:11px;color:var(--cream2)">${g.det||''}${g.cat ? ' · <b>' + pmEsc(g.cat) + '</b>' : ''}</div></div>
       <div style="font-family:'DM Mono',monospace;font-size:13px;color:var(--gold2)">${pmMoney(g.monto)}</div>
       <button class="btn btn-red btn-xs" title="Anular el gasto (no se borra)" onclick="gastoAnular(${g.id})">🚫 Anular</button>
     </div>`).join('');

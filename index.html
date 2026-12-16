@@ -110,21 +110,57 @@
     </div>
 
     <div class="nav-group">
-      <button class="nav-toggle" onclick="pmToggleGroup(this)">💲 Finanzas ▾</button>
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">📒 Contabilidad ▾</button>
       <div class="group-drop">
-        <div class="drop-h">Caja</div>
-        <button class="ntab" data-tab="pg-caja" onclick="showTab('pg-caja');pmCloseNav()">💵 Movimiento de caja</button>
-        <button class="ntab" data-tab="pg-throughput" onclick="showTab('pg-throughput');pmCloseNav()">📈 Throughput (Goldratt)</button>
-        <div class="drop-h">Contabilidad</div>
+        <div class="drop-h">Libros y estados financieros</div>
         <button class="ntab" data-tab="pg-cont-plan" onclick="showTab('pg-cont-plan');pmCloseNav()">📚 Plan de cuentas</button>
         <button class="ntab" data-tab="pg-cont-ape" onclick="showTab('pg-cont-ape');pmCloseNav()">🏁 Saldos de apertura</button>
         <button class="ntab" data-tab="pg-cont-bal" onclick="showTab('pg-cont-bal');pmCloseNav()">⚖️ Balance de comprobación</button>
         <button class="ntab" onclick="contAbrir('aux');pmCloseNav()">📑 Auxiliar por cuenta</button>
         <button class="ntab" onclick="contAbrir('er');pmCloseNav()">📈 Estado de resultados</button>
         <button class="ntab" onclick="contAbrir('bg');pmCloseNav()">🏦 Balance general</button>
+        <div class="drop-h">Procesos de contabilización</div>
+        <button class="ntab" data-tab="pg-gastos" onclick="showTab('pg-gastos');pmCloseNav()">💰 Pago de servicios y gastos</button>
         <button class="ntab" data-tab="pg-cont-nom" onclick="showTab('pg-cont-nom');pmCloseNav()">🧾 Nómina y beneficios</button>
+        <div class="drop-h">Caja y bancos</div>
+        <button class="ntab" data-tab="pg-caja" onclick="showTab('pg-caja');pmCloseNav()">💵 Movimiento de caja</button>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">🧮 Costos ▾</button>
+      <div class="group-drop">
+        <div class="drop-h">1 · Datos base</div>
+        <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
+        <button class="ntab" data-tab="pg-costos-personal" onclick="showTab('pg-costos-personal');pmCloseNav()">👥 Personal</button>
+        <button class="ntab" data-tab="pg-costos-laboral" onclick="showTab('pg-costos-laboral');pmCloseNav()">💵 Costo laboral</button>
+        <button class="ntab" data-tab="pg-costos-gastos" onclick="showTab('pg-costos-gastos');pmCloseNav()">💰 Gastos del período</button>
+        <div class="drop-h">2 · Reparto</div>
+        <button class="ntab" data-tab="pg-costos-capacidad" onclick="showTab('pg-costos-capacidad');pmCloseNav()">📐 Capacidad y reparto</button>
+        <div class="drop-h">3 · Resultados</div>
+        <button class="ntab" data-tab="pg-costos-tarifas" onclick="showTab('pg-costos-tarifas');pmCloseNav()">🧮 Tarifas y aprobación</button>
+        <button class="ntab" data-tab="pg-costos-unitarios" onclick="showTab('pg-costos-unitarios');pmCloseNav()">🏷️ Costo unitario y precio sugerido</button>
+        <button class="ntab" data-tab="pg-costos-reportes" onclick="showTab('pg-costos-reportes');pmCloseNav()">📊 Reportes de costo</button>
+        <button class="ntab" data-tab="pg-costos-porop" onclick="showTab('pg-costos-porop');pmCloseNav()">🧾 Costo por OP terminada</button>
+        <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
+        <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
+        <div class="drop-h">Variaciones del costo estándar</div>
+        <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
+        <button class="ntab" data-tab="pg-costos-varcmp" onclick="showTab('pg-costos-varcmp');pmCloseNav()">🛒 Compras contra estándar</button>
+        <button class="ntab" data-tab="pg-costos-cvreal" onclick="showTab('pg-costos-cvreal');pmCloseNav()">🧮 Costo de ventas real</button>
+        <button class="ntab" data-tab="pg-costos-plajust" onclick="showTab('pg-costos-plajust');pmCloseNav()">🧾 P&amp;L ajustado con variaciones</button>
+        <div class="drop-h">Análisis gerencial</div>
+        <button class="ntab" data-tab="pg-throughput" onclick="showTab('pg-throughput');pmCloseNav()">📈 Throughput (Goldratt)</button>
+        <div class="drop-sep"></div>
+        <button class="ntab" data-tab="pg-costos-config" onclick="showTab('pg-costos-config');pmCloseNav()">⚙️ Parámetros</button>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">📋 Presupuesto ▾</button>
+      <div class="group-drop">
         <div class="pres-box">
-          <div class="pres-box-h">💲 Módulo de presupuesto <span>en secuencia · consulta</span></div>
+          <div class="pres-box-h">📋 Presupuesto y planificación <span>en secuencia · consulta</span></div>
           <button class="ntab" data-tab="pg-presupuesto" onclick="showTab('pg-presupuesto');pmCloseNav()"><span class="pres-n">1</span> 🗂 Presupuesto maestro</button>
           <button class="ntab" data-tab="pg-pres-matriz" onclick="showTab('pg-pres-matriz');pmCloseNav()">📋 Matriz de 12 meses (todo junto)</button>
           <button class="ntab" data-tab="pg-pres-stdcong" onclick="showTab('pg-pres-stdcong');pmCloseNav()">🏷️ Costo estándar congelado</button>
@@ -140,33 +176,9 @@
           <button class="ntab" data-tab="pg-costos-cvpres" onclick="showTab('pg-costos-cvpres');pmCloseNav()"><span class="pres-n">10</span> 🧮 Costo de ventas presupuestado</button>
           <button class="ntab" data-tab="pg-costos-balance" onclick="showTab('pg-costos-balance');pmCloseNav()"><span class="pres-n">11</span> 🏦 Balance general presupuestado</button>
         </div>
-        <div class="drop-h">Variaciones de costo</div>
+        <div class="drop-h">Control: real contra presupuesto</div>
         <button class="ntab" data-tab="pg-costos-varbud" onclick="showTab('pg-costos-varbud');pmCloseNav()">⚖️ Real contra presupuesto</button>
-        <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
-        <button class="ntab" data-tab="pg-costos-varcmp" onclick="showTab('pg-costos-varcmp');pmCloseNav()">🛒 Compras contra estándar</button>
         <button class="ntab" data-tab="pg-costos-vervta" onclick="showTab('pg-costos-vervta');pmCloseNav()">📈 Ventas contra Budget y Forecast</button>
-        <button class="ntab" data-tab="pg-costos-cvreal" onclick="showTab('pg-costos-cvreal');pmCloseNav()">🧮 Costo de ventas real</button>
-        <button class="ntab" data-tab="pg-costos-plajust" onclick="showTab('pg-costos-plajust');pmCloseNav()">🧾 P&amp;L ajustado con variaciones</button>
-        <div class="drop-h">Módulo de costos · 1 · Datos base</div>
-        <button class="ntab" data-tab="pg-costos-maestros" onclick="showTab('pg-costos-maestros');pmCloseNav()">🏭 Departamentos y cuentas</button>
-        <button class="ntab" data-tab="pg-costos-personal" onclick="showTab('pg-costos-personal');pmCloseNav()">👥 Personal</button>
-        <button class="ntab" data-tab="pg-costos-laboral" onclick="showTab('pg-costos-laboral');pmCloseNav()">💵 Costo laboral</button>
-        <button class="ntab" data-tab="pg-costos-gastos" onclick="showTab('pg-costos-gastos');pmCloseNav()">💰 Gastos del período</button>
-        <div class="drop-h">Módulo de costos · 2 · Reparto</div>
-        <button class="ntab" data-tab="pg-costos-capacidad" onclick="showTab('pg-costos-capacidad');pmCloseNav()">📐 Capacidad y reparto</button>
-        <div class="drop-h">Módulo de costos · 3 · Resultados</div>
-        <button class="ntab" data-tab="pg-costos-tarifas" onclick="showTab('pg-costos-tarifas');pmCloseNav()">🧮 Tarifas y aprobación</button>
-        <button class="ntab" data-tab="pg-costos-unitarios" onclick="showTab('pg-costos-unitarios');pmCloseNav()">🏷️ Costo unitario y precio sugerido</button>
-        <button class="ntab" data-tab="pg-costos-reportes" onclick="showTab('pg-costos-reportes');pmCloseNav()">📊 Reportes de costo</button>
-        <button class="ntab" data-tab="pg-costos-porop" onclick="showTab('pg-costos-porop');pmCloseNav()">🧾 Costo por OP terminada</button>
-        <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
-        <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
-        <div class="drop-sep"></div>
-        <button class="ntab" data-tab="pg-costos-config" onclick="showTab('pg-costos-config');pmCloseNav()">⚙️ Parámetros</button>
-        <div class="drop-h">Administración</div>
-        <button class="ntab" data-tab="app-inner" onclick="showTab('app-inner');pmCloseNav()">⚙️ Maestros</button>
-        <button class="ntab" data-tab="pg-gastos" onclick="showTab('pg-gastos');pmCloseNav()">💰 Pago de servicios</button>
-        <button class="ntab" data-tab="pg-depuracion" onclick="showTab('pg-depuracion');pmCloseNav()">🧹 Depuración</button>
       </div>
     </div>
 
@@ -220,6 +232,8 @@
     <div class="nav-group">
       <button class="nav-toggle" onclick="pmToggleGroup(this)">🧰 Herramientas ▾</button>
       <div class="group-drop">
+        <button class="ntab" data-tab="app-inner" onclick="showTab('app-inner');pmCloseNav()">⚙️ Maestros</button>
+        <button class="ntab" data-tab="pg-depuracion" onclick="showTab('pg-depuracion');pmCloseNav()">🧹 Depuración</button>
         <button class="ntab" data-tab="pg-simulador" onclick="showTab('pg-simulador');pmCloseNav()">🔬 Simulador</button>
         <button class="ntab" data-tab="pg-molde" onclick="showTab('pg-molde');pmCloseNav()">📏 Masa por molde</button>
         <button class="ntab" onclick="pmOpenModule('utilidades.html');pmCloseNav()">🧮 Utilidades<span class="ext-mark">↗</span></button>
@@ -586,6 +600,7 @@
       <div class="col"><label>Detalle</label><input type="text" id="g-det" placeholder="Ej: Harina 5kg"></div>
       <div class="col sm"><label>Monto (₡)</label><input type="number" id="g-monto" placeholder="0"></div>
       <div class="col sm"><label>Pagado con</label><select id="g-met"><option value="sinpe">Banco / SINPE</option><option value="efectivo">Efectivo</option></select></div>
+      <div class="col"><label>Tipo de gasto (cuenta contable)</label><select id="g-cat"><option value="">Pago de servicios y gastos (6101)</option><option value="Servicios de fábrica">Servicios de fábrica: luz, agua, alquiler (5106)</option><option value="Mercadeo y publicidad">Mercadeo y publicidad (6104)</option><option value="Comisiones y gastos financieros">Comisiones y gastos financieros (6106)</option><option value="Fletes y delivery">Fletes y delivery (6107)</option><option value="Mantenimiento">Mantenimiento (6108)</option><option value="Impuestos y patentes">Impuestos y patentes (6109)</option><option value="Otros gastos">Otros gastos (6110)</option><option value="Retiro del propietario">Retiro del propietario (3201, no es gasto)</option></select></div>
       <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="gastoAdd()">+ Agregar</button></div>
     </div>
   </div>
@@ -2949,7 +2964,7 @@
 <script src="emision_factura.js?v=20261214a"></script>
 <script src="reporte_pedidos.js?v=20261214b"></script>
 
-<script src="gastos.js?v=20261211a"></script>
+<script src="gastos.js?v=20261216d"></script>
 
 <script src="costeo.js?v=20261215d"></script>
 <script src="costeo_nombres.js?v=20261018a"></script>
@@ -3009,7 +3024,7 @@
 <script src="listado_produccion.js?v=20261214b"></script>
 <script src="costos_compras.js?v=20261209b"></script>
 <script src="caja.js?v=20261215a"></script>
-<script src="contabilidad.js?v=20261216c"></script>
+<script src="contabilidad.js?v=20261216d"></script>
 <script src="contab_nomina.js?v=20261213e"></script>
 <script src="throughput.js?v=20261213k"></script>
 <script src="costos_gasbud.js?v=20261209a"></script>
