@@ -56,7 +56,28 @@ function contAsientos(movs, manuales) {
     if (m.tipo === 'gasto' && String(m.cat || '').toLowerCase() === 'servicios') dB = '5106';   // servicios de fábrica (luz, agua, internet, alquiler…) = carga fabril real
     out.push(inv ? { f: m.f, det: m.det, tipo: m.tipo, debe: '4901', haber: cj, monto } : { f: m.f, det: m.det, tipo: m.tipo, debe: dB, haber: hB, monto });
   });
-  return contIvaSplit(out);
+  return contIvaSplit(contAnticipoMO(out));
+}
+// Anticipo a proveedor de mano de obra contratada (nomenclatura estándar, automático): un pago a la 2202 (cuenta por pagar, pasivo) que excede lo ya generado
+// por pagar NO deja la 2202 con saldo deudor; el exceso se registra como ACTIVO en la 1202 (Debe 1202 / Haber caja·banco). Cuando las órdenes de producción
+// generan más por pagar, el anticipo se aplica solo (Debe 2202 / Haber 1202). La 2202 nunca queda negativa. Puro; sin pagos adelantados no cambia nada.
+const CONT_ANTICIPO_MO = '1202';
+function contAnticipoMO(out) {
+  const ord = out.map((a, i) => ({ a, i })).sort((x, y) => String(x.a.f).localeCompare(String(y.a.f)) || ((x.a.haber === '2202' ? 0 : 1) - (y.a.haber === '2202' ? 0 : 1)) || x.i - y.i);
+  let bal = 0, ant = 0; const res = [];
+  ord.forEach(({ a }) => {
+    if (a.haber === '2202') {
+      res.push(a); bal += a.monto;
+      const x = Math.min(ant, bal);
+      if (x > 0.004) { res.push({ f: a.f, tipo: 'directo', det: 'Aplicación del anticipo a proveedor de mano de obra contratada', debe: '2202', haber: CONT_ANTICIPO_MO, monto: x }); ant -= x; bal -= x; }
+    } else if (a.debe === '2202' && (a.haber === '1101' || a.haber === '1102')) {
+      const pagar = Math.max(0, Math.min(a.monto, bal)), exceso = a.monto - pagar;
+      bal -= pagar;
+      if (pagar > 0.004) res.push(Object.assign({}, a, { monto: pagar }));
+      if (exceso > 0.004) { res.push(Object.assign({}, a, { debe: CONT_ANTICIPO_MO, monto: exceso, det: (a.det || '') + ' [anticipo: pagado de más a la 2202]' })); ant += exceso; }
+    } else { res.push(a); if (a.debe === '2202') bal -= a.monto; }
+  });
+  return res;
 }
 
 // ── IVA (etapa 6) ──
