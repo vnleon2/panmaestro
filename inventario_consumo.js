@@ -157,3 +157,58 @@ async function invcGuardar() {
     invcCerrar();
   } catch (err) { pmToast('No se guardó: ' + err.message, 'err', 8000); }
 }
+
+// ═══════════════════════════════════════════════════════════
+// LO REAL SE CONGELA AL CERRAR LA OP (Víctor, 15 dic 2026)
+//   · Estándar de la línea: cantidad STD (cant_std_g) × precio STD (cpg_std, el del trimestre al emitirse la OP).
+//   · Real: cantidad real (cant_real_g; en blanco = la STD) × precio real (el del maestro de ingredientes el día del cierre).
+//   · Variación de precio   = (precio real − precio STD) × cantidad real
+//   · Variación de cantidad = (cantidad real − cantidad STD) × precio STD
+//     (suman exactamente: costo real − costo estándar). Un material extra, sin precio STD, se valora a su precio real y su
+//     cantidad entra completa como variación de cantidad. Solo materiales: las líneas de subreceta no cuentan.
+//   · Al pasar a Terminada se guarda en op_lineas y op_ordenes (sql_op_real_congelado.sql); al reabrirla se borra, y se vuelve a
+//     congelar con el precio del maestro del nuevo cierre.
+// ═══════════════════════════════════════════════════════════
+const _invcR4 = x => Math.round((Number(x) || 0) * 1e4) / 1e4;
+
+// Cálculo (puro): lins = op_lineas de la orden, ings = ingredientes del maestro
+function invRealCalcular(lins, ings) {
+  const mapa = {}; (ings || []).forEach(i => { mapa[_invcNorm(i.nombre)] = i; });
+  const filas = [], sin = [];
+  const tot = { std: 0, real: 0, vp: 0, vc: 0 };
+  (lins || []).filter(l => !l.es_sub).forEach(l => {
+    const qs = Number(l.cant_std_g) || 0, ps = Number(l.cpg_std) || 0;
+    const qr = l.cant_real_g == null ? qs : Number(l.cant_real_g) || 0;
+    const r = _invcResolver(l.ingrediente, ings || [], mapa);
+    let pr = _invcCpg(r.ing);
+    if (!(pr > 0)) { pr = ps; if (qr > 0 && !(ps > 0)) sin.push(l.ingrediente); }   // sin precio real: queda el STD (variación de precio 0)
+    const pe = ps > 0 ? ps : pr;                                                    // precio STD efectivo (el extra no tiene)
+    const cr = qr * pr, vp = (pr - pe) * qr, vc = (qr - qs) * pe;
+    filas.push({ id: l.id, cpg_real: Math.round(pr * 1e6) / 1e6, costo_real: _invcR4(cr), var_precio: _invcR4(vp), var_cantidad: _invcR4(vc) });
+    tot.std += qs * pe; tot.real += cr; tot.vp += vp; tot.vc += vc;
+  });
+  return { filas, sin, tot: { std: _invcR4(tot.std), real: _invcR4(tot.real), vp: _invcR4(tot.vp), vc: _invcR4(tot.vc) } };
+}
+
+async function opgCongelarReal(o) {
+  const [lins, ings] = await Promise.all([pmDB.get('op_lineas', { orden_id: o.id }), pmDB.get('ingredientes')]);
+  const c = invRealCalcular(lins || [], ings || []);
+  for (let i = 0; i < c.filas.length; i += 6) {
+    await Promise.all(c.filas.slice(i, i + 6).map(f => pmDB.update('op_lineas', f.id, { cpg_real: f.cpg_real, costo_real: f.costo_real, var_precio: f.var_precio, var_cantidad: f.var_cantidad })));
+  }
+  const cambios = { costo_real_total: c.tot.real, var_precio_total: c.tot.vp, var_cantidad_total: c.tot.vc, real_congelado_en: new Date().toISOString() };
+  await pmDB.update('op_ordenes', o.id, cambios);
+  Object.assign(o, cambios);
+  if (c.sin.length) pmToast(o.numero + ': sin precio real en el maestro para ' + c.sin.join(', ') + ' (quedó a precio STD)', 'err', 8000);
+  return c;
+}
+
+async function opgDescongelarReal(o) {
+  const lins = await pmDB.get('op_lineas', { orden_id: o.id });
+  const vacio = { cpg_real: null, costo_real: null, var_precio: null, var_cantidad: null };
+  const con = (lins || []).filter(l => l.costo_real != null || l.cpg_real != null);
+  for (let i = 0; i < con.length; i += 6) await Promise.all(con.slice(i, i + 6).map(l => pmDB.update('op_lineas', l.id, vacio)));
+  const cambios = { costo_real_total: null, var_precio_total: null, var_cantidad_total: null, real_congelado_en: null };
+  await pmDB.update('op_ordenes', o.id, cambios);
+  Object.assign(o, cambios);
+}

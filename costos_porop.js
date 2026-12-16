@@ -99,7 +99,10 @@ function cstOcCalcular() {
     }
     const cif = fija !== null ? fija + vari : null;
     const total = mat + (mod || 0) + (cif || 0);
-    return { o, p, real, mat, mod, fija, vari, cif, total, avisos };
+    // Lo real congelado al cerrar la OP (null si se cerró antes de existir este congelado)
+    const congelada = o.real_congelado_en != null;
+    const vp = congelada ? Number(o.var_precio_total) || 0 : null, vc = congelada ? Number(o.var_cantidad_total) || 0 : null;
+    return { o, p, real, mat, mod, fija, vari, cif, total, avisos, vp, vc };
   });
 }
 
@@ -121,6 +124,8 @@ function _cstOcGrupos(filas) {
     g.mod = g.filas.reduce((a, f) => a + (f.mod || 0), 0);
     g.cif = g.filas.reduce((a, f) => a + (f.cif || 0), 0);
     g.total = g.filas.reduce((a, f) => a + f.total, 0);
+    g.vp = g.filas.reduce((a, f) => a + (f.vp || 0), 0);
+    g.vc = g.filas.reduce((a, f) => a + (f.vc || 0), 0);
   });
   return grupos;
 }
@@ -142,34 +147,55 @@ function cstOcRender() {
   const stat = (t, v, s) => `<div class="stat"><div class="stat-lbl">${t}</div><div class="stat-val" style="font-size:17px">${v}</div>${s ? `<div class="stat-sub">${s}</div>` : ''}</div>`;
   const tMat = filas.reduce((a, f) => a + f.mat, 0), tMod = filas.reduce((a, f) => a + (f.mod || 0), 0), tCif = filas.reduce((a, f) => a + (f.cif || 0), 0);
   const tTot = tMat + tMod + tCif, tUds = filas.reduce((a, f) => a + f.real, 0);
+  const tVp = filas.reduce((a, f) => a + (f.vp || 0), 0), tVc = filas.reduce((a, f) => a + (f.vc || 0), 0);
+  const sinReal = filas.filter(f => f.vp === null);
+  const V = x => (x > 0.004 ? '+' : '') + M(x);   // variación: + = costó más que el estándar
+  const colV = x => (x > 0.004 ? 'color:var(--red,#c0392b)' : (x < -0.004 ? 'color:var(--grn,#2e7d32)' : 'opacity:.6'));
   if (stats) stats.innerHTML = stat('Materiales', M(tMat), 'costo estándar de la OP') + stat('Mano de obra (MOD)', M(tMod), 'ruta × tarifa del período') +
-    stat('Carga fabril (CIF)', M(tCif), 'fijo + variable, a estándar') + stat('Costo estándar aplicado', M(tTot), filas.length + ' OP · ' + U(tUds) + ' uds');
+    stat('Carga fabril (CIF)', M(tCif), 'fijo + variable, a estándar') + stat('Costo estándar aplicado', M(tTot), filas.length + ' OP · ' + U(tUds) + ' uds') +
+    stat('Variación de precio', V(tVp), 'real vs STD, materiales') + stat('Variación de cantidad', V(tVc), 'real vs STD, materiales');
   const L = [];
   if (!filas.length) L.push('ℹ No hay órdenes de producción terminadas entre esas fechas.');
   const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
   if (!per) L.push('⚠ No hay un período de tarifas elegido: la MOD y el CIF quedan en cero.');
   const sinConv = filas.filter(f => f.mod === null);
   if (sinConv.length) L.push(`⚠ ${sinConv.length} OP sin MOD ni CIF (quedan en cero): ` + sinConv.slice(0, 5).map(f => f.o.numero + ' (' + f.avisos[0] + ')').join('; ') + (sinConv.length > 5 ? '…' : ''));
-  L.push('ℹ Solo lectura: es lo aplicado a costo estándar a lo producido. No se suma a la nómina ni a los gastos reales del período (la diferencia es variación) y no se guarda ni se contabiliza.');
+  if (sinReal.length) L.push(`⚠ ${sinReal.length} OP sin lo real congelado (se cerraron antes de este control o no se guardó): sus variaciones no se muestran. Puedes congelarlas con el botón de abajo, con el precio del maestro de hoy.`);
+  L.push('ℹ Variaciones: lo real se congela al cerrar la OP (cantidad real × precio del maestro de ese día, contra cantidad y precio estándar). Una OP reabierta pierde lo congelado y se vuelve a congelar al cerrarla.');
+  L.push('ℹ Solo lectura: es lo aplicado a costo estándar a lo producido. No se suma a la nómina ni a los gastos reales del período (la diferencia es variación) y no se contabiliza.');
   if (av) av.innerHTML = `<div class="card">${L.map(x => `<div style="font-size:12px;margin:3px 0">${pmEsc(x)}</div>`).join('')}</div>`;
   if (!filas.length) { tabla.innerHTML = _cstPh('🧾', 'Sin OP terminadas del ' + pmEsc(_cstOcDesde) + ' al ' + pmEsc(_cstOcHasta)); return; }
   const grupos = _cstOcGrupos(filas);
   let html = `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="border-bottom:1px solid var(--bdr)">` +
     `<th style="${th};text-align:left">Categoría / OP · producto</th><th style="${th}">Terminada</th><th style="${th}">Uds</th>` +
-    `<th style="${th}">Materiales</th><th style="${th}">MOD</th><th style="${th}">CIF</th><th style="${th}">Costo estándar</th></tr></thead><tbody>`;
+    `<th style="${th}">Materiales</th><th style="${th}">MOD</th><th style="${th}">CIF</th><th style="${th}">Costo estándar</th><th style="${th}">Var. precio</th><th style="${th}">Var. cantidad</th></tr></thead><tbody>`;
   grupos.forEach(gr => {
     html += `<tr style="font-weight:700;background:rgba(128,128,128,.10);border-top:1px solid var(--bdr)"><td style="${td};text-align:left">${pmEsc(gr.nombre)}</td>` +
-      `<td style="${td}"></td><td style="${td}">${U(gr.real)}</td><td style="${td}">${M(gr.mat)}</td><td style="${td}">${M(gr.mod)}</td><td style="${td}">${M(gr.cif)}</td><td style="${td}">${M(gr.total)}</td></tr>`;
+      `<td style="${td}"></td><td style="${td}">${U(gr.real)}</td><td style="${td}">${M(gr.mat)}</td><td style="${td}">${M(gr.mod)}</td><td style="${td}">${M(gr.cif)}</td><td style="${td}">${M(gr.total)}</td><td style="${td};${colV(gr.vp)}">${V(gr.vp)}</td><td style="${td};${colV(gr.vc)}">${V(gr.vc)}</td></tr>`;
     gr.filas.forEach(f => {
       const aviso = f.avisos.length ? ` <span title="${pmEsc(f.avisos.join(' · '))}" style="color:var(--red);cursor:help">⚠</span>` : '';
       const nom = (f.o.producto_nombre || (f.p ? f.p.nombre : ''));
       html += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left;padding-left:20px;white-space:normal">${pmEsc(f.o.numero || '')} · ${pmEsc(f.o.producto_cod || '')} · ${pmEsc(nom)}${aviso}</td>` +
         `<td style="${td}">${pmEsc(String(f.o.fecha_terminacion || '').slice(0, 10))}</td><td style="${td}">${U(f.real)}</td>` +
-        `<td style="${td}">${M(f.mat)}</td><td style="${td}">${f.mod === null ? '—' : M(f.mod)}</td><td style="${td}">${f.cif === null ? '—' : M(f.cif)}</td><td style="${td}">${M(f.total)}</td></tr>`;
+        `<td style="${td}">${M(f.mat)}</td><td style="${td}">${f.mod === null ? '—' : M(f.mod)}</td><td style="${td}">${f.cif === null ? '—' : M(f.cif)}</td><td style="${td}">${M(f.total)}</td><td style="${td};${f.vp === null ? '' : colV(f.vp)}">${f.vp === null ? '—' : V(f.vp)}</td><td style="${td};${f.vc === null ? '' : colV(f.vc)}">${f.vc === null ? '—' : V(f.vc)}</td></tr>`;
     });
   });
   html += `<tr style="font-weight:800;border-top:2px solid var(--bdr)"><td style="${td};text-align:left">TOTAL (${filas.length} OP)</td><td style="${td}"></td><td style="${td}">${U(tUds)}</td>` +
-    `<td style="${td}">${M(tMat)}</td><td style="${td}">${M(tMod)}</td><td style="${td}">${M(tCif)}</td><td style="${td}">${M(tTot)}</td></tr>`;
+    `<td style="${td}">${M(tMat)}</td><td style="${td}">${M(tMod)}</td><td style="${td}">${M(tCif)}</td><td style="${td}">${M(tTot)}</td><td style="${td};${colV(tVp)}">${V(tVp)}</td><td style="${td};${colV(tVc)}">${V(tVc)}</td></tr>`;
   html += '</tbody></table></div><div style="font-size:11px;color:var(--cream2);margin:6px 2px 0">Materiales: estándar congelado en la OP al emitirla (receta con merma, sin empaque). MOD y CIF: ruta del producto × tarifas del período elegido, por las unidades producidas; capacidad ociosa y gastos de venta, mercadeo y administración no se cargan. Todo a costo estándar.</div>';
+  if (sinReal.length) html += `<div style="margin:10px 2px"><button class="btn btn-out btn-sm" onclick="cstOcCongelarFaltantes()">🧊 Congelar lo real de las ${sinReal.length} OP sin congelar</button></div>`;
   tabla.innerHTML = html;
+}
+
+// Congela lo real de las OP terminadas del rango que no lo tienen (usa el precio del maestro de hoy). Pide confirmación.
+async function cstOcCongelarFaltantes() {
+  const faltan = _cstOcOrdenes.filter(o => o.real_congelado_en == null);
+  if (!faltan.length) return;
+  if (!confirm('Congelar lo real de ' + faltan.length + ' OP terminadas que no lo tienen.\n\nSe usa el precio del maestro de ingredientes de HOY y la cantidad real registrada (en blanco = la estándar). Al reabrir una OP se borra y se vuelve a congelar al cerrarla.\n\n¿Confirmas?')) return;
+  let n = 0;
+  try {
+    for (const o of faltan) { await opgCongelarReal(o); n++; }
+    pmToast(n + ' OP con lo real congelado ✓');
+  } catch (e) { pmToast('Se congelaron ' + n + ' de ' + faltan.length + ': ' + e.message + ' ¿Corriste sql_op_real_congelado.sql?', 'err', 9000); }
+  await cstOcCargar();
 }
