@@ -263,7 +263,7 @@ async function pvsReporteHTML() {
   _pvsRecalcular();
   const items = _pvsItems();
   if (!_pvsSel || !items.find(i => i.key === _pvsSel)) {
-    const primero = items.find(i => i.recCode && _pvRecPorCodigo(i.recCode) && _pvsFila(i));
+    const primero = items.find(i => i.recCode && _pvRecPorCodigo(i.recCode) && _pvsFila(i)) || items.find(i => i.recCode && _pvRecPorCodigo(i.recCode));
     _pvsSel = primero ? primero.key : '';
   }
   setTimeout(() => { cstPerLlenarSelectId('pvs-periodo', '— Sin períodos —'); pvsActualizar(); }, 0);
@@ -271,7 +271,7 @@ async function pvsReporteHTML() {
   <div class="card no-print" style="margin-bottom:12px">
     <div class="row">
       <div class="col"><label>Producto</label>
-        ${pmPickPanes({ id: 'pvs-sel', items, value: _pvsSel, cb: pvsElegir, recOk: i => i.recCode && _pvRecPorCodigo(i.recCode) && _pvsFila(i) })}
+        ${pmPickPanes({ id: 'pvs-sel', items, value: _pvsSel, cb: pvsElegir, recOk: i => i.recCode && _pvRecPorCodigo(i.recCode) })}
       </div>
       <div class="col" style="flex:2"><label>Período del costo estándar (nómina y tarifas)</label><select id="pvs-periodo" onchange="pvsElegirPer(this.value)"></select></div>
       <div class="col" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
@@ -306,7 +306,7 @@ function _pvsPintarHoja() {
   const out = document.getElementById('pvs-hoja-out');
   if (!out) return;
   const ctx = _pvsCtx(_pvsSel);
-  if (!ctx) { out.innerHTML = '<div class="card">Selecciona un producto con receta ligada y con ruta de elaboración en Costos (Maestros → Tipos de pan/galleta; Costos → Etapas y rutas).</div>'; return; }
+  if (!ctx) { out.innerHTML = '<div class="card">Este producto no tiene receta ligada o no está en el maestro de productos de Costos, o no hay un período de costos elegido (Maestros → Tipos de pan/galleta; Costos → Etapas y rutas).</div>'; return; }
   if (ctx.d.error) {
     out.innerHTML = `<div class="card">${pmEsc(ctx.d.error)}${ctx.d.detalle ? '<ul style="margin:6px 0 0;padding-left:18px;font-size:12px">' + ctx.d.detalle.map(t => `<li>${pmEsc(t)}</li>`).join('') + '</ul>' : ''}</div>`;
     return;
