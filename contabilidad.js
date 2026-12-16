@@ -119,6 +119,8 @@ async function contIvaGuardar(cambio) {
 async function contCargarIva() {
   try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; _cont.cierre = m.cierre_hasta || ''; _cont.snaps = {}; Object.keys(m).forEach(k => { if (k.startsWith('cierre_snap_') && m[k]) { try { _cont.snaps[k.slice(12)] = JSON.parse(m[k]); } catch (e) { /* snapshot ilegible: se ignora */ } } }); }
   catch (e) { _cont.iva = { declara: false, tasa: 13, desde: '' }; }
+  // Cuentas por cobrar (antigüedad): pedidos y recibos vigentes
+  try { _cont.cxc = { peds: (await pmDB.pedidos.listar()) || [], recs: ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado') }; } catch (e) { _cont.cxc = null; }
   // Control de facturación: pedidos que ya son venta (entregado / colocado en recepción / pagado) y no tienen factura.
   // Solo cuenta desde que arrancó la numeración (17 dic 2026): lo anterior no se toca.
   try {
@@ -241,6 +243,10 @@ function contChequeos(asi, ym) {
   res.push({ t: 'Activos = Pasivos + Patrimonio', ok: Math.abs(d2) < 0.5, crit: true, det: Math.abs(d2) < 0.5 ? '' : 'No cuadra por ' + _contM(d2) });
   ['1101', '1102', '1301', '1302', '1303', '1201'].forEach(k => { if (v(k) < -0.5) res.push({ t: 'Saldo contrario a su naturaleza en ' + k + ' ' + (cuentas.find(y => y.codigo === k) || {}).nombre, ok: false, crit: false, det: _contM(v(k)) }); });
   ['2101', '2201', '2202', '2210'].forEach(k => { if (v(k) > 0.5) res.push({ t: 'Pasivo con saldo deudor en ' + k + ' ' + ((cuentas.find(y => y.codigo === k) || {}).nombre || ''), ok: false, crit: false, det: _contM(v(k)) + ' (debería ser anticipo en un activo)' }); });
+  if (typeof _cont.invFis === 'function') {
+    const fis = _cont.invFis(fin), c = v('1301'), dif = c - fis;
+    res.push({ t: 'Materia prima: existencias al estándar = cuenta 1301', ok: Math.abs(dif) < 1, crit: false, det: Math.abs(dif) < 1 ? 'Coinciden (' + _contM(c) + ')' : 'Contabilidad ' + _contM(c) + ' · existencias ' + _contM(fis) + ' · diferencia ' + _contM(dif) + ' (si el mes cruza de trimestre, es el efecto del cambio de estándar; si no, hay un movimiento mal registrado)' });
+  }
   const trans = v('5110') + v('5111');
   res.push({ t: 'Nómina y beneficios en tránsito (5110/5111) en cero', ok: Math.abs(trans) < 0.5, crit: false, det: Math.abs(trans) < 0.5 ? '' : _contM(trans) + ' sin distribuir' });
   // conciliación de costos: la conversión aplicada a producción (5115/5116) contra la real (5105/5106/5109) deja variaciones; deben estar registradas (5118/5119) o explicadas
@@ -302,6 +308,24 @@ async function contReabrirMes() {
   try { await contCfgSet('cierre_hasta', nuevo); await contCfgSet('cierre_snap_' + ym0, ''); _cont.cierre = nuevo; if (_cont.snaps) delete _cont.snaps[ym0]; pmToast('Mes reabierto'); contRender(); } catch (er) { pmToast('No se guardó: ' + er.message, 'err'); }
 }
 // Pantalla «Cierres de mes»: estado de cada mes cerrado, su foto y control de integridad (¿cambió algo del mes después de cerrarlo?)
+// Antigüedad de cuentas por cobrar: pedidos entregados y no pagados (entregado por pagar, colocado en recepción), neto de abonos, por días desde la entrega.
+function contHtmlCxc(asi, nombre) {
+  const d = _cont.cxc; if (!d) return '<div class="card"><div class="ctitle">Cuentas por cobrar</div><div style="font-size:12px;opacity:.75">No pude leer los pedidos (sin conexión). Reintenta al volver la conexión.</div></div>';
+  const corte = _cont.hasta || pmHoy(), ms = x => new Date(String(x).slice(0, 10) + 'T00:00:00').getTime();
+  const abonos = {}; d.recs.forEach(r => { if (r.pedido_id && String(r.fecha || r.created_at || '').slice(0, 10) <= corte) abonos[r.pedido_id] = (abonos[r.pedido_id] || 0) + (parseFloat(r.monto) || 0); });
+  const TR = [['Al día (0–30)', 0, 30], ['31–60', 31, 60], ['61–90', 61, 90], ['Más de 90', 91, 1e9]];
+  const lista = d.peds.filter(p => { const st = String(p.status || '').toLowerCase(); return !p.anulado && pmEstaEntregado(st) && !st.includes('pagado'); })
+    .map(p => { const f = String(p.fecha_entrega || p.fecha || p.created_at || '').slice(0, 10), dias = Math.max(0, Math.floor((ms(corte) - ms(f)) / 864e5)), saldo = (parseFloat(p.total) || 0) - (abonos[p.id] || 0); return { p, f, dias, saldo, t: TR.findIndex(x => dias >= x[1] && dias <= x[2]) }; })
+    .filter(x => x.saldo > 0.5 && x.f && x.f <= corte);
+  const porCli = {}; lista.forEach(x => { const c = x.p.cliente_nom || '(sin cliente)'; const o = porCli[c] = porCli[c] || { n: 0, t: [0, 0, 0, 0], tot: 0 }; o.n++; o.t[x.t] += x.saldo; o.tot += x.saldo; });
+  const tTr = TR.map((_, i) => lista.filter(x => x.t === i).reduce((s, x) => s + x.saldo, 0)), total = tTr.reduce((s, v) => s + v, 0);
+  const cta = contSaldosA(asi, corte)['1201'] || 0, dif = cta - total;
+  const filas = Object.entries(porCli).sort((a, b) => b[1].tot - a[1].tot).map(([c, o]) => `<tr><td class="l">${_contEsc(c)}</td><td>${o.n}</td>${o.t.map(v => `<td>${v ? _contM(v) : ''}</td>`).join('')}<td><b>${_contM(o.tot)}</b></td></tr>`).join('');
+  const det = lista.sort((a, b) => b.dias - a.dias).map(x => `<tr><td class="l">${_contEsc(x.p.numero_pedido || '')}</td><td class="l">${_contEsc(x.p.cliente_nom || '')}</td><td class="l">${_contEsc(x.p.numero_factura || '—')}</td><td class="l">${_contEsc(x.f)}</td><td>${x.dias}</td><td>${_contM(x.saldo)}</td></tr>`).join('');
+  return `<div class="card"><div class="ctitle">Antigüedad de cuentas por cobrar · al ${_contEsc(corte)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cliente</th><th>Pedidos</th>${TR.map(x => `<th>${x[0]}</th>`).join('')}<th>Total</th></tr></thead><tbody>${filas || '<tr><td class="l" colspan="7">Sin saldos por cobrar</td></tr>'}<tr class="tot"><td class="l">Total</td><td>${lista.length}</td>${tTr.map(v => `<td>${_contM(v)}</td>`).join('')}<td>${_contM(total)}</td></tr></tbody></table></div>
+    <div style="font-size:11px;opacity:.75;margin-top:6px">Días contados desde la entrega, neto de abonos. Incluye «Entregado por pagar» y «Colocado en recepción». ${Math.abs(dif) < 0.5 ? '✓ Coincide con la cuenta 1201 Cuentas por cobrar (' + _contM(cta) + ').' : '⚠ La cuenta 1201 marca ' + _contM(cta) + ' y el detalle suma ' + _contM(total) + ' (diferencia ' + _contM(dif) + '): revisa pedidos entregados antes del arranque contable o notas de crédito.'}</div></div>
+    <div class="card"><div class="ctitle">Detalle por pedido</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Pedido</th><th class="l">Cliente</th><th class="l">Factura</th><th class="l">Entrega</th><th>Días</th><th>Saldo</th></tr></thead><tbody>${det || '<tr><td class="l" colspan="6">—</td></tr>'}</tbody></table></div></div>`;
+}
 function contHtmlCie(asi, nombre) {
   const sn = _cont.snaps || {}, meses = Object.keys(sn).sort(), prox = contSiguienteMes();
   const filas = meses.map(ym => {
@@ -363,12 +387,13 @@ function contRenderBal() {
   });
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
-  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button><button class="pill ${_cont.ver === 'cie' ? 'on' : ''}" onclick="contSet('ver','cie')">🔒 Cierres de mes</button></div>`;
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button><button class="pill ${_cont.ver === 'cie' ? 'on' : ''}" onclick="contSet('ver','cie')">🔒 Cierres de mes</button><button class="pill ${_cont.ver === 'cxc' ? 'on' : ''}" onclick="contSet('ver','cxc')">🧾 Cuentas por cobrar</button></div>`;
   const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div><div class="col"><label>Período rápido</label><div><button class="btn btn-sm btn-out" onclick="contPeriodo('mes')">Mes</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ytd')">Año a la fecha</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('todo')">Acumulado</button></div></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
   if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
   else if (_cont.ver === 'aux') cuerpo = contHtmlAux(asi, nombre);
   else if (_cont.ver === 'cie') cuerpo = contHtmlCie(asi, nombre);
+  else if (_cont.ver === 'cxc') cuerpo = contHtmlCxc(asi, nombre);
   else if (_cont.ver === 'pat') cuerpo = contHtmlPat(asi, nombre);
   else if (_cont.ver === 'flu') cuerpo = contHtmlFlu(asi, nombre);
   else if (_cont.ver === 'bal') {
@@ -733,6 +758,20 @@ async function contInventarios() {
   let moContr = 0;
   try { const cs = ((await pmDB.get('cost_colaboradores')) || []).filter(c => c.activo !== false), tot = cs.reduce((a, c) => a + (Number(c.horas_mes) || 0), 0); if (tot > 0) moContr = cs.filter(c => c.nomina_contratada).reduce((a, c) => a + (Number(c.horas_mes) || 0), 0) / tot; }
   catch (e) { console.warn('[contMoContr]', e.message); }
+  // Conciliación de materia prima: existencias físicas (documentos de inventario) valoradas al ESTÁNDAR del trimestre del corte vs. saldo de la 1301.
+  // La 1301 entra y sale siempre a cantidad × estándar de la fecha del movimiento, así que dentro de un trimestre ambas cifras deben coincidir.
+  _cont.invFis = fin => {
+    const ing = {}; (ings || []).forEach(i => { ing[i.id] = i; });
+    const dc = {}; (docs || []).forEach(x => { dc[x.id] = x; });
+    const q = {};
+    (lineas || []).forEach(l => {
+      const x = dc[l.doc_id]; if (!x || x.anulado || String(x.fecha).slice(0, 10) < arr || String(x.fecha).slice(0, 10) > fin || l.item_tipo !== 'ingrediente') return;
+      const sg = x.tipo === 'ajuste' ? 1 : ((typeof INV_TIPOS_DOC !== 'undefined' && INV_TIPOS_DOC[x.tipo]) ? INV_TIPOS_DOC[x.tipo].signo : 0);
+      if (sg) q[l.item_id] = (q[l.item_id] || 0) + sg * (Number(l.cantidad_g) || 0);
+    });
+    const cpgM = i => (i && i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0;
+    return Object.entries(q).reduce((t, [id, g]) => { const i = ing[id]; if (!i) return t; const c = (pidx && typeof pppBuscarPrecio === 'function') ? (pppBuscarPrecio(pidx, i.nombre, String(fin).slice(0, 7), cpgM(i)).cpg || 0) : cpgM(i); return t + g * c; }, 0);
+  };
   const asOP = contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv, convAprob: _cont.convAprob, moContr }, arr);
   asOP.forEach(a => _cont.movs.push(a));
   contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
