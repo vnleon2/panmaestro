@@ -381,6 +381,7 @@ async function pcChgSt(pedId, st) {
   const escritura = (async () => {
     if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(()=>{});
     if (p._sbId) await pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] pcChgSt:', e.message));
+    if (typeof pmFacturarAlEstado === 'function') await pmFacturarAlEstado('com', p, st);
 
     // Crear venta al marcar Pagado / En recepción pagado
     if ((st === 'Pagado' || st === 'En recepción pagado') && prevSt !== st) {

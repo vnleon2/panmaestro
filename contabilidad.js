@@ -119,6 +119,12 @@ async function contIvaGuardar(cambio) {
 async function contCargarIva() {
   try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; _cont.cierre = m.cierre_hasta || ''; _cont.snaps = {}; Object.keys(m).forEach(k => { if (k.startsWith('cierre_snap_') && m[k]) { try { _cont.snaps[k.slice(12)] = JSON.parse(m[k]); } catch (e) { /* snapshot ilegible: se ignora */ } } }); }
   catch (e) { _cont.iva = { declara: false, tasa: 13, desde: '' }; }
+  // Control de facturación: pedidos que ya son venta (entregado / colocado en recepción / pagado) y no tienen factura.
+  // Solo cuenta desde que arrancó la numeración (17 dic 2026): lo anterior no se toca.
+  try {
+    const ps = (await pmDB.get('pedidos', {}, 'id,numero_pedido,status,numero_factura,anulado,created_at')) || [];
+    _cont.sinFactura = ps.filter(p => !p.anulado && !p.numero_factura && String(p.created_at || '').slice(0, 10) >= '2026-12-17' && typeof pvEmiteFactura === 'function' && pvEmiteFactura(p.status)).map(p => p.numero_pedido || p.id);
+  } catch (e) { _cont.sinFactura = null; }
 }
 
 // ── Estados financieros y cierre de mes (etapa 7) ──
@@ -240,6 +246,7 @@ function contChequeos(asi, ym) {
   // conciliación de costos: la conversión aplicada a producción (5115/5116) contra la real (5105/5106/5109) deja variaciones; deben estar registradas (5118/5119) o explicadas
   const aplic = -(v('5115') + v('5116')), real = v('5105') + v('5106') + v('5109') + v('5110') + v('5111'), vr = v('5118') + v('5119');
   res.push({ t: 'Conversión: real − aplicada al estándar', ok: true, crit: false, det: 'Real ' + _contM(real) + ' · aplicada ' + _contM(aplic) + ' · diferencia ' + _contM(real - aplic) + (Math.abs(vr) > 0.5 ? ' (variaciones de carga fabril: ' + _contM(vr) + ')' : '') });
+  if (Array.isArray(_cont.sinFactura)) res.push({ t: 'Ventas con factura emitida', ok: !_cont.sinFactura.length, crit: false, det: _cont.sinFactura.length ? _cont.sinFactura.length + ' pedido(s) vendido(s) sin factura: ' + _cont.sinFactura.slice(0, 5).join(', ') + (_cont.sinFactura.length > 5 ? '…' : '') : '' });
   const pm = asi.filter(a => a.f > fin).length; if (pm) res.push({ t: 'Hay asientos posteriores al mes (se ignoran en este cierre)', ok: true, crit: false, det: pm + ' asientos' });
   return res;
 }

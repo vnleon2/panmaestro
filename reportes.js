@@ -915,17 +915,7 @@ async function repComImprimir(peds, tipo) {
   // la próxima impresión le asignaba un número nuevo — de ahí facturas
   // "cambiando" de número (9/10/11 para el mismo pedido).
   if (esFactura) {
-    for (const p of lista) {
-      if (!p.numFac) {
-        const n   = await _corrSiguiente('factura');
-        p.numFac  = _corrFmt(n, 'FAC-');
-        pmSave('sistema');
-        if (p._sbId && pmDB.disponible()) {
-          try { await pmDB.update('pedidos', p._sbId, { numero_factura: p.numFac }); }
-          catch(e) { console.warn('[repComImprimir] no se pudo guardar numero_factura en Supabase:', e.message); }
-        }
-      }
-    }
+    for (const p of lista) { if (!p.numFac || !p.numCtrl) await _emAsegurarFactura(p, 'com'); }
   }
 
   const CSS = `
@@ -999,6 +989,7 @@ async function repComImprimir(peds, tipo) {
         <div>
           <div class="doc-label">${esFactura ? 'Factura' : 'Nota de entrega'}</div>
           <div class="doc-num">#${docNum}</div>
+          ${esFactura && p.numCtrl ? `<div class="doc-label" style="margin-top:4px">N° de control ${String(p.numCtrl).padStart(8,'0')}</div>` : ''}
         </div>
       </div>
       <div class="meta">
