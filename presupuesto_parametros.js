@@ -117,6 +117,26 @@ function pppBuscarPrecio(idx, nombre, ym, cpgMaestro) {
   return { cpg: Number(cpgMaestro) || 0, origen: 'maestro' };
 }
 
+// ── Precio estándar del trimestre para el costeo ──────────────
+// Regla de Victor (15 dic 2026): el estándar de materiales de un período se valora al precio estándar del trimestre donde
+// empieza (diciembre 2026 = T4 2026; enero a marzo 2027 = T1 2027). Mientras corre pppConPreciosStd, _sbResolveIng entrega
+// cada ingrediente con el precio del trimestre (pres_precio_mp); si el ingrediente no tiene precio ahí ni en trimestres
+// anteriores, queda el del maestro. Fuera de este bloque, todo sigue con el precio del maestro.
+let _pppStdCtx = null;
+function pppStdPrecio(i, nombre) {
+  const c = _pppStdCtx;
+  if (!c || !i || !(Number(i.price) > 0) || !(Number(i.qty) > 0)) return i;
+  const r = pppBuscarPrecio(c.idx, i.nombre || nombre || '', c.ym, Number(i.price) / Number(i.qty));
+  if (r.origen === 'maestro') return i;
+  return Object.assign({}, i, { price: r.cpg * Number(i.qty) });
+}
+function pppConPreciosStd(inicio, fn) {
+  const ym = /^\d{4}-\d{2}/.test(String(inicio || '')) ? String(inicio).slice(0, 7) : null;
+  const prev = _pppStdCtx;
+  _pppStdCtx = ym && _pppIdxPrecios && _pppIdxPrecios.size ? { idx: _pppIdxPrecios, ym } : null;
+  try { return fn(); } finally { _pppStdCtx = prev; }
+}
+
 // Próxima versión de un año (cuenta también las anuladas: el número no se reutiliza)
 function pppSiguienteVersion(revs, anio) {
   return (revs || []).filter(r => Number(r.anio) === Number(anio)).reduce((m, r) => Math.max(m, Number(r.version) || 0), 0) + 1;

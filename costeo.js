@@ -2017,8 +2017,10 @@ function _sbGetIng(nombre) {
 function _sbResolveIng(entry) {
   if (!entry) return null;
   if (entry.ingredientId && _sbIngById && _sbIngById[entry.ingredientId]) {
-    return _sbIngById[entry.ingredientId];
+    const ing = _sbIngById[entry.ingredientId];
+    return typeof pppStdPrecio === 'function' ? pppStdPrecio(ing, '') : ing;
   }
   const name = entry.productName || entry.manualName || '';
-  return _sbGetIng(name) || G.ingredientes[name] || null;
+  const ing = _sbGetIng(name) || G.ingredientes[name] || null;
+  return typeof pppStdPrecio === 'function' ? pppStdPrecio(ing, name) : ing;
 }

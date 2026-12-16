@@ -60,7 +60,12 @@ function cstRepMateriales(p, ruta, cache) {
 }
 
 // Una fila por producto: todo por pieza (el kg se obtiene dividiendo por la masa de la pieza)
+// Los materiales se valoran al precio estándar del trimestre del período (presupuesto_parametros.js › pppConPreciosStd)
 function cstRepCalcular() {
+  const per = typeof _cstPerActual === 'function' ? _cstPerActual() : null;
+  return typeof pppConPreciosStd === 'function' ? pppConPreciosStd(per ? per.inicio : null, _cstRepCalcularBase) : _cstRepCalcularBase();
+}
+function _cstRepCalcularBase() {
   const tas = cstTasActuales();
   const cache = new Map();
   return _cstRutProd.map(p => {
