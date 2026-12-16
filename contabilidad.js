@@ -243,6 +243,10 @@ function contChequeos(asi, ym) {
   res.push({ t: 'Activos = Pasivos + Patrimonio', ok: Math.abs(d2) < 0.5, crit: true, det: Math.abs(d2) < 0.5 ? '' : 'No cuadra por ' + _contM(d2) });
   ['1101', '1102', '1301', '1302', '1303', '1201'].forEach(k => { if (v(k) < -0.5) res.push({ t: 'Saldo contrario a su naturaleza en ' + k + ' ' + (cuentas.find(y => y.codigo === k) || {}).nombre, ok: false, crit: false, det: _contM(v(k)) }); });
   ['2101', '2201', '2202', '2210'].forEach(k => { if (v(k) > 0.5) res.push({ t: 'Pasivo con saldo deudor en ' + k + ' ' + ((cuentas.find(y => y.codigo === k) || {}).nombre || ''), ok: false, crit: false, det: _contM(v(k)) + ' (debería ser anticipo en un activo)' }); });
+  if (typeof _cont.invFis === 'function') {
+    const fis = _cont.invFis(fin), c = v('1301'), dif = c - fis;
+    res.push({ t: 'Materia prima: existencias al estándar = cuenta 1301', ok: Math.abs(dif) < 1, crit: false, det: Math.abs(dif) < 1 ? 'Coinciden (' + _contM(c) + ')' : 'Contabilidad ' + _contM(c) + ' · existencias ' + _contM(fis) + ' · diferencia ' + _contM(dif) + ' (si el mes cruza de trimestre, es el efecto del cambio de estándar; si no, hay un movimiento mal registrado)' });
+  }
   const trans = v('5110') + v('5111');
   res.push({ t: 'Nómina y beneficios en tránsito (5110/5111) en cero', ok: Math.abs(trans) < 0.5, crit: false, det: Math.abs(trans) < 0.5 ? '' : _contM(trans) + ' sin distribuir' });
   // conciliación de costos: la conversión aplicada a producción (5115/5116) contra la real (5105/5106/5109) deja variaciones; deben estar registradas (5118/5119) o explicadas
@@ -716,6 +720,20 @@ async function contInventarios() {
   let moContr = 0;
   try { const cs = ((await pmDB.get('cost_colaboradores')) || []).filter(c => c.activo !== false), tot = cs.reduce((a, c) => a + (Number(c.horas_mes) || 0), 0); if (tot > 0) moContr = cs.filter(c => c.nomina_contratada).reduce((a, c) => a + (Number(c.horas_mes) || 0), 0) / tot; }
   catch (e) { console.warn('[contMoContr]', e.message); }
+  // Conciliación de materia prima: existencias físicas (documentos de inventario) valoradas al ESTÁNDAR del trimestre del corte vs. saldo de la 1301.
+  // La 1301 entra y sale siempre a cantidad × estándar de la fecha del movimiento, así que dentro de un trimestre ambas cifras deben coincidir.
+  _cont.invFis = fin => {
+    const ing = {}; (ings || []).forEach(i => { ing[i.id] = i; });
+    const dc = {}; (docs || []).forEach(x => { dc[x.id] = x; });
+    const q = {};
+    (lineas || []).forEach(l => {
+      const x = dc[l.doc_id]; if (!x || x.anulado || String(x.fecha).slice(0, 10) < arr || String(x.fecha).slice(0, 10) > fin || l.item_tipo !== 'ingrediente') return;
+      const sg = x.tipo === 'ajuste' ? 1 : ((typeof INV_TIPOS_DOC !== 'undefined' && INV_TIPOS_DOC[x.tipo]) ? INV_TIPOS_DOC[x.tipo].signo : 0);
+      if (sg) q[l.item_id] = (q[l.item_id] || 0) + sg * (Number(l.cantidad_g) || 0);
+    });
+    const cpgM = i => (i && i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0;
+    return Object.entries(q).reduce((t, [id, g]) => { const i = ing[id]; if (!i) return t; const c = (pidx && typeof pppBuscarPrecio === 'function') ? (pppBuscarPrecio(pidx, i.nombre, String(fin).slice(0, 7), cpgM(i)).cpg || 0) : cpgM(i); return t + g * c; }, 0);
+  };
   const asOP = contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv, convAprob: _cont.convAprob, moContr }, arr);
   asOP.forEach(a => _cont.movs.push(a));
   contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
