@@ -827,11 +827,6 @@ async function opgCambiarEstado(id, nuevo) {
       if (nuevo === 'terminada' && typeof invConsumoOP === 'function') await invConsumoOP(o);
       else if (estAntes === 'terminada' && typeof invConsumoReversar === 'function') await invConsumoReversar(o);
     } catch (ei) { pmToast('⚠️ ' + o.numero + ' cambió de estatus, pero el inventario no se actualizó: ' + ei.message, 'err', 9000); }
-    // Lo real se congela al cerrar (precio del maestro de hoy, variaciones de precio y de cantidad) y se borra al reabrir
-    try {
-      if (nuevo === 'terminada' && typeof opgCongelarReal === 'function') await opgCongelarReal(o);
-      else if (estAntes === 'terminada' && typeof opgDescongelarReal === 'function') await opgDescongelarReal(o);
-    } catch (er) { pmToast('⚠️ ' + o.numero + ' cambió de estatus, pero lo real no se congeló: ' + er.message + ' ¿Corriste sql_op_real_congelado.sql?', 'err', 9000); }
     if (typeof hjpOPCambio === 'function') { try { hjpOPCambio(o); } catch (_) { /* la hoja se pone al día sola al abrirla */ } }
     opgPintarTabla();
     pmToast(o.numero + ' → ' + OPG_ESTADOS[nuevo]);
