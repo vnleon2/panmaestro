@@ -216,10 +216,11 @@ function contRenderBal() {
   });
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
-  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button></div>`;
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button></div>`;
   const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
   if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
+  else if (_cont.ver === 'aux') cuerpo = contHtmlAux(asi, nombre);
   else if (_cont.ver === 'bal') {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
@@ -232,6 +233,53 @@ function contRenderBal() {
       (lista.map(a => `<tr><td class="l">${_contEsc(a.f)}</td><td class="l">${_contEsc(a.det)}${a.tipo === 'manual' ? ' <span style="font-size:10px;opacity:.6">(manual)</span>' : ''}</td><td class="l">${_contEsc(a.debe)} ${_contEsc(nombre(a.debe))}</td><td class="l">${_contEsc(a.haber)} ${_contEsc(nombre(a.haber))}</td><td>${_contM(a.monto)}</td><td>${a.tipo === 'manual' ? `<button class="btn btn-sm btn-out" onclick="contAsientoAnular('${a.id}')">Anular</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>') + '</tbody></table></div></div>' + contFormManual();
   }
   root.innerHTML = _contEstilo + tabs + filtros + contIvaPanel(per) + cuerpo;
+}
+
+// ── Auxiliar por cuenta (mayor auxiliar): cada asiento que toca una cuenta en un mes o rango, con saldo corrido ──
+// Usa los mismos asientos del Balance de comprobación (ventas, compras, inventarios, manuales…), así que siempre cuadra con él.
+const CONT_NAT_ACREEDORA = ['pasivo', 'patrimonio', 'ingreso'];
+function contAuxMes(ym) { if (!/^\d{4}-\d{2}$/.test(ym || '')) return; _cont.desde = ym + '-01'; _cont.hasta = contFinMes(ym); contRender(); }
+// Puro: { ini, filas:[{f,det,tipo,contra,debe,haber,saldo}], d, h, fin } para una cuenta y período. Saldo en la naturaleza de la cuenta (deudora o acreedora).
+function contAuxCalcular(asi, cta, acreedora, desde, hasta) {
+  const toca = a => a.debe === cta || a.haber === cta;
+  const sg = x => acreedora ? -x : x;
+  const ini = sg(asi.filter(a => a.f < desde && toca(a)).reduce((s, a) => s + (a.debe === cta ? a.monto : 0) - (a.haber === cta ? a.monto : 0), 0));
+  let saldo = ini, d = 0, h = 0;
+  const filas = asi.filter(a => a.f >= desde && a.f <= hasta && toca(a)).map(a => {
+    const esD = a.debe === cta, m = a.monto;
+    if (esD) d += m; else h += m;
+    saldo += sg(esD ? m : -m);
+    return { f: a.f, det: a.det, tipo: a.tipo, contra: esD ? a.haber : a.debe, debe: esD ? m : 0, haber: esD ? 0 : m, saldo };
+  });
+  return { ini, filas, d, h, fin: saldo };
+}
+function contHtmlAux(asi, nombre) {
+  const cods = new Set(_cont.cuentas.map(c => c.codigo)); asi.forEach(a => { cods.add(a.debe); cods.add(a.haber); });
+  const lista = [...cods].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
+  const cta = _cont.auxCta || '';
+  const opts = '<option value="">— elige una cuenta —</option>' + lista.map(c => `<option value="${_contEsc(c)}" ${c === cta ? 'selected' : ''}>${_contEsc(c)} ${_contEsc(nombre(c))}</option>`).join('');
+  const mesVal = (_cont.desde && _cont.hasta === contFinMes(_cont.desde.slice(0, 7)) && _cont.desde.endsWith('-01')) ? _cont.desde.slice(0, 7) : '';
+  const head = `<div class="card"><div class="ctitle">Auxiliar por cuenta</div><div class="row"><div class="col" style="flex:2"><label>Cuenta</label><select onchange="contSet('auxCta',this.value)">${opts}</select></div><div class="col"><label>Mes</label><input type="month" value="${mesVal}" onchange="contAuxMes(this.value)"></div></div><div style="font-size:11px;opacity:.7;margin-top:6px">Elige la cuenta y el mes; también puedes usar «Desde / Hasta» de arriba para otro rango.</div></div>`;
+  if (!cta) return head + '<div class="card" style="opacity:.7">Elige una cuenta para ver cada asiento que la mueve.</div>';
+  const c = _cont.cuentas.find(x => x.codigo === cta);
+  const tipo = c ? c.tipo : contTipoCod(cta);
+  const acre = CONT_NAT_ACREEDORA.includes(tipo) || CONT_ACREEDORAS.includes(cta);
+  const r = contAuxCalcular(asi, cta, acre, _cont.desde, _cont.hasta);
+  const nat = acre ? 'acreedora' : 'deudora';
+  const filas = r.filas.map(x => `<tr><td class="l">${_contEsc(x.f)}</td><td class="l">${_contEsc(x.det)}${x.tipo === 'manual' ? ' <span style="font-size:10px;opacity:.6">(manual)</span>' : ''}</td><td class="l">${_contEsc(x.contra)} ${_contEsc(nombre(x.contra))}</td><td>${x.debe ? _contM(x.debe) : ''}</td><td>${x.haber ? _contM(x.haber) : ''}</td><td>${_contM(x.saldo)}</td></tr>`).join('')
+    || '<tr><td colspan="6" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>';
+  return head + `<div class="card" id="cont-aux-print"><div class="ctitle">${_contEsc(cta)} · ${_contEsc(nombre(cta))}</div>
+    <div style="font-size:12px;opacity:.75;margin-bottom:8px">Período ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)} · cuenta de naturaleza ${nat} · ${r.filas.length} asiento(s)</div>
+    <div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Fecha</th><th class="l">Detalle</th><th class="l">Contrapartida</th><th>Debe</th><th>Haber</th><th>Saldo</th></tr></thead><tbody>
+    <tr><td class="l" colspan="5"><b>Saldo inicial</b></td><td><b>${_contM(r.ini)}</b></td></tr>${filas}
+    <tr class="tot"><td class="l" colspan="3">Totales del período · saldo final</td><td>${_contM(r.d)}</td><td>${_contM(r.h)}</td><td>${_contM(r.fin)}</td></tr></tbody></table></div></div>
+    <div style="margin-top:8px"><button class="btn btn-out" onclick="contAuxImprimir()">🖨️ Imprimir auxiliar</button></div>`;
+}
+function contAuxImprimir() {
+  const el = document.getElementById('cont-aux-print'); if (!el) return;
+  const w = window.open('', '_blank'); if (!w) { pmToast('Permite las ventanas emergentes para imprimir', 'err'); return; }
+  w.document.write('<html><head><meta charset="utf-8"><title>Auxiliar por cuenta</title>' + _contEstilo + '<style>body{font-family:sans-serif;padding:16px}.ctitle{font-size:16px;font-weight:700;margin-bottom:4px}</style></head><body>' + el.innerHTML + '</body></html>');
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
 }
 
 // ── Asientos manuales (cargo/abono entre dos cuentas del plan) ──
