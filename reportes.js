@@ -519,6 +519,7 @@ async function repRender() {
     else if (repCurrentTab === 'facxcli')     html = await repFacturasCliente(mes);
     else if (repCurrentTab === 'nopagados')   html = await repNoPagados();
     else if (repCurrentTab === 'precioventa') html = await pvReporteHTML();
+    else if (repCurrentTab === 'precioventastd') html = await pvsReporteHTML();
     else if (repCurrentTab === 'explosion')   html = await exReporteHTML();
     else if (repCurrentTab === 'control')     html = await rcReporteHTML();
     else if (repCurrentTab === 'pedfechas')   html = await repPedidosFecha();
