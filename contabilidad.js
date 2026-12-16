@@ -146,15 +146,18 @@ function contHtmlER(asi, nombre) {
     <div class="col"><button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ${_contEsc(_cont.hasta.slice(0, 7))}</button> ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Un mes cerrado no admite asientos manuales ni saldos de apertura con fecha dentro de él, salvo que lo reabras. Los asientos automáticos nacen de los documentos (pedidos, recibos, compras), que se anulan desde su propio módulo.</div></div>`;
 }
+// Presentación estándar: un saldo contrario a la naturaleza de la cuenta va entre paréntesis, sin signo menos (₡12 974 → ₡(12 974))
+const _contMp = n => n < -0.5 ? '₡(' + _contM(-n).replace('₡', '') + ')' : _contM(n);
 function contHtmlBG(asi, nombre) {
-  const b = contEstados(asi, _cont.desde, _cont.hasta).bg, fila = x => `<tr><td class="l" style="padding-left:22px">${_contEsc(x.c)} ${_contEsc(nombre(x.c))}</td><td>${_contM(x.v)}</td></tr>`;
-  const tot = (t, v) => `<tr class="tot"><td class="l">${t}</td><td>${_contM(v)}</td></tr>`;
+  const b = contEstados(asi, _cont.desde, _cont.hasta).bg, fila = x => `<tr><td class="l" style="padding-left:22px">${_contEsc(x.c)} ${_contEsc(nombre(x.c))}</td><td>${_contMp(x.v)}</td></tr>`;
+  const tot = (t, v) => `<tr class="tot"><td class="l">${t}</td><td>${_contMp(v)}</td></tr>`;
   const dif = b.tA - (b.tP + b.tPat + b.util);
   return `<div class="card"><div class="ctitle">Balance general al ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
     <tr><td class="l" colspan="2"><b>Activos</b></td></tr>${b.act.map(fila).join('')}${tot('Total activos', b.tA)}
     <tr><td class="l" colspan="2"><b>Pasivos</b></td></tr>${b.pas.map(fila).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin deudas</td></tr>'}${tot('Total pasivos', b.tP)}
-    <tr><td class="l" colspan="2"><b>Patrimonio</b></td></tr>${b.pat.map(fila).join('')}<tr><td class="l" style="padding-left:22px">Utilidad del ejercicio (acumulada)</td><td>${_contM(b.util)}</td></tr>${tot('Total patrimonio', b.tPat + b.util)}
-    ${tot('Pasivos + patrimonio', b.tP + b.tPat + b.util)}</tbody></table></div>
+    <tr><td class="l" colspan="2"><b>Patrimonio</b></td></tr>${b.pat.map(fila).join('')}<tr><td class="l" style="padding-left:22px">Utilidad del ejercicio (acumulada)</td><td>${_contMp(b.util)}</td></tr>${tot('Total patrimonio', b.tPat + b.util)}
+    ${tot('Pasivos + patrimonio', b.tP + b.tPat + b.util)}
+    <tr><td class="l" style="opacity:.75">Comprobación: activos − pasivos = patrimonio</td><td style="opacity:.75">${_contMp(b.tA)} − ${_contMp(b.tP)} = ${_contMp(b.tA - b.tP)}</td></tr></tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(dif) < 0.5 ? '✓ Activos = Pasivos + Patrimonio: el balance cuadra.' : '⚠ No cuadra por ' + _contM(dif) + '.'} El inventario aparece a costo estándar (materiales; el producto terminado incluye la mano de obra y la carga fabril aplicadas) y los equipos a valor de compra menos la depreciación acumulada.</div></div>`;
 }
 async function contCfgSet(clave, valor) {
