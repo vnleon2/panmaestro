@@ -184,6 +184,34 @@ function contHtmlBG(asi, nombre) {
     <tr><td class="l" style="opacity:.75">Comprobación: activos − pasivos = patrimonio</td><td style="opacity:.75">${_contMp(b.tA)} − ${_contMp(b.tP)} = ${_contMp(b.tA - b.tP)}</td></tr></tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(dif) < 0.5 ? '✓ Activos = Pasivos + Patrimonio: el balance cuadra.' : '⚠ No cuadra por ' + _contM(dif) + '.'} El inventario aparece a costo estándar (materiales; el producto terminado incluye la mano de obra y la carga fabril aplicadas) y los equipos a valor de compra menos la depreciación acumulada.</div></div>`;
 }
+
+// ── Estado de cambios en el patrimonio y Flujo de efectivo (estándar) ──
+function contHtmlPat(asi, nombre) {
+  const d = _cont.desde, h = _cont.hasta, ant = asi.filter(a => a.f < d), per = asi.filter(a => a.f >= d && a.f <= h), todos = asi.filter(a => a.f <= h);
+  const cap = l => -contSaldoD(l, '3101') - contSaldoD(l, '3301') - contSaldoD(l, '3302');
+  const util = l => l.reduce((s, a) => { const t = contTipoCod(a.debe), u = contTipoCod(a.haber); return s + (['ingreso', 'costo', 'gasto'].includes(u) ? a.monto : 0) - (['ingreso', 'costo', 'gasto'].includes(t) ? a.monto : 0); }, 0);
+  const ini = cap(ant) + util(ant) + contSaldoD(ant, '3201') * -1, aportes = -contSaldoD(per, '3101'), ut = util(per), ret = contSaldoD(per, '3201'), fin = ini + aportes + ut - ret;
+  const bgFin = (() => { const b = contEstados(asi, d, h).bg; return b.tPat + b.util; })();
+  const r = (t, v, b) => `<tr${b ? ' class="tot"' : ''}><td class="l">${t}</td><td>${_contMp(v)}</td></tr>`;
+  return `<div class="card"><div class="ctitle">Estado de cambios en el patrimonio · ${_contEsc(d)} a ${_contEsc(h)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
+    ${r('Patrimonio al inicio del período', ini, 1)}${r('+ Aportes de capital (3101)', aportes)}${r('+ Utilidad (pérdida) del período', ut)}${r('− Retiros del propietario (3201)', -ret)}${r('Patrimonio al final del período', fin, 1)}</tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(fin - bgFin) < 0.5 ? '✓ Coincide con el patrimonio del Balance general.' : '⚠ Difiere del Balance general por ' + _contM(fin - bgFin) + '.'}</div></div>`;
+}
+// Flujo de efectivo (método directo): cada asiento que toca Caja (1101) o Bancos (1102) se clasifica por su contrapartida
+function contHtmlFlu(asi, nombre) {
+  const d = _cont.desde, h = _cont.hasta, esC = c => c === '1101' || c === '1102', ant = asi.filter(a => a.f < d), per = asi.filter(a => a.f >= d && a.f <= h);
+  const sal = l => l.reduce((s, a) => s + (esC(a.debe) ? a.monto : 0) - (esC(a.haber) ? a.monto : 0), 0);
+  const grupo = c => /^(15)/.test(c) ? 'Inversión' : /^(3|25)/.test(c) ? 'Financiamiento' : 'Operación';
+  const g = { 'Operación': { e: {}, s: {} }, 'Inversión': { e: {}, s: {} }, 'Financiamiento': { e: {}, s: {} } };
+  per.forEach(a => { if (esC(a.debe) === esC(a.haber)) return; const e = esC(a.debe), otra = e ? a.haber : a.debe, k = otra + ' ' + nombre(otra), t = g[grupo(otra)][e ? 'e' : 's']; t[k] = (t[k] || 0) + a.monto; });
+  const sum = o => Object.values(o).reduce((s, v) => s + v, 0), filas = o => Object.entries(o).sort().map(([k, v]) => `<tr><td class="l" style="padding-left:22px">${_contEsc(k)}</td><td>${_contM(v)}</td></tr>`).join('');
+  let neto = 0, html = '';
+  Object.keys(g).forEach(k => { const e = sum(g[k].e), s = sum(g[k].s); neto += e - s; html += `<tr><td class="l" colspan="2"><b>Actividades de ${k.toLowerCase() === 'operación' ? 'operación' : k.toLowerCase()}</b></td></tr>${Object.keys(g[k].e).length ? '<tr><td class="l" style="padding-left:12px;opacity:.7" colspan="2">Entradas</td></tr>' + filas(g[k].e) : ''}${Object.keys(g[k].s).length ? '<tr><td class="l" style="padding-left:12px;opacity:.7" colspan="2">Salidas</td></tr>' + filas(g[k].s).replace(/<td>/g, '<td>(').replace(/<\/td><\/tr>/g, ')</td></tr>') : ''}<tr class="tot"><td class="l">Flujo neto de ${k.toLowerCase()}</td><td>${_contMp(e - s)}</td></tr>`; });
+  const ini = sal(ant), fin = ini + neto, bal = sal(asi.filter(a => a.f <= h));
+  return `<div class="card"><div class="ctitle">Flujo de efectivo · ${_contEsc(d)} a ${_contEsc(h)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>${html}
+    <tr class="tot"><td class="l">Variación neta del efectivo</td><td>${_contMp(neto)}</td></tr><tr><td class="l">Efectivo al inicio (1101 + 1102)</td><td>${_contMp(ini)}</td></tr><tr class="tot"><td class="l">Efectivo al final</td><td>${_contMp(fin)}</td></tr></tbody></table></div>
+    <div style="font-size:11px;opacity:.7;margin-top:6px">${Math.abs(fin - bal) < 0.5 ? '✓ Coincide con Caja + Bancos del Balance general.' : '⚠ Difiere del Balance general por ' + _contM(fin - bal) + '.'}</div></div>`;
+}
 async function contCfgSet(clave, valor) {
   const ex = (await pmDB.get('cont_config')) || [], r = ex.find(x => x.clave === clave);
   if (r) await pmDB.update('cont_config', r.id, { valor }); else await pmDB.insert('cont_config', { clave, valor }, false);
@@ -243,11 +271,13 @@ function contRenderBal() {
   });
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
-  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button></div>`;
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button></div>`;
   const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
   if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
   else if (_cont.ver === 'aux') cuerpo = contHtmlAux(asi, nombre);
+  else if (_cont.ver === 'pat') cuerpo = contHtmlPat(asi, nombre);
+  else if (_cont.ver === 'flu') cuerpo = contHtmlFlu(asi, nombre);
   else if (_cont.ver === 'bal') {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
@@ -476,7 +506,14 @@ function contInvAsientos(d, arranque) {
       if (real > std) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '5107', haber: cj, monto: R(real - std) });
       else if (std > real) out.push({ f, tipo: 'directo', det: 'Variación de precio · ' + det, debe: '1301', haber: '5107', monto: R(std - real) });
     } else if (x.tipo === 'devolucion') {
-      const v = ls.reduce((s, l) => s + lineasVal(l, f), 0); if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución a proveedor ' + x.numero, debe: '5107', haber: '1301', monto: R(v) });
+      // lo devuelto vuelve en dinero (Debe caja·banco) por lo realmente pagado; el inventario baja al estándar; la diferencia es variación de precio
+      const v = ls.reduce((s, l) => s + lineasVal(l, f), 0), real = ls.reduce((s, l) => s + (Number(l.costo_real_total) || 0), 0), cj = cajaDe(x), dt = 'Devolución a proveedor ' + x.numero;
+      if (v > 0 || real > 0) {
+        const cobro = real > 0 ? real : v;   // sin monto real registrado, se asume devuelto al estándar
+        out.push({ f, tipo: 'directo', det: dt, debe: cj, haber: '1301', monto: R(Math.min(cobro, v || cobro)) });
+        if (cobro > v && v > 0) out.push({ f, tipo: 'directo', det: dt + ' · variación de precio', debe: cj, haber: '5107', monto: R(cobro - v) });
+        else if (v > cobro) out.push({ f, tipo: 'directo', det: dt + ' · variación de precio', debe: '5107', haber: '1301', monto: R(v - cobro) });
+      }
     } else if (x.tipo === 'consumo') {
       const v = ls.reduce((s, l) => s + lineasVal(l, f), 0);
       if (v > 0) { out.push({ f, tipo: 'directo', det: 'Consumo ' + (x.origen_ref || x.numero), debe: '1302', haber: '1301', monto: R(v) }); consumoOP[x.origen_ref] = (consumoOP[x.origen_ref] || 0) + v; }
