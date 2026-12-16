@@ -553,8 +553,10 @@ function pmFechaProd(p) {
 function pmEstaPagado(status) {
   return String(status || '').toLowerCase().includes('pagado');
 }
+// «Colocado en recepción» = entregado y no pagado (regla de Victor, 16 dic 2026): cuenta como entregado igual que «Entregado por pagar»
 function pmEstaEntregado(status) {
-  return String(status || '').toLowerCase().includes('entregado');
+  const s = String(status || '').toLowerCase();
+  return s.includes('entregado') || s.includes('colocado en recepción');
 }
 // ¿Al pedido le falta producir? (regla de Victor, 6 dic 2026)
 // Entra al programa semanal y a "por producir" si su estado es Pedido, En proceso,

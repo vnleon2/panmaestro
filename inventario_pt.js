@@ -45,9 +45,9 @@ async function invCargarAuto() {
   });
 
   // Pedidos vendidos → restan
-  // El pan sale de la bodega cuando el pedido se entrega o se paga: genera_venta + «Entregado por pagar» (aunque aún no esté cobrado)
+  // El pan sale de la bodega cuando el pedido se entrega o se paga: genera_venta + «Entregado por pagar» y «Colocado en recepción» (aunque aún no esté cobrado)
   const _norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-  const vende = new Set((estados || []).filter(e => e.genera_venta || _norm(e.nombre) === 'entregado por pagar').map(e => e.nombre));
+  const vende = new Set((estados || []).filter(e => e.genera_venta || ['entregado por pagar', 'colocado en recepcion'].includes(_norm(e.nombre))).map(e => e.nombre));
   const pedidos = {}; (peds || []).filter(p => vende.has(p.status) && !p.anulado).forEach(p => { pedidos[p.id] = p; });
   const prodId = {}; _inv.prods.forEach(p => { prodId[p.id] = p; });
   (lins || []).forEach(l => {

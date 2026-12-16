@@ -486,7 +486,7 @@ async function contDevengar() {
   peds.forEach(p => {
     if (p.anulado) return;
     const st = String(p.status || '').toLowerCase();
-    if (!(st.includes('entregado') || st.includes('pagado'))) return;   // aún sin entregar: no es venta
+    if (!(pmEstaEntregado(st) || st.includes('pagado'))) return;   // aún sin entregar: no es venta
     const vs = vPor[p.id] || [];
     const pago = vs.map(v => String(v.fecha_pago || '').slice(0, 10)).filter(Boolean).sort()[0];
     if (pago && pago < CONT_ARRANQUE) return;   // se cobró antes de que arrancara la contabilidad
@@ -606,7 +606,7 @@ function contInvAsientos(d, arranque) {
   const linPor = {}; (d.lins || []).forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
   (d.peds || []).forEach(p => {
     if (p.anulado) return;
-    const st = String(p.status || '').toLowerCase(); if (!(st.includes('entregado') || st.includes('pagado'))) return;
+    const st = String(p.status || '').toLowerCase(); if (!(pmEstaEntregado(st) || st.includes('pagado'))) return;
     const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10); if (f < arranque) return;
     let cv = 0, cd = 0, kv = 0, kd = 0;   // materiales y conversión (vendido / donado), a cantidad real × estándar
     (linPor[p.id] || []).forEach(l => { const pr = prod[l.producto_id]; if (!pr) return; const q = Number(l.cantidad) || 1, v = costoUn(pr.codigo, f) * q, k = costoUn(pr.codigo, f, 'k') * q; if (l.donacion) { cd += v; kd += k; } else { cv += v; kv += k; } });
