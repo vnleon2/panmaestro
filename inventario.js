@@ -449,7 +449,7 @@ function _invHtmlEx() {
   const filaHtml = s => {
     const val = s.g * s.cpg; if (val) total += val;
     const cC = esPT ? (s.cpg ? cstMoney(s.cpg, 2) + ' /ud' : '—') : (s.cpg ? cstMoney(s.cpg * 1000, 2) + ' /kg' : '—');
-    return `<tr><td class="l">${pmEsc(s.cod)}</td><td class="l">${pmEsc(s.nombre)}</td><td class="${s.g < -0.0001 ? 'inv-neg' : ''}">${_invQ(e.bodega, s.g)}</td>${conCosto ? `<td>${cC}</td><td>${s.cpg ? cstMoney(val, 0) : '—'}</td>` : ''}</tr>`;
+    return `<tr><td class="l">${pmEsc(s.cod)}</td><td class="l">${pmEsc(s.nombre)}</td><td class="${s.g < -0.0001 ? 'inv-neg' : ''}">${_invQ(e.bodega, s.g)}${esPT && (_inv.reservado || {})[s.item] ? `<div style="font-size:10px;opacity:.75">reservado ${_invQ(e.bodega, _inv.reservado[s.item])} · disponible ${_invQ(e.bodega, s.g - _inv.reservado[s.item])}</div>` : ''}</td>${conCosto ? `<td>${cC}</td><td>${s.cpg ? cstMoney(val, 0) : '—'}</td>` : ''}</tr>`;
   };
   let body = '';
   if (esPT) {

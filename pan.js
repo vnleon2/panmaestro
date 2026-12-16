@@ -614,7 +614,7 @@ async function ppChgStatus(id, st) {
 function ppDesbloquear(id) {
   const p = G.pedidosPan.find(x=>x.id===id);
   if (!p) return;
-  if (pvPagadoNoEdita(p)) return;
+  if (pvEsVenta(p.status)) { pvAvisoPagado(); return; }   // por entregar sí se puede regresar (libera la reserva)
   const estados = G.estados||[];
   const prevSt = estados.length > 1 ? estados[estados.length-2] : estados[0];
   if (prevSt) {
@@ -635,7 +635,7 @@ function ppDesbloquear(id) {
 function pgDesbloquear(id) {
   const p = G.pedidosGalletas.find(x=>x.id===id);
   if (!p) return;
-  if (pvPagadoNoEdita(p)) return;
+  if (pvEsVenta(p.status)) { pvAvisoPagado(); return; }   // por entregar sí se puede regresar (libera la reserva)
   const estados = G.estados||[];
   const prevSt = estados.length > 1 ? estados[estados.length-2] : estados[0];
   if (prevSt) {

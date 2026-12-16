@@ -60,6 +60,11 @@ async function invCargarAuto() {
     movs.push({ fecha: f, num: ped.numero_pedido || 'Pedido', doc: 'venta', itemTipo: 'producto', item: l.producto_id, key: 'producto:' + l.producto_id, bodega: bpt.id, mov: 'venta', g: -q, nota: ped.cliente_nom || '' });
   });
 
+  // Reservado: pan de pedidos «Por entregar» (producido, aún no despachado). NO cambia la existencia: solo dice cuánto de ella ya tiene dueño.
+  _inv.reservado = {};
+  const pedRes = {}; (peds || []).filter(p => !p.anulado && String(p.status || '').toLowerCase().includes('por entregar')).forEach(p => { pedRes[p.id] = p; });
+  (lins || []).forEach(l => { if (!pedRes[l.pedido_id] || !prodId[l.producto_id] || (prodId[l.producto_id].peso || 0) <= 5) return; const q = Number(l.cantidad) || 0; if (q > 0) _inv.reservado[l.producto_id] = (_inv.reservado[l.producto_id] || 0) + q; });
+
   // Devoluciones / reversos de venta → SUMAN a la bodega 03 «devoluciones en planta» (no a la 02)
   const bdev = _inv.bodegas.find(b => b.activo && String(b.codigo) === '03' && _invTipo(b).comportamiento === 'terminados');
   if (bdev) {

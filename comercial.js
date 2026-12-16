@@ -754,7 +754,7 @@ async function pcNcEmitir() {
   if (_pcNcOcupado) return;
   const p = G.pedidosCom.find(x => String(x.id) === String(document.getElementById('nc-ped').value));
   if (!p) return;
-  if (pvPagadoNoEdita(p)) return;
+  if (pmEstaPagado(p.status)) { pvAvisoPagado(); return; }   // la nota de crédito de un pedido ENTREGADO por pagar sí se emite; la de uno pagado va por «Reversar venta»
   const { items, total, errores } = _pcNcLeer(p);
   if (errores.length) { pmToast(errores[0], 'err', 5000); return; }
   if (!items.length) { pmToast('Escribe cuánto acreditar en al menos una línea', 'err'); return; }
