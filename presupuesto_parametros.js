@@ -698,6 +698,26 @@ function _pppHtmlCmp() {
 }
 
 // ── 2. Precios por trimestre ─────────────────────────────────
+// ── Candado del estándar por trimestre (regla de Victor, 16 dic 2026) ───────────────────────────
+// El estándar no cambia con efecto retroactivo: los precios de un trimestre solo se modifican en el MES CABECERA del trimestre
+// (ene, abr, jul, oct) y estando en ese mes calendario, con motivo (business review). Un trimestre aún SIN precios se puede
+// fijar por primera vez mientras no haya empezado. Fuera de eso, no. Los cambios reales de precio se ven como variación en las compras.
+// Devuelve '' si se puede, o el motivo del bloqueo. Puro.
+function pppTriBloqueo(anio, tri, hoyYm, tienePrecios) {
+  const cab = anio + '-' + String(tri * 3 - 2).padStart(2, '0'), mes = String(hoyYm).slice(0, 7);
+  if (mes === cab) return '';
+  if (!tienePrecios && cab > mes) return '';
+  const nm = ['', 'enero', '', '', 'abril', '', '', 'julio', '', '', 'octubre', '', ''][tri * 3 - 2];
+  return 'El estándar de T' + tri + ' ' + anio + ' no se cambia con efecto retroactivo: solo se modifica en ' + nm + ' ' + anio + ' (mes cabecera del trimestre), mediante una budget review. Hoy es ' + mes + '. Las alzas reales de precio se ven como variación en las compras.';
+}
+function _pppBloqueo() {
+  return pppTriBloqueo(_pppAnio, _pppTri, pmHoy(), _pppPrecios.some(r => Number(r.anio) === _pppAnio && Number(r.trimestre) === _pppTri));
+}
+// Deja constancia de la business review (quién, cuándo, por qué y qué cambió) en cont_config; no se borra.
+async function _pppBitacora(motivo, cambios) {
+  try { await pmDB.insert('cont_config', { clave: 'bitacora_std_' + Date.now(), valor: JSON.stringify({ ts: new Date().toISOString(), anio: _pppAnio, tri: _pppTri, motivo, cambios }) }, false); }
+  catch (e) { console.warn('[bitácora std]', e.message); }
+}
 function _pppFilaPre(nombre, anio, tri) {
   return _pppPrecios.find(r => r.ingrediente === nombre && Number(r.anio) === anio && Number(r.trimestre) === tri) || null;
 }
@@ -727,6 +747,7 @@ function _pppHtmlPre() {
         <button class="btn btn-out btn-sm" onclick="pppTraerMaestro()">⬇ Traer precios del maestro a T${_pppTri}</button>
         <button class="btn btn-out btn-sm" onclick="pppRellenar('anterior')">Rellenar vacíos con T${ant.tri} ${ant.anio}</button>
         <button class="btn btn-gold btn-sm" onclick="pppGuardarPrecios()">Guardar T${_pppTri}</button></div>
+      ${_pppBloqueo() ? `<div style="font-size:12px;padding:8px 10px;margin-bottom:8px;border:1px solid var(--bdr);border-radius:8px">🔒 ${pmEsc(_pppBloqueo())}</div>` : ''}
       <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">El precio del trimestre es el estándar (presupuesto y variaciones de compra) y solo cambia aquí; el maestro de ingredientes sigue siendo el precio vigente para lo demás. El precio se fija una vez por trimestre: «precio» es lo que cuestan «cantidad» gramos (como en el maestro de ingredientes). Compras de materiales valora cada mes con el precio de su trimestre; si no hay, usa el último trimestre fijado y, si no, el precio actual del maestro. Las columnas ₡/kg son solo de lectura.</div>
       <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:1px solid var(--bdr)">
         <th style="${th};text-align:left">Materia prima</th><th style="${th}">₡/kg maestro</th><th style="${th}">₡/kg T${ant.tri} ${ant.anio}</th>
@@ -748,6 +769,7 @@ function pppRellenar(modo) {
 // Acto voluntario: toma los precios que hay HOY en el maestro de ingredientes y los fija como estándar del trimestre
 // elegido (año y trimestre en pantalla). Pide confirmación; si el trimestre ya tenía precios, los reemplaza.
 async function pppTraerMaestro() {
+  { const b = _pppBloqueo(); if (b) { pmToast(b, 'err', 9000); return; } }
   const lista = _pppIngs().filter(g => g.price > 0 && g.qty > 0);
   if (!lista.length) { pmToast('El maestro de ingredientes no tiene precios', 'err'); return; }
   const ya = lista.map(g => _pppFilaPre(g.nombre, _pppAnio, _pppTri)).filter(Boolean);
@@ -766,6 +788,17 @@ async function pppTraerMaestro() {
 async function pppGuardarPrecios() {
   const ings = _pppIngs();
   let n = 0;
+  const b = _pppBloqueo(); if (b) { pmToast(b, 'err', 9000); return; }
+  const cambios = [];
+  ings.forEach((g, i) => {
+    const pr = parseFloat((document.getElementById('ppp-pr-' + i) || {}).value), ex = _pppFilaPre(g.nombre, _pppAnio, _pppTri);
+    if (pr > 0 ? (!ex || Number(ex.precio) !== pr) : !!ex) cambios.push({ ing: g.nombre, antes: ex ? Number(ex.precio) : null, despues: pr > 0 ? pr : null });
+  });
+  let motivo = '';
+  if (cambios.some(c => c.antes !== null)) {   // cambia un estándar ya fijado: es una budget review y lleva motivo
+    motivo = (prompt('Cambio de estándar de T' + _pppTri + ' ' + _pppAnio + ' (' + cambios.filter(c => c.antes !== null).length + ' precio(s) ya fijados).\nMotivo de la budget review (obligatorio):') || '').trim();
+    if (!motivo) { pmToast('Sin motivo no se cambia un estándar ya fijado', 'err'); return; }
+  }
   try {
     for (let i = 0; i < ings.length; i++) {
       const pr = parseFloat((document.getElementById('ppp-pr-' + i) || {}).value);
@@ -777,6 +810,7 @@ async function pppGuardarPrecios() {
         else { await pmDB.insert('pres_precio_mp', { ingrediente: ings[i].nombre, anio: _pppAnio, trimestre: _pppTri, precio: pr, qty: qt }); n++; }
       } else if (ex) { await pmDB.hardDelete('pres_precio_mp', ex.id); n++; }
     }
+    if (n && cambios.length) await _pppBitacora(motivo || 'Fijación inicial del trimestre', cambios);
     pmToast(n ? 'Precios de T' + _pppTri + ' guardados (' + n + ' cambio' + (n === 1 ? '' : 's') + ') ✓' : 'No hay cambios');
     await pppCargarTodo(); pppRender();
   } catch (e) { pmToast('No se pudo guardar: ' + e.message, 'err'); }
