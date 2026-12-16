@@ -78,12 +78,15 @@ async function invInit(modo) {
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   if (root && !_inv.cargado) root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
   try {
-    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel, ubis] = await Promise.all([
+    const [tipos, bodegas, docs, lineas, ings, prods, cats, rel, ubis, pres] = await Promise.all([
       pmDB.get('inv_tipos_bodega'), pmDB.get('inv_bodegas'), _invTodo('inv_docs'), _invTodo('inv_lineas'),
       pmDB.get('ingredientes'), pmDB.get('productos_terminados'), pmDB.get('categorias'), pmDB.get('producto_categoria'),
       pmDB.get('inv_ubicaciones').catch(() => []),   // maestro de ubicaciones (previsión, aún sin uso)
+      // precios estándar de materia prima fijados por trimestre (los mismos que usa Contabilidad)
+      (typeof _cajTodo === 'function' ? _cajTodo('pres_precio_mp', 'anio') : pmDB.get('pres_precio_mp')).catch(() => []),
     ]);
     _inv.ubis = ubis || [];
+    _inv.pidx = (typeof pppIndexarPrecios === 'function') ? pppIndexarPrecios(pres || []) : null;
     _inv.tipos = tipos || []; _inv.bodegas = bodegas || []; _inv.docs = docs || []; _inv.lineas = lineas || [];
     _inv.ings = (ings || []).map(i => ({ id: i.id, cod: i.codigo || '', nombre: i.nombre || '', activo: i.activo !== false,
       cpg: i.qty_base > 0 && i.precio_ref > 0 ? i.precio_ref / i.qty_base : 0 }));
@@ -115,9 +118,13 @@ function _invEsPT(bodegaId) { const b = _invById(_inv.bodegas, bodegaId); return
 function _invItemsDe(bodegaId) {
   return _invEsPT(bodegaId) ? _inv.prods.map(p => ({ k: 'producto:' + p.id, ...p })) : _inv.ings.map(i => ({ k: 'ingrediente:' + i.id, ...i }));
 }
-function _invNombreItem(tipo, id) {
+// Ingredientes: se valoran al ESTÁNDAR del trimestre de `mes` (AAAA-MM), igual que Contabilidad (precio fijado en el presupuesto aprobado);
+// si el trimestre no tiene precio, el último anterior y, si tampoco, el del maestro. El precio vivo del maestro no mueve el estándar:
+// sus cambios aparecen como variación de precio en las compras.
+function _invNombreItem(tipo, id, mes) {
   const it = tipo === 'producto' ? _invById(_inv.prods, id) : _invById(_inv.ings, id);
-  return it ? { cod: it.cod, nombre: it.nombre, cpg: tipo === 'producto' ? ((_inv.ptCosto || {})[id] || 0) : (it.cpg || 0) } : { cod: '', nombre: '(maestro sin ese ítem)', cpg: 0 };
+  const stdIng = i => (mes && _inv.pidx && typeof pppBuscarPrecio === 'function') ? (pppBuscarPrecio(_inv.pidx, i.nombre, String(mes).slice(0, 7), i.cpg || 0).cpg || 0) : (i.cpg || 0);
+  return it ? { cod: it.cod, nombre: it.nombre, cpg: tipo === 'producto' ? ((_inv.ptCosto || {})[id] || 0) : stdIng(it) } : { cod: '', nombre: '(maestro sin ese ítem)', cpg: 0 };
 }
 
 // ── Movimientos (puro): todo documento no anulado ───────────
@@ -445,7 +452,7 @@ function _invHtmlEx() {
   const movs = _invMovs().filter(m => m.bodega === e.bodega && m.fecha <= e.corte);
   const sal = {}; movs.forEach(m => { sal[m.key] = sal[m.key] || { itemTipo: m.itemTipo, item: m.item, g: 0 }; sal[m.key].g += m.g; });
   const q = _invNorm(e.q);
-  let filas = Object.values(sal).map(s => Object.assign({}, s, _invNombreItem(s.itemTipo, s.item))).filter(s => (!e.soloSaldo || Math.abs(s.g) > 0.0001) && (!q || _invNorm(s.cod + ' ' + s.nombre).includes(q)));
+  let filas = Object.values(sal).map(s => Object.assign({}, s, _invNombreItem(s.itemTipo, s.item, e.corte))).filter(s => (!e.soloSaldo || Math.abs(s.g) > 0.0001) && (!q || _invNorm(s.cod + ' ' + s.nombre).includes(q)));
   let h = `<div class="card"><div class="ctitle">Existencias al corte</div><div class="row">` +
     `<div class="col"><label>Bodega</label>${_invBodSel('inv-e-b', e.bodega, "invEx('bodega',this.value)")}</div>` +
     `<div class="col"><label>Corte (hasta)</label><input type="date" value="${e.corte}" onchange="invEx('corte',this.value)"></div>` +
@@ -488,7 +495,7 @@ function _invHtmlKx() {
     x.fin += m.g;
   });
   const q = _invNorm(k.q);
-  const filas = Object.entries(r).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
+  const filas = Object.entries(r).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item, k.hasta))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
   const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['devventa', 'Devoluciones de venta'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
     [['compra', 'Compras'], ['devolucion', 'Devoluciones'], ['consumo', 'Consumo OP'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']];
   const c = (v, neg) => `<td class="${neg && v < -0.0001 ? 'inv-neg' : ''}">${Math.abs(v) < 0.0001 ? '—' : _invN(v)}</td>`;
@@ -506,7 +513,7 @@ function _invHtmlKx() {
   if (k.item) {
     const mv = _invMovs().filter(m => m.bodega === k.bodega && m.key === k.item && m.fecha <= k.hasta).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.num.localeCompare(b.num));
     let acum = 0; const ini = mv.filter(m => m.fecha < k.desde).reduce((a, m) => a + m.g, 0); acum = ini;
-    const it = _invNombreItem(k.item.split(':')[0], k.item.split(':')[1]);
+    const it = _invNombreItem(k.item.split(':')[0], k.item.split(':')[1], k.hasta);
     h += `<div class="card"><div class="ctitle">Movimientos de ${pmEsc(it.cod)} · ${pmEsc(it.nombre)}</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Fecha</th><th class="l">Documento</th><th class="l">Detalle</th><th>Entra / sale</th><th>Saldo</th></tr></thead><tbody>` +
       `<tr><td class="l" colspan="3">Saldo inicial al ${pmEsc(k.desde)}</td><td></td><td>${_invQ(k.bodega, ini)}</td></tr>`;
     mv.filter(m => m.fecha >= k.desde).forEach(m => {
