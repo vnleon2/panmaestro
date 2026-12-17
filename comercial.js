@@ -811,16 +811,9 @@ async function pcNcAnular(pedId, ncId) {
   } catch (e) { pmToast('No se pudo anular: ' + e.message, 'err', 5000); }
 }
 
-function pcNcImprimir(pedId, ncId) {
-  const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
-  const n = p && (p.ncs || []).find(x => String(x.id) === String(ncId));
-  if (!n) return;
-  const win = window.open('', '_blank');
-  if (!win) { pmToast('El navegador bloqueó la ventana de impresión: permite ventanas emergentes', 'err', 5000); return; }
-  const mon = v => '₡' + Math.round(Number(v) || 0).toLocaleString('es-CR');
-  const fecha = (() => { const d = new Date(String(n.fecha).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? String(n.fecha || '') : d.toLocaleDateString('es-CR', { day: '2-digit', month: 'long', year: 'numeric' }); })();
-  const det = (Array.isArray(n.detalle) ? n.detalle : []);
-  const CSS = `*{box-sizing:border-box;margin:0;padding:0}
+// CSS y página (HTML) de la nota de crédito financiera: se reutilizan para imprimir una sola
+// o varias juntas con las facturas (reporte «Facturas x Cliente»).
+const PC_NC_CSS = `*{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;color:#1a1a1a;background:#fff}
     .page{width:100%;max-width:720px;margin:0 auto;padding:32px 36px;position:relative}
     .header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:16px;border-bottom:2px solid #1a1a1a;margin-bottom:24px}
@@ -841,8 +834,12 @@ function pcNcImprimir(pedId, ncId) {
     .nota{font-size:11px;color:#666;margin-top:12px;line-height:1.5}
     .anulada{position:absolute;top:140px;left:50%;transform:translateX(-50%) rotate(-12deg);font-size:64px;font-weight:900;color:rgba(192,57,43,.25);border:6px solid rgba(192,57,43,.25);padding:4px 24px;letter-spacing:4px}
     .footer{margin-top:28px;padding-top:14px;border-top:1px solid #ddd;font-size:10px;color:#aaa;text-align:center}`;
+function pcNcPagina(p, n) {
+  const mon = v => '₡' + Math.round(Number(v) || 0).toLocaleString('es-CR');
+  const fecha = (() => { const d = new Date(String(n.fecha).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? String(n.fecha || '') : d.toLocaleDateString('es-CR', { day: '2-digit', month: 'long', year: 'numeric' }); })();
+  const det = (Array.isArray(n.detalle) ? n.detalle : []);
   const filas = det.map(d => `<tr><td>${pmEsc(d.nombre || '')}<div class="sub">${d.cant} × ${mon(d.precio)} facturado</div></td><td class="r">${mon(d.monto)}</td></tr>`).join('');
-  win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Nota de crédito ' + pmEsc(n.numero) + '</title><style>' + CSS + '</style></head><body><div class="page">' +
+  return '<div class="page">' +
     (n.estado === 'anulada' ? '<div class="anulada">ANULADA</div>' : '') +
     '<div class="header"><div><div class="brand">PanMaestro</div><div class="brand-sub">Panadería artesanal</div></div>' +
     '<div><div class="doc-label">Nota de crédito</div><div class="doc-num">#' + pmEsc(n.numero) + '</div></div></div>' +
@@ -855,7 +852,17 @@ function pcNcImprimir(pedId, ncId) {
     '<div class="nota"><b>Motivo:</b> ' + pmEsc(n.motivo || '') + (n.nota ? ' — ' + pmEsc(n.nota) : '') + '<br>' +
     'Nota de crédito financiera: corrige el monto de la factura ' + pmEsc(n.factura || '') + '. No implica devolución de mercadería.' +
     (n.estado === 'anulada' ? '<br><b>Anulada:</b> ' + pmEsc(n.anulada_motivo || '') : '') + '</div>' +
-    '<div class="footer">PanMaestro · Nota de crédito #' + pmEsc(n.numero) + '</div></div>' +
+    '<div class="footer">PanMaestro · Nota de crédito #' + pmEsc(n.numero) + '</div></div>';
+}
+
+function pcNcImprimir(pedId, ncId) {
+  const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
+  const n = p && (p.ncs || []).find(x => String(x.id) === String(ncId));
+  if (!n) return;
+  const win = window.open('', '_blank');
+  if (!win) { pmToast('El navegador bloqueó la ventana de impresión: permite ventanas emergentes', 'err', 5000); return; }
+  win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Nota de crédito ' + pmEsc(n.numero) + '</title><style>' + PC_NC_CSS + '</style></head><body>' +
+    pcNcPagina(p, n) +
     '<script>window.onload=function(){window.print();}<\/script></body></html>');
   win.document.close();
 }
