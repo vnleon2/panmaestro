@@ -124,6 +124,13 @@ function trInit() {
   if (!raiz) return;
   if (!_tr.armado) {
     if (!_tr.entrega) _tr.entrega = pmHoy();
+    // En el celular no se muestra la lista de cuadros: se escribe el nombre y se escoge de las sugerencias.
+    if (!document.getElementById('tr-estilo-cel')) {
+      const st = document.createElement('style');
+      st.id = 'tr-estilo-cel';
+      st.textContent = '.tr-solo-cel{display:none}@media (max-width:760px){.tr-solo-pc{display:none!important}.tr-solo-cel{display:block}}';
+      document.head.appendChild(st);
+    }
     raiz.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
       <div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:16px">
@@ -147,7 +154,7 @@ function trInit() {
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
             <div class="ctitle" style="font-size:20px;margin:0">3. ¿Qué panes pide?</div>
-            <div style="display:flex;gap:8px;align-items:center"><span style="font-size:13px;color:var(--cream2)">Ordenar:</span>
+            <div class="tr-solo-pc" style="display:flex;gap:8px;align-items:center"><span style="font-size:13px;color:var(--cream2)">Ordenar:</span>
               <button id="tr-s-code" class="btn btn-out" onclick="trSort('code')" style="min-height:44px">Por código</button>
               <button id="tr-s-name" class="btn btn-out" onclick="trSort('name')" style="min-height:44px">Por nombre</button></div>
           </div>
@@ -155,8 +162,9 @@ function trInit() {
           <input type="text" id="tr-q" autocomplete="off" placeholder="Ej.: piñita, P020, jamón" oninput="trQ(this.value)" onkeydown="trQKey(event)" style="${TR_INPUT}">
           <div id="tr-pick"></div>
           <div id="tr-sugg"></div>
-          <div id="tr-cats" style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0"></div>
-          <div id="tr-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px"></div>
+          <div class="tr-solo-cel" id="tr-hint-cel" style="margin:12px 0;font-size:15px;color:var(--cream2)">Escribe el nombre del pan (o su código) y toca el que quieras para indicar la cantidad.</div>
+          <div id="tr-cats" class="tr-solo-pc" style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0"></div>
+          <div id="tr-grid" class="tr-solo-pc" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px"></div>
         </div>
       </div>
 
