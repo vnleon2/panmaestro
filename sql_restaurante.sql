@@ -41,6 +41,11 @@ begin
   end loop;
 end $$;
 
+--    c) Se vuelve a poner la validación, ahora con restaurante incluido.
+alter table public.productos_terminados
+  add constraint productos_terminados_tipo_check
+  check (tipo = any (array['pan'::text, 'galleta'::text, 'restaurante'::text]));
+
 -- Verificación rápida:
 -- select codigo, nombre, orden from categorias order by orden;
 -- select codigo, nombre, tipo from productos_terminados where tipo = 'restaurante' order by codigo;
