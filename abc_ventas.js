@@ -48,6 +48,8 @@ table.abv .c{text-align:center}
 table.abv tr.cat td{background:VAR_CAT;font-weight:800;border-top:2px solid VAR_BORDER}
 table.abv tr.tot td{font-weight:900;border-top:2px solid VAR_BORDER}
 .abv-mini{font-size:11px;color:VAR_MUTED}
+#abv-root input[type=checkbox]{width:auto;padding:0;margin:0 5px 0 0;vertical-align:middle;box-shadow:none}
+#abv-root label:has(>input[type=checkbox]){display:inline-flex;align-items:center;text-transform:none;letter-spacing:0;font-weight:500;cursor:pointer}
 .abv-chip.abv-A{background:rgba(46,125,79,.20)} .abv-chip.abv-B{background:rgba(224,160,30,.24)} .abv-chip.abv-C{background:rgba(190,50,42,.18)}
 table.abv tr.abv-A td{background:rgba(46,125,79,.20)} table.abv tr.abv-B td{background:rgba(224,160,30,.24)} table.abv tr.abv-C td{background:rgba(190,50,42,.18)}
 .abv-chip.abv-A{border-color:#2E7D4F} .abv-chip.abv-B{border-color:#D99A12} .abv-chip.abv-C{border-color:#BE322A}
