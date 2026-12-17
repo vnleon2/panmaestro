@@ -31,6 +31,7 @@ const SEED = {
   margenDefault: 40,
   planProduccion: {},
   planLibre: {},
+  tiposRestaurante: [],
   gmRecipes: [],
   recetaPersonalActual: null,
   pedidosPan: [],
@@ -139,7 +140,7 @@ async function pmPull(showFeedback=true) {
       G.gmRecipesLoaded = true;
     }
     // Ensure structural keys exist (but don't overwrite remote data)
-    const structKeys = ['tiposPan','tiposGalleta','estados','instrucciones',
+    const structKeys = ['tiposPan','tiposGalleta','tiposRestaurante','estados','instrucciones',
                         'pedidosPan','pedidosGalletas','pedidosCom','gastos','planProduccion','planLibre'];
     for (const key of structKeys) {
       if (G[key] === undefined) {
@@ -172,6 +173,7 @@ async function pmPush(showFeedback=true) {
       lastUpdatedBy:  G.lastUpdatedBy,
       tiposPan:       G.tiposPan       || [],
       tiposGalleta:   G.tiposGalleta   || [],
+      tiposRestaurante: G.tiposRestaurante || [],
       estados:        G.estados        || [],
       instrucciones:  G.instrucciones  || [],
       ingredientes:   G.ingredientes   || {},
@@ -600,6 +602,10 @@ function pmBadge(st) {
 
 function pmGetPan(id) { return (G.tiposPan||[]).find(p => p.id === id); }
 function pmGetGall(id) { return (G.tiposGalleta||[]).find(p => p.id === id); }
+// Restaurante / Comida (17 dic 2026): tercer catálogo de productos terminados (tipo 'restaurante', ids C001…).
+function pmGetRest(id) { return (G.tiposRestaurante||[]).find(p => p.id === id); }
+// Todos los productos vendibles (pan + galleta + restaurante). Úsalo donde antes se armaba [...tiposPan, ...tiposGalleta].
+function pmTodosProductos() { return [...(G.tiposPan||[]), ...(G.tiposGalleta||[]), ...(G.tiposRestaurante||[])]; }
 
 // ── NOMBRE DE PRODUCTO = nombre base + peso ─────────────────
 // Regla: el peso es un CAMPO (peso_g). El nombre que se guarda en la base es
@@ -630,7 +636,9 @@ function pmAplicarNombre(p, base, peso) {
   return p;
 }
 
-function pmNombrePan(id) { return pmGetPan(id)?.nombre || id; }
+// Un pedido de Pan también puede llevar platos de Restaurante (Comida): si el código no es de pan, se busca ahí.
+function pmNombrePan(id) { return (pmGetPan(id) || pmGetRest(id))?.nombre || id; }
+function pmNombreRest(id) { return pmGetRest(id)?.nombre || id; }
 function pmNombreGall(id) { return pmGetGall(id)?.nombre || id; }
 
 // Imprime/exporta a PDF un solo pedido (Pan o Galletas) — botón "🖨️ PDF"
@@ -643,7 +651,7 @@ function pmImprimirPedidoUnico(p, tipo) {
   // fecha del pedido (creación), fecha de entrega y estatus.
   const esCom = tipo === 'com', esGalleta = tipo === 'galleta';
   const tipoLabel = esCom ? 'Pedido comercial' : esGalleta ? 'Pedido de galletas' : 'Pedido de pan';
-  const todos = [...((typeof G !== 'undefined' && G.tiposPan) || []), ...((typeof G !== 'undefined' && G.tiposGalleta) || [])];
+  const todos = (typeof G !== 'undefined') ? pmTodosProductos() : [];
   const nombre = pid => esGalleta ? pmNombreGall(pid) : (esCom ? ((todos.find(x => x.id === pid) || {}).nombre || pid || '(producto)') : pmNombrePan(pid));
   const precioDe = l => {
     if (esCom) return l.precio != null ? Number(l.precio) : pmPrecioPan(l.pid) * (1 - (l.desc || 0) / 100);
@@ -747,7 +755,8 @@ function pmImprimirPedidoUnico(p, tipo) {
   setTimeout(() => { win.focus(); win.print(); }, 300);
 }
 
-function pmPrecioPan(id) { return pmGetPan(id)?.precio || 0; }
+function pmPrecioPan(id) { return (pmGetPan(id) || pmGetRest(id))?.precio || 0; }
+function pmPrecioRest(id) { return pmGetRest(id)?.precio || 0; }
 function pmPrecioGall(id) { return pmGetGall(id)?.precio || 0; }
 
 // Pan y Galletas (11 nov 2026): igual que los comerciales, el total a cobrar es

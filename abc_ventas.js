@@ -117,7 +117,7 @@ function abvCalcular(d, f) {
     if (peso <= 5 || !(cant > 0)) return;            // cargo (envío) o línea en cero: no es pan
     const g = acc[pid] = acc[pid] || {
       id: pid, cod: pt.codigo || '', nombre: abvNombre(pt),
-      tipo: pt.tipo === 'galleta' ? 'galleta' : 'pan',
+      tipo: pt.tipo === 'galleta' ? 'galleta' : pt.tipo === 'restaurante' ? 'restaurante' : 'pan',
       cat: catPor[catDe[pid]] || null, peds: new Set(), unid: 0, kg: 0
     };
     g.peds.add(clavePed); g.unid += cant; g.kg += cant * peso / 1000;
@@ -145,7 +145,7 @@ function abvCalcular(d, f) {
   }
 
   const salida = { pedidos: pedidos.size, avisos };
-  ['pan', 'galleta'].forEach(tipo => {
+  ['pan', 'galleta', 'restaurante'].forEach(tipo => {
     const items = Object.values(acc).filter(g => g.tipo === tipo);
     const tot = abvSegmentar(items, f.cutA, f.cutB);
     const seg = { A: { n: 0, kg: 0 }, B: { n: 0, kg: 0 }, C: { n: 0, kg: 0 } };
@@ -216,7 +216,7 @@ function abvRender() {
       <label class="abv-mini">Estado <select ${inp} onchange="abvSet('estado',this.value)">${opt(_ABV_ESTADOS, s.estado)}</select></label>
     </div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-      <label class="abv-mini">Ver <select ${inp} onchange="abvSet('ver',this.value)">${opt([['ambos', 'Pan y galletas'], ['pan', '🍞 Solo pan'], ['galleta', '🍪 Solo galletas']], s.ver)}</select></label>
+      <label class="abv-mini">Ver <select ${inp} onchange="abvSet('ver',this.value)">${opt([['ambos', 'Pan, galletas y comida'], ['pan', '🍞 Solo pan'], ['galleta', '🍪 Solo galletas'], ['restaurante', '🍽️ Solo comida']], s.ver)}</select></label>
       <label class="abv-mini">Orden <select ${inp} onchange="abvSet('orden',this.value)">${opt([['kg', 'Ranking ABC (kg)'], ['codigo', 'Por código'], ['nombre', 'Por nombre']], s.orden)}</select></label>
       <label style="font-size:12px"><input type="checkbox" ${s.agrupar ? 'checked' : ''} onchange="abvSet('agrupar',this.checked)"> Agrupar por categoría de mercadeo</label>
       <label class="abv-mini">Corte A hasta <input type="number" id="abv-cut-a" min="1" max="98" step="1" ${inpN} value="${s.cutA}" onchange="abvSet('cutA',this.value)"> %</label>
@@ -345,11 +345,13 @@ function abvHtml() {
   const s = _abv, c = s.cache;
   const r = abvCalcular(c, s);
   const grupos = [];
-  if (s.ver !== 'galleta') grupos.push(abvHtmlGrupo(r.pan, '🍞', 'Pan'));
-  if (s.ver !== 'pan') grupos.push(abvHtmlGrupo(r.galleta, '🍪', 'Galletas'));
+  const ver = t => s.ver === 'ambos' || s.ver === t;
+  if (ver('pan')) grupos.push(abvHtmlGrupo(r.pan, '🍞', 'Pan'));
+  if (ver('galleta')) grupos.push(abvHtmlGrupo(r.galleta, '🍪', 'Galletas'));
+  if (ver('restaurante') && r.restaurante.items.length) grupos.push(abvHtmlGrupo(r.restaurante, '🍽️', 'Comida'));
   const rango = (s.desde || s.hasta) ? `del ${s.desde ? pmFmtDate(s.desde) : 'inicio'} al ${s.hasta ? pmFmtDate(s.hasta) : 'hoy'}` : 'todas las fechas';
-  const kgTot = (s.ver !== 'galleta' ? r.pan.tot : 0) + (s.ver !== 'pan' ? r.galleta.tot : 0);
-  const nProd = (s.ver !== 'galleta' ? r.pan.items.length : 0) + (s.ver !== 'pan' ? r.galleta.items.length : 0);
+  const kgTot = ['pan', 'galleta', 'restaurante'].reduce((t, k) => t + (ver(k) ? r[k].tot : 0), 0);
+  const nProd = ['pan', 'galleta', 'restaurante'].reduce((t, k) => t + (ver(k) ? r[k].items.length : 0), 0);
   const stats = `<div class="abv-stats">${_abvStat('Pedidos', r.pedidos)}${_abvStat('Productos vendidos', nProd)}${_abvStat('Kilos', abvKg(kgTot))}</div>
     <div class="abv-mini" style="margin-bottom:10px">${s.modo === 'entrega' ? 'Entregas' : 'Pedidos tomados'} ${rango} · pedidos anulados no incluidos ·
       <b style="color:#2E7D4F">A</b> hasta ${s.cutA} % acumulado de los kg · <b style="color:#C98A14">B</b> hasta ${s.cutB} % · <b style="color:#BE322A">C</b> el resto</div>`;

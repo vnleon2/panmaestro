@@ -905,6 +905,7 @@
   <div class="pills" id="m-pills">
     <button class="pill on" onclick="mTab('pan',this)">🍞 Tipos de pan</button>
     <button class="pill" onclick="mTab('galleta',this)">🍪 Tipos galleta</button>
+    <button class="pill" onclick="mTab('restaurante',this)">🍽️ Tipos restaurante</button>
     <button class="pill" onclick="mTab('ing',this)">🌾 Ingredientes</button>
     <button class="pill" onclick="mTab('clientes',this)">👥 Clientes</button>
     <button class="pill" onclick="mTab('estados',this)">🏷 Estados</button>
@@ -957,6 +958,26 @@
       <div class="srch" style="width:160px"><input type="text" id="gall-search" placeholder="Buscar..." oninput="gallRender()"></div>
     </div>
     <div id="gall-list"></div>
+  </div>
+
+  <!-- TIPOS RESTAURANTE (categoría Comida) -->
+  <div id="mt-restaurante" style="display:none">
+    <div class="card">
+      <div class="ctitle">Nuevo tipo de restaurante / comida</div>
+      <div class="row">
+        <div class="col"><label>Nombre</label><input type="text" id="rest-nom" placeholder="Hallaca criolla"></div>
+        <div class="col xs"><label>Precio ₡</label><input type="number" id="rest-pr" placeholder="3500"></div>
+        <div class="col xs"><label>Peso g</label><input type="number" id="rest-peso" placeholder="350"></div>
+        <div class="col xs"><label>Receta</label><select id="rest-rec" style="font-family:'DM Mono',monospace;font-size:12px;padding:4px 6px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream);width:100%"><option value="">— Sin receta —</option></select></div>
+        <div class="col xs"><label>&nbsp;</label><button class="btn btn-gold" onclick="restAdd()">+ Agregar</button></div>
+      </div>
+    </div>
+    <div class="sec"><h2 id="rest-count">Tipos restaurante</h2>
+      <select id="rest-orden" title="Orden de la lista" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"><option value="cod">Por código</option><option value="alfa">Alfabético</option></select>
+      <select id="rest-clase" onchange="restRender()" title="Filtrar por clase" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"><option value="">Todas las clases</option></select>
+      <div class="srch" style="width:160px"><input type="text" id="rest-search" placeholder="Buscar..." oninput="restRender()"></div>
+    </div>
+    <div id="rest-list"></div>
   </div>
 
   <!-- INGREDIENTES -->
@@ -2982,7 +3003,8 @@
 
 <script src="hidratacion.js?v=20261001c"></script>
 
-<script src="maestros.js?v=20261214a"></script>
+<script src="maestros.js?v=20261217a"></script>
+<script src="restaurante.js?v=20261217a"></script>
 <script src="presentaciones.js?v=20261203b"></script>
 <script src="maestros_export.js?v=20261024a"></script>
 <script src="ing_import.js?v=20261005a"></script>

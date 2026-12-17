@@ -95,7 +95,7 @@ async function pedSincronizarToSb() {
         // Sync líneas
         for (const l of ped.lineas||[]) {
           const prodUuid = _sbProdMap?.[l.pid];
-          const precio = l.precio != null ? l.precio : ((ped.tipo==='pan' ? G.tiposPan : G.tiposGalleta).find(x=>x.id===l.pid)?.precio || 0);
+          const precio = l.precio != null ? l.precio : ((ped.tipo==='pan' ? [...(G.tiposPan||[]), ...(G.tiposRestaurante||[])] : G.tiposGalleta).find(x=>x.id===l.pid)?.precio || 0);
           if (prodUuid) {
             await pmDB.pedidos.lineas.agregar({ pedido_id:sbId, producto_id:prodUuid, cantidad:l.cant, precio_applied:precio, instruccion:l.inst||null, ...pvCamposPrecio(l) });
           }
@@ -304,7 +304,7 @@ function ppCard(p) {
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Pan</label>
-          ${pmPickHTML({ id: 'lp-pan-' + p.id, ph: 'Buscar pan…', items: G.tiposPan.map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })), cb: v => pvSugerirPrecio('lp-precio-' + p.id, 'pan', v) })}
+          ${pmPickHTML({ id: 'lp-pan-' + p.id, ph: 'Buscar pan…', items: [...G.tiposPan, ...(G.tiposRestaurante||[])].map(x => ({ v: x.id, label: x.nombre + ' · ' + pmMoney(x.precio||0), orden: x.nombre })), cb: v => pvSugerirPrecio('lp-precio-' + p.id, 'pan', v) })}
         </div>
         <div style="display:flex;flex-direction:column;gap:5px;width:80px">
           <label style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)">Cant.</label>
@@ -770,7 +770,7 @@ function ppEditLinea(pedId, lid) {
   if (!tr) return;
   tr.innerHTML = `
     <td style="padding:4px 6px">
-      ${pmPickHTML({ id: 'ep-pan-' + lid, value: l.pid, ph: 'Buscar pan…', items: G.tiposPan.map(x => ({ v: x.id, label: x.nombre, orden: x.nombre })) })}
+      ${pmPickHTML({ id: 'ep-pan-' + lid, value: l.pid, ph: 'Buscar pan…', items: [...G.tiposPan, ...(G.tiposRestaurante||[])].map(x => ({ v: x.id, label: x.nombre, orden: x.nombre })) })}
     </td>
     <td style="padding:4px 6px">
       <input type="number" id="ep-cant-${lid}" value="${l.cant}" min="1" style="width:56px;font-size:12px;padding:4px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)">
@@ -823,7 +823,7 @@ async function ppSaveLinea(pedId, lid) {
       if (!ped._sbId) throw new Error('el pedido todavía no se creó en Supabase');
       await _sbProdEnsureMap();
       let prodUuid = _sbProdMap?.[l.pid];
-      const precio = l.precio != null ? l.precio : (G.tiposPan.find(x=>x.id===l.pid)?.precio || 0);
+      const precio = l.precio != null ? l.precio : pmPrecioPan(l.pid);
       if (!prodUuid) {
         await _sbProdEnsureMap(true);
         prodUuid = _sbProdMap?.[l.pid];

@@ -29,6 +29,7 @@ function etRefrescarProductos(forzar) {
     _etRefrescoP = (async () => {
       try { if (typeof panCargarSb === 'function') await panCargarSb(); } catch (e) { console.warn('[etiquetas] panes', e.message); }
       try { if (typeof gallCargarSb === 'function') await gallCargarSb(); } catch (e) { console.warn('[etiquetas] galletas', e.message); }
+      try { if (typeof restCargarSb === 'function') await restCargarSb(); } catch (e) { console.warn('[etiquetas] restaurante', e.message); }
     })();
   }
   return _etRefrescoP;
@@ -54,15 +55,17 @@ async function etCargarCatalogo() {
     }
     const enSb = new Set(data.map(d => d.codigo));
     const esGalleta = new Set((G.tiposGalleta || []).map(p => p.id));
-    const sinSb = [...(G.tiposPan || []), ...(G.tiposGalleta || [])].filter(p => !enSb.has(p.id));
+    const sinSb = pmTodosProductos().filter(p => !enSb.has(p.id));
     sinSb.forEach(p => data.push({ codigo: p.id, nombre: p.nombre, peso_g: p.peso || null, precio_full: p.precio || 0, es_masa_madre: false }));
     // 3) Agrupar (Panes / Galletas / Otros) y ordenar alfabético dentro de cada grupo.
     //    etProductos queda en el MISMO orden que se muestra, porque el value del
     //    <option> es la posición en este arreglo.
-    const grupos = [['Panes', []], ['Galletas', []], ['Otros', []]];
+    const grupos = [['Panes', []], ['Galletas', []], ['Otros', []], ['Restaurante · Comida', []]];
     const enPan = new Set((G.tiposPan || []).map(p => p.id));
+    const enRest = new Set((G.tiposRestaurante || []).map(p => p.id));
     data.forEach(p => {
-      if (esGalleta.has(p.codigo)) grupos[1][1].push(p);
+      if (enRest.has(p.codigo)) grupos[3][1].push(p);
+      else if (esGalleta.has(p.codigo)) grupos[1][1].push(p);
       else if (enPan.has(p.codigo) || !esGalleta.size) grupos[0][1].push(p);
       else grupos[2][1].push(p);
     });

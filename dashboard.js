@@ -18,6 +18,7 @@ async function syncGeneral() {
     await Promise.all([
       panCargarSb().catch(e => console.warn('sync pan:', e.message)),
       gallCargarSb().catch(e => console.warn('sync gall:', e.message)),
+      restCargarSb().catch(e => console.warn('sync rest:', e.message)),
       ingCargarSb().catch(e => console.warn('sync ing:', e.message)),
       _sbCosteoCargar().catch(e => console.warn('sync costeo:', e.message)),
       _sbCliCargar().catch(e => console.warn('sync cli:', e.message)),
@@ -70,10 +71,10 @@ async function dashPedidosSincSB(mes, forzar) {
       if (cambio) { cfg.setArr(arr); pmSave(cfg.saveKey || 'pedidos'); }
     }
     // Si un pedido trae un producto que este aparato aún no conoce, se refresca el catálogo (si no, saldría a ₡0)
-    const conocidos = new Set([...(G.tiposPan || []), ...(G.tiposGalleta || [])].map(x => x.id));
+    const conocidos = new Set(pmTodosProductos().map(x => x.id));
     const faltan = [...G.pedidosPan, ...G.pedidosGalletas, ...G.pedidosCom]
       .some(p => String(p.date || '').slice(0, 7) === mes && (p.lineas || []).some(l => l.pid && !conocidos.has(l.pid)));
-    if (faltan) { try { await panCargarSb(); await gallCargarSb(); cambio = true; } catch (e) { console.warn('[dashboard] catálogo:', e.message); } }
+    if (faltan) { try { await panCargarSb(); await gallCargarSb(); await restCargarSb(); cambio = true; } catch (e) { console.warn('[dashboard] catálogo:', e.message); } }
     return cambio;
   } catch (e) { console.warn('[dashboard] pedidos:', e.message); return false; }
 }

@@ -323,7 +323,7 @@ async function cliPreciosVer(clienteId, clienteNom) {
   document.getElementById('cli-precios-modal').style.display = 'block';
   cpCancelarEdicion();
   await _sbProdEnsureMap();
-  const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+  const prods = pmTodosProductos();
   const sel = document.getElementById('cp-prod');
   sel.innerHTML = '<option value="">— seleccionar producto —</option>' +
     pmOrdenar(prods,'nombre').map(p => '<option value="' + p.id + '">' + p.nombre + (p.precio ? ' · ₡'+p.precio : '') + '</option>').join('');
@@ -351,7 +351,7 @@ async function cpListarPrecios(clienteId) {
     // Un producto creado después de la primera carga del mapa no está en el
     // inverso uuid→código: sin refrescar, la línea salía con el UUID como nombre.
     if (rows.some(r => !_sbProdMapInv?.[r.producto_id])) await _sbProdEnsureMap(true);
-    const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+    const prods = pmTodosProductos();
     el.innerHTML =
       '<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--cream2);margin-bottom:8px">Portafolio (' + rows.length + ' producto' + (rows.length!==1?'s':'') + ')</div>' +
       rows.map(r => {

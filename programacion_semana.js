@@ -87,7 +87,7 @@ function prgRestaurar() {
 
 // ── Nombres y orden ─────────────────────────────────────────
 function prgNombre(cod) {
-  const tp = (G.tiposPan || []).find(p => p.id === cod) || (G.tiposGalleta || []).find(p => p.id === cod);
+  const tp = (G.tiposPan || []).find(p => p.id === cod) || (G.tiposGalleta || []).find(p => p.id === cod) || pmGetRest(cod);
   return tp ? tp.nombre : cod;
 }
 function prgOrdenar(v) { pmOrdenSet('prg', v); prgRender(); }
@@ -197,7 +197,7 @@ async function prgCargarSemana() {
   prgRestaurar();
   _prgTocadas = new Set(); _prgCargando = true; prgRender();
   // El catálogo de panes y galletas de este aparato puede estar corto o viejo (solo se refresca al abrir Maestros): se trae de Supabase
-  try { if (typeof panCargarSb === 'function') await panCargarSb(); if (typeof gallCargarSb === 'function') await gallCargarSb(); } catch (e) { console.warn('[prg] catálogo:', e.message); }
+  try { if (typeof panCargarSb === 'function') await panCargarSb(); if (typeof gallCargarSb === 'function') await gallCargarSb(); if (typeof restCargarSb === 'function') await restCargarSb(); } catch (e) { console.warn('[prg] catálogo:', e.message); }
   try {
     await Promise.all(_prgFechas.concat([pmSumarDias(_prgLunes, 7)]).map(f => Promise.all([ppCargarPorEntrega(f), pcCargarPorEntrega(f)])));   // + el lunes siguiente (se produce el domingo si está marcado)
   } catch (e) { console.warn('[prg] pedidos:', e.message); }
@@ -370,7 +370,7 @@ function prgSetCelda(cod, i, valor, el) {
 // cambiar celda por celda antes de aprobar.
 const PRG_LOTE_MASA_G = 4000;
 function prgPesoDe(cod) {
-  const tp = (G.tiposPan || []).find(p => p.id === cod) || (G.tiposGalleta || []).find(p => p.id === cod);
+  const tp = (G.tiposPan || []).find(p => p.id === cod) || (G.tiposGalleta || []).find(p => p.id === cod) || pmGetRest(cod);
   return tp ? (Number(tp.peso) || 0) : 0;
 }
 // Puro (sin DOM): devuelve {cod → [ajuste Lun..Sáb]} y los avisos
@@ -437,7 +437,7 @@ function prgMesTxt() {
 // Opciones del selector de «Agregar un código a producir»: todos los panes y galletas activos, ordenados por código o por nombre
 function prgItemsAgregar() {
   const modo = pmOrdenGet('prg', 'codigo');
-  const todos = (G.tiposPan || []).concat(G.tiposGalleta || []);
+  const todos = pmTodosProductos();
   return todos.map(t => ({ v: t.id, label: t.id + ' · ' + prgNombre(t.id), orden: modo === 'nombre' ? prgNombre(t.id) : t.id }));
 }
 // Agregar un código a producir: aparece una fila con las celdas en cero y el cursor en el lunes; lo que escribas queda en beige

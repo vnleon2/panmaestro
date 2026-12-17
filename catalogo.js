@@ -11,7 +11,7 @@ async function catRender() {
 
   try {
     const fotos = await pmDB.get('catalogo_fotos', {}, '*');
-    const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+    const prods = pmTodosProductos();
 
     if (!fotos || !fotos.length) {
       galeria.innerHTML = '';
@@ -51,7 +51,7 @@ function catAbrirSubida() {
   if (!modal) return;
   // Poblar selector de productos
   const sel = document.getElementById('cat-prod-sel');
-  const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+  const prods = pmTodosProductos();
   sel.innerHTML = '<option value="">— seleccionar —</option>' +
     pmOrdenar(prods,'nombre').map(p => `<option value="${p.id}">${p.nombre} · ${p.id}</option>`).join('');
   document.getElementById('cat-status').textContent = '';
