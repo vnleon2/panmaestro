@@ -117,7 +117,7 @@ function trCoincide(p) {
 
 // ── armado de la pantalla (una sola vez) ────────────────────
 const TR_INPUT = 'width:100%;box-sizing:border-box;height:60px;font-size:22px;padding:0 16px;border-radius:10px';
-const TR_BTN = 'min-height:56px;padding:0 20px;font-size:18px;font-weight:600;border-radius:10px;cursor:pointer';
+const TR_BTN = 'min-height:56px;padding:0 20px;font-size:18px;font-weight:600;border-radius:10px;cursor:pointer;white-space:normal;max-width:100%';
 
 function trInit() {
   const raiz = trEl('tr-root');
@@ -436,8 +436,8 @@ function trRenderProd() {
     const s = pp ? [] : trSugeridos();
     sug.innerHTML = s.length ? `<div style="margin:12px 0;padding:10px;border:2px solid var(--gold);border-radius:12px">
       <div style="font-size:13px;color:var(--cream2);margin-bottom:6px">Toca el pan para indicar la cantidad (o presiona Enter para escoger el primero)</div>
-      ${s.map(p => `<button class="btn btn-out" data-c="${pmEsc(p.id)}" onclick="trPick(this.dataset.c)" style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;min-height:64px;margin-bottom:6px;text-align:left;font-size:19px">
-        <span><span style="font-size:12px;color:var(--cream2)">${pmEsc(p.id)}</span><br><b>${pmEsc(p.nombre)}</b></span>
+      ${s.map(p => `<button class="btn btn-out" data-c="${pmEsc(p.id)}" onclick="trPick(this.dataset.c)" style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;min-height:64px;margin-bottom:6px;text-align:left;font-size:19px;white-space:normal">
+        <span style="min-width:0;flex:1"><span style="font-size:12px;color:var(--cream2)">${pmEsc(p.id)}</span><br><b>${pmEsc(p.nombre)}</b></span>
         <span style="white-space:nowrap;font-size:15px">${(_tr.qty[p.id] || 0) > 0 ? _tr.qty[p.id] + ' en el pedido · ' : ''}+ Agregar</span></button>`).join('')}</div>` : '';
   }
 
