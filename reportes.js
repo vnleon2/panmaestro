@@ -900,25 +900,8 @@ async function repCom(fecha) {
   </div>`;
 }
 
-async function repComImprimir(peds, tipo) {
-  // peds puede ser array de objetos o IDs — normalizar
-  const lista = Array.isArray(peds) ? peds : [];
-  if (!lista.length) { pmToast('No hay pedidos para imprimir', 'err'); return; }
-
-  const esFactura = tipo === 'factura';
-
-  // Si es factura, asignar correlativo único por pedido (solo una vez).
-  // El número se persiste también en Supabase (columna numero_factura de
-  // "pedidos") — antes solo se guardaba en G.pedidosCom/localStorage, así
-  // que cada vez que pcCargarSb() reconstruía el pedido desde Supabase
-  // (con solo abrir la pestaña o cambiar de fecha) el numFac se perdía y
-  // la próxima impresión le asignaba un número nuevo — de ahí facturas
-  // "cambiando" de número (9/10/11 para el mismo pedido).
-  if (esFactura) {
-    for (const p of lista) { if (!p.numFac || !p.numCtrl) await _emAsegurarFactura(p, 'com'); }
-  }
-
-  const CSS = `
+// CSS de las facturas / notas de entrega impresas (reutilizado por «Facturas x Cliente»).
+const REP_COM_CSS = `
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;color:#1a1a1a;background:#fff}
     .page{width:100%;max-width:720px;margin:0 auto;padding:32px 36px;page-break-after:always}
@@ -940,8 +923,8 @@ async function repComImprimir(peds, tipo) {
     .footer{margin-top:28px;padding-top:14px;border-top:1px solid #ddd;font-size:10px;color:#aaa;text-align:center}
     @media print{.page{padding:28px 32px}}
   `;
-
-  const paginas = lista.map(p => {
+// Una página (factura o nota de entrega) de un pedido comercial.
+function _repComPagina(p, esFactura) {
     const docNum  = esFactura ? (p.numFac || 'FAC-???????') : (p.numPed || 'PED-???????');
     const fecha   = pmFmtDateShort ? pmFmtDateShort(p.date) : p.date;
     const lineas  = p.lineas || [];
@@ -968,7 +951,7 @@ async function repComImprimir(peds, tipo) {
     }).join('');
 
     const totalRow = esFactura ? (() => {
-      const tot = pmTotalCom(p);
+      const tot = pmTotalComBruto(p);   // lo facturado: las notas de crédito van aparte
       return pmFilasEnvioIva(p, 3) + `<tr class="total-row">
         <td colspan="2">Total</td>
         <td class="r"></td>
@@ -1008,7 +991,28 @@ async function repComImprimir(peds, tipo) {
       </table>
       <div class="footer">Victor's Bakery &amp; Sweets · ${esFactura ? 'Factura' : 'Nota de entrega'} #${docNum}</div>
     </div>`;
-  }).join('');
+}
+
+async function repComImprimir(peds, tipo) {
+  // peds puede ser array de objetos o IDs — normalizar
+  const lista = Array.isArray(peds) ? peds : [];
+  if (!lista.length) { pmToast('No hay pedidos para imprimir', 'err'); return; }
+
+  const esFactura = tipo === 'factura';
+
+  // Si es factura, asignar correlativo único por pedido (solo una vez).
+  // El número se persiste también en Supabase (columna numero_factura de
+  // "pedidos") — antes solo se guardaba en G.pedidosCom/localStorage, así
+  // que cada vez que pcCargarSb() reconstruía el pedido desde Supabase
+  // (con solo abrir la pestaña o cambiar de fecha) el numFac se perdía y
+  // la próxima impresión le asignaba un número nuevo — de ahí facturas
+  // "cambiando" de número (9/10/11 para el mismo pedido).
+  if (esFactura) {
+    for (const p of lista) { if (!p.numFac || !p.numCtrl) await _emAsegurarFactura(p, 'com'); }
+  }
+
+  const CSS = REP_COM_CSS;
+  const paginas = lista.map(p => _repComPagina(p, esFactura)).join('');
 
   const titulo = esFactura ? 'Facturas' : 'Notas de entrega';
   const win = window.open('', '_blank');
@@ -1121,7 +1125,7 @@ async function repFacturasCliente(mes) {
   const pagadoSt = st => st === 'Pagado' || st === 'En recepción pagado' || st === 'en recepción pagado';
 
   const t = { fact: 0, nc: 0, abo: 0, saldo: 0 };
-  const hayNc = peds.some(p => pmNcMonto(p) > 0);
+  const hayNc = peds.some(p => (p.ncs || []).length > 0);   // vigentes y anuladas: todas se listan para marcarlas
   const lineas = peds.map(p => {
     const fact  = pmTotalComBruto(p);
     const nc    = pmNcMonto(p);
@@ -1137,8 +1141,20 @@ async function repFacturasCliente(mes) {
   window._repFacXCliPeds = peds;
   const th = (txt, der) => `<th style="padding:6px 8px;text-align:${der ? 'right' : 'left'};font-size:10px;text-transform:uppercase;letter-spacing:.6px">${txt}</th>`;
   const mono = 'font-family:\'DM Mono\',monospace';
-  const rows = lineas.map(({ p, fact, nc, abo, saldo }) => `<tr>
-      <td>${pmFmtDate(p.date)}</td>
+  // Nota de crédito como sub-fila del pedido, con su casilla para imprimir.
+  const ncFila = (n, i, j) => {
+    const anul = n.estado === 'anulada';
+    const tach = anul ? ';text-decoration:line-through' : '';
+    return `<tr style="background:rgba(255,255,255,.03)${anul ? ';opacity:.6' : ''}">
+      <td colspan="3" style="padding-left:22px;font-size:12px"><label class="no-print" style="cursor:pointer;margin-right:6px"><input type="checkbox" class="fxc-chk" data-ped="${i}" data-nc="${j}" onchange="repFxcContar()" title="Marcar la nota de crédito para imprimir"></label>↳ Nota de crédito <b style="${mono}${tach}">${pmEsc(n.numero)}</b> · ${pmFmtDateShort(n.fecha)}${n.motivo ? ' · ' + pmEsc(n.motivo) : ''}</td>
+      <td style="font-size:12px">${anul ? 'Anulada' : 'Vigente'}</td>
+      <td></td>
+      <td style="text-align:right;${mono}${tach}">−${pmMoney(_n(n.monto))}</td>
+      <td></td><td></td>
+    </tr>`;
+  };
+  const rows = lineas.map(({ p, fact, nc, abo, saldo }, i) => `<tr>
+      <td><label class="no-print" style="cursor:pointer;margin-right:6px"><input type="checkbox" class="fxc-chk" data-ped="${i}" onchange="repFxcContar()" title="Marcar la factura para imprimir"></label>${pmFmtDate(p.date)}</td>
       <td style="${mono}">${p.numPed || 'pendiente'}</td>
       <td style="${mono}">${p.numFac || '—'}</td>
       <td>${pmBadge(p.status)}</td>
@@ -1146,7 +1162,8 @@ async function repFacturasCliente(mes) {
       ${hayNc ? `<td style="text-align:right;${mono};color:var(--cream2)">${nc ? '−' + pmMoney(nc) + '<div style="font-size:10px">' + (p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ') + '</div>' : '—'}</td>` : ''}
       <td style="text-align:right;${mono};color:var(--cream2)">${abo ? '−' + pmMoney(abo) : '—'}</td>
       <td style="text-align:right;${mono};font-weight:700;color:var(--gold)">${pmMoney(saldo)}</td>
-    </tr>`).join('');
+    </tr>${(p.ncs || []).map((n, j) => ncFila(n, i, j)).join('')}`).join('');
+  window._repFxcDatos = { cli: cli?.nombre || '', titulo: mes || pmfDescripcion('repm'), lineas, t };
   const colsAntes = 4;
   const recRows = recibos.map(r => {
     const anul = r.estado === 'anulado';
@@ -1180,6 +1197,13 @@ async function repFacturasCliente(mes) {
       <button class="btn btn-out btn-sm no-print" onclick="repPrintSection('rep-facxcli-inner')">🖨 Imprimir lista</button>
       <button class="btn btn-gold btn-sm no-print" onclick="repComImprimir(window._repFacXCliPeds,'factura')">🧾 Facturas</button>
     </div>
+    <div class="no-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:10px;border:1px dashed var(--border);border-radius:8px">
+      <span style="font-size:12px;color:var(--cream2)">Marca con ✔ los documentos que quieres imprimir:</span>
+      <button class="btn btn-out btn-sm" onclick="repFxcMarcar(true)">☑ Marcar todo</button>
+      <button class="btn btn-out btn-sm" onclick="repFxcMarcar(false)">☐ Ninguno</button>
+      <label style="font-size:12px;color:var(--cream2);cursor:pointer"><input type="checkbox" id="fxc-resumen" checked> Incluir resumen</label>
+      <button class="btn btn-gold btn-sm" onclick="repFxcImprimir()">🖨 Imprimir marcados (<span id="fxc-cuenta">0</span>)</button>
+    </div>
     <table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="border-bottom:1px solid var(--border)">
         ${th('Fecha')}${th('N° Pedido')}${th('N° Factura')}${th('Estatus')}${th('Facturado', true)}${hayNc ? th('Notas de crédito', true) : ''}${th('Abonado', true)}${th('Saldo', true)}
@@ -1195,6 +1219,80 @@ async function repFacturasCliente(mes) {
     </table>
     ${recibosHtml}
   </div>`;
+}
+
+// ── Facturas x Cliente: marcar documentos (facturas y notas de crédito) y imprimir los marcados ──
+function repFxcContar() {
+  const n = document.querySelectorAll('#rep-facxcli-inner .fxc-chk:checked').length;
+  const el = document.getElementById('fxc-cuenta');
+  if (el) el.textContent = n;
+}
+function repFxcMarcar(v) {
+  document.querySelectorAll('#rep-facxcli-inner .fxc-chk').forEach(c => { c.checked = !!v; });
+  repFxcContar();
+}
+// Página de resumen: una línea por factura del cliente en el rango, con sus notas de crédito, abonos y saldo.
+function _repFxcResumen(d) {
+  const mon = v => '₡' + Math.round(Number(v) || 0).toLocaleString('es-CR');
+  const filas = d.lineas.map(({ p, fact, nc, abo, saldo }) => `<tr>
+      <td>${pmFmtDateShort(p.date)}</td><td>${pmEsc(p.numPed || '—')}</td><td>${pmEsc(p.numFac || '—')}</td>
+      <td class="r">${mon(fact)}</td>
+      <td class="r">${nc ? '−' + mon(nc) + '<div class="sub">' + (p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ') + '</div>' : '—'}</td>
+      <td class="r">${abo ? '−' + mon(abo) : '—'}</td>
+      <td class="r">${mon(saldo)}</td></tr>`).join('');
+  const t = d.t;
+  return `<div class="page">
+    <div class="header">
+      <div><div class="brand">Victor's Bakery &amp; Sweets</div><div class="brand-sub">Panadería artesanal</div></div>
+      <div><div class="doc-label">Resumen de facturas</div><div class="doc-num" style="font-size:14px">${pmEsc(d.titulo)}</div></div>
+    </div>
+    <div class="meta"><div class="meta-item"><label>Cliente</label><div class="val">${pmEsc(d.cli)}</div></div>
+      <div class="meta-item"><label>Facturas</label><div class="val">${d.lineas.length}</div></div></div>
+    <table>
+      <thead><tr><th>Fecha</th><th>Pedido</th><th>Factura</th><th class="r">Facturado</th><th class="r">Notas de crédito</th><th class="r">Abonado</th><th class="r">Saldo</th></tr></thead>
+      <tbody>${filas}
+        <tr class="total-row"><td colspan="3">Totales</td><td class="r">${mon(t.fact)}</td><td class="r">${t.nc ? '−' + mon(t.nc) : '—'}</td><td class="r">−${mon(t.abo)}</td><td class="r">${mon(t.saldo)}</td></tr>
+      </tbody>
+    </table>
+    <div class="footer">Victor's Bakery &amp; Sweets · Resumen de facturas · ${pmEsc(d.cli)}</div>
+  </div>`;
+}
+async function repFxcImprimir() {
+  const peds = window._repFacXCliPeds || [], d = window._repFxcDatos;
+  if (!d) return;
+  const marcas = [...document.querySelectorAll('#rep-facxcli-inner .fxc-chk:checked')];
+  const conResumen = !!(document.getElementById('fxc-resumen') || {}).checked;
+  if (!marcas.length && !conResumen) { pmToast('Marca al menos un documento o incluye el resumen', 'err', 3500); return; }
+  const win = window.open('', '_blank');   // se abre ya, antes de los await (bloqueadores de ventanas)
+  if (!win) { pmToast('El navegador bloqueó la ventana de impresión: permite ventanas emergentes', 'err', 5000); return; }
+  try {
+    const porPed = new Map();
+    marcas.forEach(c => {
+      const i = Number(c.dataset.ped);
+      const o = porPed.get(i) || { fac: false, ncs: [] };
+      if (c.dataset.nc !== undefined) o.ncs.push(Number(c.dataset.nc)); else o.fac = true;
+      porPed.set(i, o);
+    });
+    let paginas = conResumen ? _repFxcResumen(d) : '';
+    // Orden de la hoja: por pedido, primero su factura y luego sus notas de crédito.
+    for (const i of [...porPed.keys()].sort((a, b) => a - b)) {
+      const p = peds[i], o = porPed.get(i);
+      if (!p) continue;
+      if (o.fac) {
+        if (!p.numFac || !p.numCtrl) await _emAsegurarFactura(p, 'com');
+        paginas += _repComPagina(p, true);
+      }
+      o.ncs.sort((a, b) => a - b).forEach(j => { if ((p.ncs || [])[j]) paginas += pcNcPagina(p, p.ncs[j]); });
+    }
+    const extra = '.page{position:relative}.sub{font-size:11px;color:#888}.meta{flex-wrap:wrap}.nota{font-size:11px;color:#666;margin-top:12px;line-height:1.5}' +
+      '.anulada{position:absolute;top:140px;left:50%;transform:translateX(-50%) rotate(-12deg);font-size:64px;font-weight:900;color:rgba(192,57,43,.25);border:6px solid rgba(192,57,43,.25);padding:4px 24px;letter-spacing:4px}';
+    win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Facturas — ' + pmEsc(d.cli) + '</title><style>' + REP_COM_CSS + extra + '</style></head><body>' +
+      paginas + '<script>window.onload=function(){window.print();}<\/script></body></html>');
+    win.document.close();
+  } catch (e) {
+    try { win.close(); } catch (_) {}
+    pmToast('No se pudo preparar la impresión: ' + e.message, 'err', 5000);
+  }
 }
 
 function repProduccion(fecha) {
