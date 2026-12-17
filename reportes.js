@@ -799,7 +799,7 @@ async function repCom(fecha) {
   if (!todos.length) return `<div class="ph"><span class="ph-icon">🏪</span>Sin pedidos comerciales para ${rgoTxt()}</div>`;
   if (!peds.length) return panel + '<div class="ph"><span class="ph-icon">☑️</span>Escoge al menos un pedido de la lista</div>';
 
-  const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+  const prods = pmTodosProductos();
   const getProd = pid => prods.find(p => p.id === pid) || { nombre: pid || '(producto)', precio: 0 };
 
   const pedsFiltro = peds;
@@ -930,7 +930,7 @@ function _repComPagina(p, esFactura) {
     const lineas  = p.lineas || [];
 
     const filas = lineas.map(l => {
-      const prod   = [...(G.tiposPan||[]),...(G.tiposGalleta||[])].find(x=>x.id===l.pid) || { nombre: l.pid, precio: 0 };
+      const prod   = pmTodosProductos().find(x=>x.id===l.pid) || { nombre: l.pid, precio: 0 };
       const nombre = prod.nombre;
       const cant   = l.cant || 1;
       if (esFactura) {

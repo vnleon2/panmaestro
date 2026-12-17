@@ -78,6 +78,7 @@ práctica **no es perfecto** — hay excepciones documentadas abajo.
 | `dashboard.js`       | `dash`                        | Panel principal, resumen del día |
 | `pan.js`             | `pp`                           | **Pedidos** de pan (no el catálogo de tipos de pan) |
 | `galletas.js`        | `pg`                           | **Pedidos** de galletas (no el catálogo) |
+| `restaurante.js`     | `rest`                         | **Catálogo** «Tipos restaurante» (categoría Comida: hallacas, platos): clon del maestro de galletas — tabla `productos_terminados` con `tipo='restaurante'`, códigos `C001…`, receta BOM, categoría de Mercadeo `COMI`. No tiene pedidos propios: sus productos se piden en Pan y Comercial (ver sección 12) |
 | `comercial.js`       | `pc`, `lc`                     | Pedidos comerciales (`pc`); modal de línea de pedido comercial (`lc`) |
 | `toma_rapida.js`     | `tr`                           | **Toma rápida** de pedidos (Pedidos → ⚡): pantalla grande para un agente, sin precios; cliente por teléfono o nombre libre; crea un pedido de Pan con el mismo patrón de `pan.js` y no modifica ningún módulo existente |
 | `produccion.js`      | `prod`, `lote`                 | Plan de producción diario/semanal (`prod`); lotes de producción (`lote`) |
@@ -589,3 +590,32 @@ Las dos definían `cstNomRender` global; la de Nómina estimada (carga después)
 
 ### Costo laboral: montos de solo lectura
 En Costo laboral (costos_laboral.js) los montos por colaborador y concepto ya no se editan a mano: el sueldo y los conceptos se cambian en Personal y se reflejan con «Recalcular desde maestros». Una sola fuente de verdad; los ajustes puntuales de un mes real, si se necesitan, irán como línea aparte etiquetada.
+
+---
+
+## 12. Restaurante · categoría Comida (17 dic 2026)
+
+Tercer catálogo de productos terminados, hermano de Tipos de pan y Tipos de
+galleta, para vender comida (hallacas, platos). Decisiones:
+
+- **Mismo maestro, mismas recetas, mismas bodegas.** Vive en
+  `productos_terminados` con `tipo = 'restaurante'` y códigos `C001, C002…`.
+  La receta es una receta normal (BOM con subrecetas) del Recetario; los
+  ingredientes salen del maestro de ingredientes y el inventario usa las mismas
+  bodegas. No hay tablas nuevas (ver `sql_restaurante.sql`).
+- **Un pedido es un pedido.** No existe un «pedido de restaurante»: los platos
+  salen en los selectores de **Pan** y **Comercial** (`G.tiposRestaurante` se
+  suma con `pmTodosProductos()`; `pmNombrePan`/`pmPrecioPan` buscan ahí si el
+  código no es de pan). Cobros, recibos, notas de crédito y producción
+  funcionan igual.
+- **Categoría de Mercadeo «Comida» (`COMI`).** `restAdd()` la asigna sola al
+  crear el producto (`restAsignarCategoria`).
+- **Reportes aparte.** El ABC de ventas muestra Comida como grupo propio
+  (como Galletas) y los kilos de pan del dashboard la excluyen.
+- Helper nuevo: `pmTodosProductos()` (pm_core.js) reemplaza el patrón
+  `[...G.tiposPan, ...G.tiposGalleta]`; úsalo en cualquier lista de productos
+  vendibles para que Comida no quede fuera.
+- **Pendiente (fase 2):** separar Comida en el resto de reportes por producto
+  (reporte de ventas, MPS, producción, costos), selector de presentaciones
+  múltiples y exportar JSON de maestros.
+

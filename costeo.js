@@ -1718,7 +1718,7 @@ function repRecProductoImprimir() {
   const recetas = (_sbRecLista() || []).slice().sort((a,b) => (a.code||'').localeCompare(b.code||''));
   const filas = [];
   recetas.forEach(r => {
-    const vinculados = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])].filter(p => p.recetaCod === r.code);
+    const vinculados = pmTodosProductos().filter(p => p.recetaCod === r.code);
     if (!vinculados.length) filas.push({ r, prod: null });
     else vinculados.forEach(p => filas.push({ r, prod: p }));
   });

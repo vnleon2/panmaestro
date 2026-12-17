@@ -2,13 +2,13 @@
 let currentTab = 'pan';
 function mTab(tab, btn) {
   currentTab = tab;
-  ['pan','galleta','ing','clientes','estados','catalogo','sync','backup'].forEach(t => {
+  ['pan','galleta','restaurante','ing','clientes','estados','catalogo','sync','backup'].forEach(t => {
     const el = document.getElementById('mt-' + t);
     if (el) el.style.display = t === tab ? 'block' : 'none';
   });
   document.querySelectorAll('#m-pills .pill').forEach(p => p.classList.remove('on'));
   if (btn) btn.classList.add('on');
-  const renders = {pan:panCargarSb, galleta:gallCargarSb, ing:ingCargarSb, clientes:() => { _sbCliCache = null; cliRender(); }, estados:estCargarSb, catalogo:catRender};
+  const renders = {pan:panCargarSb, galleta:gallCargarSb, restaurante:restCargarSb, ing:ingCargarSb, clientes:() => { _sbCliCache = null; cliRender(); }, estados:estCargarSb, catalogo:catRender};
   if (renders[tab]) renders[tab]();
   if (tab === 'sync') pmSyncUIRefresh();
   if (tab === 'backup' && typeof mexRenderGrupos === 'function') mexRenderGrupos();

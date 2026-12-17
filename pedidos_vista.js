@@ -31,8 +31,8 @@ const PV_CFG = {
     ids: { fecha: 'pp-fecha', lbl: 'pp-fecha-lbl', lista: 'pp-list', badge: 'pp-tot-badge', barra: 'pp-vista-bar', entrega: 'pp-entrega' },
     bodyPrefix: 'pb-',
     card: p => ppCard(p),
-    catalogo: () => G.tiposPan,
-    refrescarCatalogo: () => panCargarSb(),
+    catalogo: () => [...(G.tiposPan || []), ...(G.tiposRestaurante || [])],   // un pedido de Pan también puede llevar platos de Restaurante (Comida)
+    refrescarCatalogo: async () => { await panCargarSb(); if (typeof restCargarSb === 'function') await restCargarSb(); },
     total: p => pmTotalPan(p),
     subtotal: p => pmSubtotalPan(p),
     pend: () => _sbPedidoLineasPendientes,
@@ -61,8 +61,8 @@ const PV_CFG = {
     ids: { fecha: 'pc-fecha', lbl: 'pc-fecha-lbl', lista: 'pc-list', badge: 'pc-tot-badge', barra: 'pc-vista-bar', entrega: 'pc-entrega' },
     bodyPrefix: 'pb-sb-',
     card: p => pcCard(p),
-    catalogo: () => [...(G.tiposPan || []), ...(G.tiposGalleta || [])],
-    refrescarCatalogo: async () => { await panCargarSb(); await gallCargarSb(); },
+    catalogo: () => pmTodosProductos(),
+    refrescarCatalogo: async () => { await panCargarSb(); await gallCargarSb(); if (typeof restCargarSb === 'function') await restCargarSb(); },
     total: p => pmTotalCom(p),
     subtotal: p => pmSubtotalCom(p),
     pend: () => _sbPedComLineasPendientes,
@@ -280,7 +280,7 @@ function pvCargaDia(fecha) {
 function pvHojaEntrega(kind) {
   const lista = pvLista(kind).filter(p => !p.anulado);
   if (!lista.length) { pmToast('No hay pedidos en pantalla para la hoja de entrega', 'err'); return; }
-  const todos = [...((G.tiposPan) || []), ...((G.tiposGalleta) || [])];
+  const todos = pmTodosProductos();
   const nom = l => kind === 'galleta' ? pmNombreGall(l.pid) : kind === 'com' ? ((todos.find(x => x.id === l.pid) || {}).nombre || l.pid) : pmNombrePan(l.pid);
   const cliDe = p => kind === 'com' ? (p.cliNom || '') : (p.cli || '');
   const orden = lista.slice().sort((a, b) =>
@@ -834,7 +834,7 @@ function pvAvisarSiOculto(kind, ped) {
 function pvNombreProd(kind, pid) {
   try {
     if (kind === 'galleta') return pmNombreGall(pid);
-    if (kind === 'com') { const t = [...(G.tiposPan || []), ...(G.tiposGalleta || [])].find(x => x.id === pid); return t ? t.nombre : pid; }
+    if (kind === 'com') { const t = pmTodosProductos().find(x => x.id === pid); return t ? t.nombre : pid; }
     return pmNombrePan(pid);
   } catch (e) { return pid; }
 }

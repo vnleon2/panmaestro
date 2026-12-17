@@ -300,6 +300,7 @@ const pmDB = (() => {
     listar:       ()     => get('productos_terminados', { activo: true }).then(conNombreCompleto),
     listarPanes:  ()     => get('productos_terminados', { activo: true, tipo: 'pan' }).then(conNombreCompleto),
     listarGalletas: ()   => get('productos_terminados', { activo: true, tipo: 'galleta' }).then(conNombreCompleto),
+    listarRestaurante: () => get('productos_terminados', { activo: true, tipo: 'restaurante' }).then(conNombreCompleto),
     obtener:      (id)   => getById('productos_terminados', id),
     crear:        (d)    => insert('productos_terminados', d),
     editar:       (id,d) => update('productos_terminados', id, d),

@@ -247,7 +247,7 @@ async function prodConsumoRender(vals) {
     Object.keys(t.eq).forEach(id => { eq[id] = (eq[id] || 0) + t.eq[id] * vals[c]; });
     if (t.parcial) parcial.push(c);
   });
-  const nom = c => ((G.tiposPan || []).find(p => p.id === c) || (G.tiposGalleta || []).find(p => p.id === c) || {}).nombre || c;
+  const nom = c => ((G.tiposPan || []).find(p => p.id === c) || (G.tiposGalleta || []).find(p => p.id === c) || pmGetRest(c) || {}).nombre || c;
   const f1 = n => _cstNum(n, 1);
   const filas = equipos.filter(e => eq[e.id] > 0).map(e => {
     const cap = Number(e.cantidad) * Number(e.horas_dia);
@@ -304,7 +304,7 @@ function _sbProdNombre(productoId) {
   if (!_sbProdMapInv) return productoId;
   const codigo = _sbProdMapInv[productoId];
   if (!codigo) return productoId;
-  const tp = G.tiposPan.find(p => p.id === codigo) || G.tiposGalleta?.find(p => p.id === codigo);
+  const tp = G.tiposPan.find(p => p.id === codigo) || G.tiposGalleta?.find(p => p.id === codigo) || pmGetRest(codigo);
   return tp?.nombre || codigo;
 }
 

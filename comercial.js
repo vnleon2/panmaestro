@@ -295,7 +295,7 @@ function pcImprimirPedido(id) {
 // Tarjeta de un pedido comercial (la lista y sus encabezados por fecha los
 // arma pvRender en pedidos_vista.js).
 function pcCard(p) {
-  const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+  const prods = pmTodosProductos();
   const getProd = (pid) => prods.find(x => x.id === pid) || { nombre: pid || '(producto)', precio: 0 };
   const lineas = p.lineas || [];
   const tot    = pmTotalCom(p);
@@ -442,7 +442,7 @@ async function pcOpenLinea(pedId) {
     await _sbPreciosClienteCargar().catch(()=>{});
   }
 
-  const prods = [...(G.tiposPan||[]), ...(G.tiposGalleta||[])];
+  const prods = pmTodosProductos();
 
   // Portafolio: solo se listan los productos que tienen precio especial
   // asignado a ESTE cliente — no el catálogo completo. Si el cliente no

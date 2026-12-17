@@ -31,7 +31,7 @@ function dkgMeses(hoy) {
 // filas de ventas_reales_matriz (de uno o dos años) + productos → kilos por mes
 function dkgKilos(filas, prods, meses) {
   const peso = {};
-  (prods || []).forEach(p => { if (p.tipo !== 'galleta' && Number(p.peso_g) > 5) peso[p.id] = Number(p.peso_g); });
+  (prods || []).forEach(p => { if (p.tipo !== 'galleta' && p.tipo !== 'restaurante' && Number(p.peso_g) > 5) peso[p.id] = Number(p.peso_g); });
   const idx = {}; meses.forEach((x, i) => { idx[x.key] = i; });
   const kg = new Array(meses.length).fill(0);
   (filas || []).forEach(f => {
