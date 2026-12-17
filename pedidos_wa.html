@@ -231,6 +231,7 @@ td input[type=number]{width:70px}
 const PMW = (() => {
   'use strict';
 
+  const MAX_OPC = 6; // máximo de opciones que se ofrecen de una vez cuando hay muchas
   const NUMW = { un:1, uno:1, una:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8,
     nueve:9, diez:10, once:11, doce:12, trece:13, catorce:14, quince:15, veinte:20,
     veinticinco:25, treinta:30 };
@@ -289,8 +290,18 @@ const PMW = (() => {
     if (a.length < 5 || b.length < 5) return false;
     return lev(a, b) <= (Math.max(a.length, b.length) >= 8 ? 2 : 1);
   }
+  // Sinónimos que se aplican igual al texto del cliente y al nombre del catálogo
+  function sinonimos(toks) {
+    const out = [];
+    for (const t of toks) {
+      if (t === 'mm') out.push('masa', 'madre');
+      else if (t === 'gde' || t === 'gdes' || t === 'grandes') out.push('grande');
+      else out.push(t);
+    }
+    return out;
+  }
   function sigTokens(s) {
-    return norm(s).split(/[^a-z0-9]+/).filter(t => t && t.length >= 2 && !STOP.has(t) && !/^\d+$/.test(t));
+    return sinonimos(norm(s).replace(/(\d+)\s*cm\b/g, '$1cm').split(/[^a-z0-9]+/).filter(t => t && t.length >= 2 && !STOP.has(t) && !/^\d+$/.test(t)));
   }
   function toNum(w) { return /^\d+$/.test(w) ? parseInt(w, 10) : (NUMW[w] || 0); }
 
@@ -362,8 +373,9 @@ const PMW = (() => {
 
   // ── cantidad / peso ──────────────────────────────────────────────────────
   function parseCantidad(seg) {
-    let s = seg, peso = null, qty = null, m;
+    let s = seg.replace(/(\d+)\s*cm\b/g, '$1cm'), peso = null, qty = null, m;
     if ((m = /\b(\d+)\s*(?:g|gr|grs|gramos)\b/.exec(s))) { peso = +m[1]; s = s.replace(m[0], ' '); }
+    else if ((m = /\b(\d{3,4})\b/.exec(s)) && +m[1] >= 100) { peso = +m[1]; s = s.replace(m[0], ' '); }
     const numAlt = '\\d+|' + Object.keys(NUMW).join('|');
     if ((m = /\bmedia\s+docena\b/.exec(s))) { qty = 6; s = s.replace(m[0], ' '); }
     else if ((m = new RegExp('\\b(' + numAlt + ')\\s+docenas?\\b').exec(s))) { qty = toNum(m[1]) * 12; s = s.replace(m[0], ' '); }
@@ -464,7 +476,7 @@ const PMW = (() => {
     return l;
   }
   function segmentar(t, ctx) {
-    let s = t.replace(/(\d+)\s*(g|gr|grs|gramos)\b/g, '$1g');
+    let s = t.replace(/(\d+)\s*(g|gr|grs|gramos)\b/g, '$1g').replace(/(\d+)\s*cm\b/g, '$1cm');
     ctx.cat.forEach(p => { if (p.nombreN.includes(' y ')) s = s.split(p.nombreN).join(p.nombreN.replace(/ /g, '_')); });
     s = s.replace(/(?<=[a-z_])\s+(?=\d+\s+[a-z])/g, ' | ');
     s = s.replace(new RegExp('(?<=[a-z_])\\s+(?=(?:(?:' + NUMW_SPLIT.join('|') + ')\\s+[a-z]|media\\s+docena\\b))', 'g'), ' | ');
@@ -517,6 +529,7 @@ const PMW = (() => {
     const linea = p.lid ? d.lineas.find(l => l.id === p.lid) : null;
     const ordinal = { primero: 1, primera: 1, '1ro': 1, '1ra': 1, segundo: 2, segunda: 2, '2do': 2, '2da': 2, tercero: 3, tercera: 3, cuarto: 4, cuarta: 4, quinto: 5, quinta: 5 };
     if (p.tipo === 'producto' && linea) {
+      if (linea.estado === 'ambiguo' && /^(?:ver\s+)?(mas|todas|todos|todo|ver todo|ver todas|ver mas)$/.test(t)) { linea.verTodo = true; return true; }
       let pick = null;
       const lista = conv.mostrada && conv.mostrada.tipo === 'producto' ? conv.mostrada.ids : [];
       let m;
@@ -583,10 +596,15 @@ const PMW = (() => {
       const l = d.lineas.find(x => x.id === pend.lid);
       const cant = l.cantidad ? '*' + l.cantidad + '*' : '';
       if (l.estado === 'ambiguo') {
-        const ops = l.opciones.map(i => byId(ctx, i)).filter(Boolean);
+        const todas = l.opciones.map(i => byId(ctx, i)).filter(Boolean);
+        // Con muchas opciones se muestran solo las más pedidas (el resto se ve escribiendo «más»)
+        const corta = todas.length > MAX_OPC && !l.verTodo;
+        const pop = ctx.popular || {};
+        const ops = corta ? todas.slice().sort((a, b) => ((pop[b.codigo] || 0) - (pop[a.codigo] || 0)) || String(a.codigo).localeCompare(String(b.codigo))).slice(0, MAX_OPC) : todas;
         conv.mostrada = { tipo: 'producto', ids: ops.map(p => p.id) };
-        partes.push('Para ' + (cant ? 'los ' + cant : 'lo que pidió') + ', ¿cuál de estos desea?\n' +
+        partes.push('Para ' + (cant ? 'los ' + cant : 'lo que pidió') + ', ¿cuál de estos desea?' + (corta ? ' (los más pedidos)' : '') + '\n' +
           ops.map((p, i) => (i + 1) + ') ' + etiquetaProducto(p) + (ctx.mostrarPrecios ? ' — ' + money(p.precio) : '')).join('\n') +
+          (corta ? '\nTenemos ' + (todas.length - ops.length) + ' opciones más; escriba *más* para verlas todas.' : '') +
           '\n(Responda con el número o el nombre)');
       } else if (l.estado === 'desconocido') {
         const sug = (l.sugerencias || []).map(i => byId(ctx, i)).filter(Boolean);
@@ -677,6 +695,12 @@ const PMW = (() => {
         conv.mensajes.push({ de: 'sistema', texto: r, ts: Date.now() });
         return { respuesta: r, pendiente: pend0, cambio: false };
       }
+    }
+
+    // «más»: ver todas las opciones de un producto con muchas variantes
+    if (/^(?:ver\s+)?(mas|todas|todos|todo|ver todo)$/.test(t) && pend0.tipo === 'producto') {
+      const lv = d.lineas.find(x => x.id === pend0.lid);
+      if (lv && lv.estado === 'ambiguo') { lv.verTodo = true; return finalizar(); }
     }
 
     // fecha (siempre se extrae, esté o no pendiente)
@@ -775,7 +799,7 @@ function toast(msg, tipo) {
 function ctx() {
   if (!CAT) CAT = PMW.prepararCatalogo(S.catRows);
   return { cat: CAT, alias: S.alias, instrucciones: (S.instRows || []).map(i => ({ texto: i.texto, n: PMW.norm(i.texto) })),
-    hoy: hoy(), diasEntrega: S.cfg.diasEntrega, anticipacion: S.cfg.anticipacion, mostrarPrecios: S.cfg.mostrarPrecios };
+    hoy: hoy(), diasEntrega: S.cfg.diasEntrega, anticipacion: S.cfg.anticipacion, mostrarPrecios: S.cfg.mostrarPrecios, popular: S.popular || {} };
 }
 const digits = s => String(s || '').replace(/\D/g, '');
 function buscarCliente(tel) {
@@ -847,6 +871,14 @@ async function recargarMaestros(silencioso) {
       sb.from('instrucciones_especiales').select('texto').eq('activo', true)]);
     if (p.error) throw p.error;
     S.catRows = p.data || []; S.cliRows = (c.data || []); S.instRows = (i.data || []);
+    try { // unidades pedidas por pan: ordena las opciones «más pedidas»
+      const pl = await sb.from('pedido_lineas').select('producto_id,cantidad');
+      if (!pl.error && pl.data) {
+        const cod = {}; S.catRows.forEach(r => { cod[r.id] = r.codigo; });
+        const pop = {}; pl.data.forEach(l => { const k = cod[l.producto_id]; if (k) pop[k] = (pop[k] || 0) + (Number(l.cantidad) || 0); });
+        S.popular = pop;
+      }
+    } catch (e) { /* sin historial: se ordena por código */ }
     CAT = null; save();
     if (!silencioso) toast('Catálogo recargado: ' + S.catRows.length + ' productos', 'ok');
   } catch (e) { toast('No se pudo cargar el catálogo: ' + (e.message || e) + '. Se usa el último guardado.', 'err'); }
