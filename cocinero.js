@@ -16,6 +16,14 @@ let _cckReq = 0;
 
 const CCK_ESTADOS = ['Pedido', 'En proceso', 'Por producir prepagado', 'En proceso prepagado'];
 
+// Ingredientes que en la receta son SIMBÓLICOS (no pesan, para no contar en el peso de venta) pero el cocinero
+// necesita ver en cantidad real. gUd = gramos reales por unidad obtenida; nota = cómo se usa.
+const CCK_PSEUDO = [
+  { re: /hojas? de pl[aá]tano/i, gUd: 80, nota: '2 hojas + 1 tira auxiliar (≈30 × 30 cm) por hallaca' },
+  { re: /pabilo/i, gUd: null, nota: 'según se necesite para amarrar' }
+];
+function _cckPseudo(nombre) { return CCK_PSEUDO.find(x => x.re.test(String(nombre || ''))) || null; }
+
 function _cckF(x) { return Number(x).toLocaleString('es-CR', { minimumFractionDigits: 0, maximumFractionDigits: 1 }); }
 
 async function cckInit() { await cckCargar(); }
@@ -102,15 +110,21 @@ function _cckGrupos() {
   return sel.map(o => agrupar('P' + o.id, o.cli + ' · ' + o.num + (o.entrega ? ' · entrega ' + pmFmtDateShort(String(o.entrega).slice(0, 10)) : ''), [o]));
 }
 
-function _cckFilas(nodos, nivel) {
+function _cckFilas(nodos, nivel, uds) {
   let h = '';
   (nodos || []).forEach(nd => {
     const pad = nivel ? ` style="padding-left:${nivel * 16}px"` : '';
-    if (nd.tipo === 'ing') {
+    const ps = _cckPseudo(nd.n);
+    if (nd.tipo === 'ing' && ps) {
+      const cant = ps.gUd ? `${_cckF(ps.gUd * uds)} g` : '—';
+      h += `<tr><td${pad}>${pmEsc(nd.n)} <span style="font-size:11px;color:var(--cream2)">· ${pmEsc(ps.nota)}</span></td><td class="n">${cant}</td></tr>`;
+    } else if (nd.tipo === 'ing') {
       h += `<tr><td${pad}>${pmEsc(nd.n)}</td><td class="n">${_cckF(nd.g)} g</td></tr>`;
     } else {
-      h += `<tr class="grp"><td${pad}><b>${pmEsc(nd.n)}</b></td><td class="n"><b>${_cckF(nd.g)} g</b></td></tr>`;
-      h += _cckFilas(nd.hijos || [], nivel + 1);
+      const hijos = nd.hijos || [];
+      const soloSimb = hijos.length > 0 && hijos.every(x => x.tipo === 'ing' && _cckPseudo(x.n));
+      h += `<tr class="grp"><td${pad}><b>${pmEsc(nd.n)}</b></td><td class="n"><b>${soloSimb ? '' : _cckF(nd.g) + ' g'}</b></td></tr>`;
+      h += _cckFilas(hijos, nivel + 1, uds);
     }
   });
   return h;
@@ -142,8 +156,8 @@ function _cckBloque(g, pl, imprimir) {
     <div style="margin:8px 0;font-size:14px">Gramos a obtener: ${entrada}
       <span style="font-size:12px;color:var(--cream2)">≈ ${_cckF(udsEq)} ud${manual ? ' · cambiado a mano' : ''}</span></div>
     <table class="rep-tbl"><thead><tr><th>Ingrediente</th><th style="text-align:right">Cantidad</th></tr></thead><tbody>
-      ${_cckFilas(d.arbol, 0)}
-      <tr class="tot"><td>Total a preparar (con merma ${_cckF(d.merma)} %)</td><td class="n">${_cckF(total)} g</td></tr>
+      ${_cckFilas(d.arbol, 0, udsEq)}
+      <tr class="tot"><td>Total a preparar sin envoltura (con merma ${_cckF(d.merma)} %)</td><td class="n">${_cckF(total)} g</td></tr>
     </tbody></table>
     ${d.r.notes ? `<div style="margin-top:8px;font-size:12px;white-space:pre-wrap"><b>Procedimiento</b>\n${pmEsc(d.r.notes)}</div>` : ''}
   </div>`;
