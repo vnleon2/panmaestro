@@ -37,10 +37,34 @@ let _hjpEstiloOk = false;
 let _hjpPlan = null;
 let _hjpVista = 'lista';   // 'lista' (hojas emitidas) | 'hoja' (una hoja abierta)
 
+// ── SIMULACIÓN («Simular hoja del panadero») ─────────────────
+// La misma hoja, pero en memoria: nada se graba en Supabase (ni hoja, ni número, ni OP, ni hojas de control, ni localStorage).
+// _hjpSim = null (hoja real) | { nombre } (simulación). _hjpSimMem guarda la simulación mientras la página siga abierta, para no perderla
+// al pasar a otra pantalla; al recargar el navegador se pierde. «Nueva hoja» la vacía.
+let _hjpSim = null, _hjpSimPend = false, _hjpSimMem = null;
+function _hjpSimEtiqueta() { _hjpNube.numero = _hjpSim ? 'SIMULACIÓN' + (_hjpSim.nombre ? ' · ' + _hjpSim.nombre : '') : _hjpNube.numero; }
+function _hjpSimSnap() { if (_hjpSim) _hjpSimMem = { nombre: _hjpSim.nombre, filas: _hjpClonar(_hjpFilas), lotes: _hjpClonar(_hjpLotes), fecha: _hjpFecha }; }
+function hjpSimular() { _hjpSimPend = true; showTab('pg-hoja'); }
+function _hjpSimCargar(snap) {
+  _hjpSim = { nombre: snap ? snap.nombre : '' };
+  _hjpFilas = snap ? _hjpClonar(snap.filas) : [_hjpFilaNueva()];
+  _hjpLotes = snap ? _hjpClonar(snap.lotes) : {};
+  _hjpFecha = snap ? snap.fecha : pmHoy();
+  _hjpNube.id = null; _hjpNube.rev = null; _hjpNube.numero = null;
+  _hjpSimEtiqueta(); _hjpSimSnap();
+}
+async function hjpSimNueva() {
+  if (!_hjpSim) return;
+  if (_hjpTienePanes() && !confirm('¿Descartar esta simulación y empezar una hoja en blanco?')) return;
+  _hjpSimCargar(null);
+  await _hjpEntrarHoja();
+}
+function hjpSimNombre(v) { if (!_hjpSim) return; _hjpSim.nombre = String(v || '').trim(); _hjpSimEtiqueta(); _hjpSimSnap(); }
+
 function _hjpFilaNueva() { return { key: '', uds: '', peso: '' }; }
 
 function _hjpLocal() { /* la verdad es la base; ya no se guarda copia local (la copia vieja era la que mezclaba hojas) */ }
-function _hjpGuardar() { _hjpProgramarSubida(); }
+function _hjpGuardar() { if (_hjpSim) { _hjpSimSnap(); return; } _hjpProgramarSubida(); }
 
 // ── Hojas compartidas: UNA FILA POR HOJA en la base (hjp_hojas_dia, llave id) ──
 // Cada hoja tiene su número HP-xxxx desde que se emite. Varias hojas pueden tener la misma fecha.
@@ -73,6 +97,7 @@ async function _hjpBajar(id) {
 // Número de la hoja (HP-0001…): las hojas nuevas ya nacen con número; esto cubre hojas viejas que quedaron sin él.
 function _hjpTienePanes() { return _hjpFilas.some(f => f.key); }
 async function _hjpAsegurarNumero() {
+  if (_hjpSim) return _hjpNube.numero;
   if (_hjpNube.numero || !_hjpNube.id || !_hjpTienePanes() || !pmDB.disponible() || !_hjpNube.ok) return _hjpNube.numero;
   const n = await _corrSiguiente('hoja_panadero');
   if (n) { _hjpNube.numero = 'HP-' + String(n).padStart(4, '0'); _hjpPintarNumero(); _hjpProgramarSubida(); }
@@ -81,11 +106,13 @@ async function _hjpAsegurarNumero() {
 function _hjpPintarNumero() { const e = document.getElementById('hjp-num'); if (e) e.textContent = _hjpNube.numero || '—'; }
 function _hjpTxtNumero() { return _hjpNube.numero ? ' ' + _hjpNube.numero : ''; }
 function _hjpProgramarSubida() {
+  if (_hjpSim) return;   // simulación: nada se graba
   if (!_hjpNube.id || !pmDB.disponible() || !_hjpNube.ok) return;
   clearTimeout(_hjpNube.timer);
   _hjpNube.timer = setTimeout(() => { _hjpNube.timer = null; _hjpSubir(); }, 900);
 }
 async function _hjpSubir() {
+  if (_hjpSim) return;
   if (!_hjpNube.id) return;
   if (_hjpNube.subiendo) { _hjpNube.pendiente = true; return; }
   _hjpNube.subiendo = true;
@@ -113,6 +140,7 @@ async function _hjpSubir() {
 }
 // Al volver a la pantalla: si otro aparato cambió la hoja abierta, se trae (salvo que haya cambios míos sin subir).
 async function _hjpRefrescar() {
+  if (_hjpSim) return;
   if (_hjpVista === 'lista') { hjpPintarIndice(); return; }
   if (_hjpNube.timer || _hjpNube.subiendo || !_hjpNube.id || !pmDB.disponible() || !_hjpNube.ok || _hjpNube.rev === null) return;
   try {
@@ -529,6 +557,7 @@ async function _hjpGrabarEnlaces(ordenId, cod, filas) {
 }
 
 async function hjpEmitirOPs(rc) {
+  if (_hjpSim) { pmToast('Es una simulación: no se emiten órdenes de producción', 'err'); return; }
   if (_hjpOcupado) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const e = hjpEstado(g), st = _hjpSt(rc);
@@ -578,6 +607,7 @@ async function hjpEmitirOPs(rc) {
 // Abre (o crea) la hoja de control de proceso de UN lote de mezcla, ya llena: panes del lote con su OP,
 // masas y relación del levain de esta hoja. Una sola por lote: si ya existe, se abre esa.
 async function hjpAbrirHojaControl(rc, j) {
+  if (_hjpSim) { pmToast('Es una simulación: no se crean hojas de control', 'err'); return; }
   if (_hjpOcupado) return;
   const g = _hjpGrupo(rc); if (!g) return;
   const e = hjpEstado(g), st = _hjpSt(rc);
@@ -1205,7 +1235,14 @@ function hjpPintarLista() {
   const el = document.getElementById('hjp-lista');
   if (!el || _hjpVista !== 'hoja') return;
   el.innerHTML = `
-    <div style="margin-bottom:10px"><button class="btn btn-out btn-sm" onclick="hjpVolverLista()">← Hojas emitidas</button></div>
+    ${_hjpSim ? `<div class="card" style="border:1px dashed var(--gold);margin-bottom:10px"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <div style="flex:1 1 220px"><div style="font-weight:700">🧪 Simulación: nada de lo que hagas aquí se guarda</div>
+          <div class="hjp-mu">Vive solo en esta pantalla (no emite OP, no toma número, no toca Supabase). Puedes imprimir la hoja o las tarjetas de lote.</div></div>
+        <div><label style="font-size:11px;color:var(--cream2)">Nombre de la simulación</label>
+          <input type="text" value="${pmEsc(_hjpSim.nombre)}" placeholder="Ej.: Semana de Navidad" oninput="hjpSimNombre(this.value)" style="min-width:200px"></div>
+        <button class="btn btn-gold btn-sm" onclick="hjpSimNueva()">🆕 Nueva hoja</button>
+        <button class="btn btn-out btn-sm" onclick="hjpVolverLista()">Salir</button></div></div>`
+      : `<div style="margin-bottom:10px"><button class="btn btn-out btn-sm" onclick="hjpVolverLista()">← Hojas emitidas</button></div>`}
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">
       <div>
         <div style="font-weight:700">Qué se va a producir</div>
@@ -1214,14 +1251,14 @@ function hjpPintarLista() {
       <div><label style="font-size:11px;color:var(--cream2)">Fecha de producción</label>
         <input type="date" id="hjp-fecha" value="${pmEsc(_hjpFecha || pmHoy())}" oninput="hjpFechaSet(this.value)"></div>
       <div><label style="font-size:11px;color:var(--cream2)">Hoja N.º</label>
-        <div id="hjp-num" style="font-weight:700;font-size:16px;padding:4px 0">${pmEsc(_hjpNube.numero || '—')}</div></div>
+        <div id="hjp-num" style="font-weight:700;font-size:16px;padding:4px 0">${_hjpSim ? 'Simulación' : pmEsc(_hjpNube.numero || '—')}</div></div>
     </div>
     <div id="hjp-filas">${_hjpFilas.map(_hjpFilaHTML).join('')}</div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;align-items:center">
       <button class="btn btn-out btn-sm" onclick="hjpAgregar()">+ Agregar pan</button>
       <button class="btn btn-out btn-sm" onclick="hjpLimpiar()">Limpiar lista</button>
       <span style="flex:1"></span>
-      <button class="btn btn-out btn-sm" onclick="hjpAOrdenes()">🧾 Generar órdenes con esta lista</button>
+      ${_hjpSim ? '' : '<button class="btn btn-out btn-sm" onclick="hjpAOrdenes()">🧾 Generar órdenes con esta lista</button>'}
       <button class="btn btn-out btn-sm" onclick="hjpImprimirSolicitud()">🖨 Solicitud a bodega</button>
       <button class="btn btn-out btn-sm" onclick="hjpImprimirTarjetas()">🖨 Tarjetas de lote</button>
       <button class="btn btn-gold btn-sm" onclick="hjpImprimir()">🖨 Imprimir / guardar PDF</button>
@@ -1299,6 +1336,7 @@ function _hjpSoltarOP(st, h) {
 }
 // Lo llama Órdenes de producción cuando una OP cambia de estatus: si se anuló, la hoja abierta la suelta al instante.
 function hjpOPCambio(o) {
+  if (_hjpSim) return;
   if (!o || o.estado !== 'anulada') return;
   let cambio = false;
   Object.keys(_hjpLotes).forEach(rc => {
@@ -1308,6 +1346,7 @@ function hjpOPCambio(o) {
   if (cambio) { Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]); if (_hjpVista === 'hoja') hjpPintarRes(); }
 }
 async function _hjpSincOPs(plan) {
+  if (_hjpSim) return;   // simulación: no se enlaza con OP de la base
   if (!pmDB.disponible()) return;
   const fecha = _hjpFecha || pmHoy();
   let cambio = false, repintar = false;
@@ -1406,6 +1445,7 @@ function _hjpPanelHTML(plan) {
 }
 
 function _hjpOPsHTML(g, e, rc) {
+  if (_hjpSim) return '<div class="hjp-ops hjp-mu">🧪 Simulación: aquí no se emiten órdenes de producción ni hojas de control. Imprime la hoja o las tarjetas de lote desde arriba.</div>';
   const st = e.st, plan = hjpOPsPlan(g);
   const hechas = st.ops || [];
   const coincide = !hechas.length || st.firma === _hjpFirma(g);
@@ -1535,8 +1575,17 @@ async function hjpInit() {
   try { localStorage.removeItem(HJP_LS); } catch (e) { /* nada */ }
   _hjpCat = null;   // el catálogo se rearma cada vez que se abre (por si cambió el maestro o las recetas)
   if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }   // no perder lo último que se tecleó
+  const entraSim = _hjpSimPend; _hjpSimPend = false;
+  _hjpSim = entraSim ? { nombre: '' } : null;
+  const tit = document.querySelector('#pg-hoja .pg-title');
+  if (tit) tit.textContent = entraSim ? '🧪 Simular hoja del panadero' : '📋 Hoja del panadero';
   _hjpVista = 'lista';
   _hjpNube.id = null; _hjpNube.rev = null; _hjpNube.numero = null;
+  if (entraSim) {   // simulación en memoria: retoma la que había o abre una en blanco
+    _hjpSimCargar(_hjpSimMem);
+    await _hjpEntrarHoja();
+    return;
+  }
   if (_hjpAbrirPendiente) {   // viene de «Pedidos por producir»: se abre directo la hoja recién emitida
     const h = _hjpAbrirPendiente; _hjpAbrirPendiente = null;
     _hjpAplicarFila(h);
@@ -1779,6 +1828,7 @@ function hjpImprimir() {
 // guarda el costo estándar de cada producto). No emite nada: solo precarga la
 // lista y la fecha para que se revise y se pulse "Generar".
 function hjpAOrdenes() {
+  if (_hjpSim) { pmToast('Es una simulación: no se pasa nada a Órdenes de producción', 'err'); return; }
   const items = _exItems();
   const filas = [];
   _hjpFilas.forEach(f => {
