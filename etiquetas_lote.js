@@ -28,7 +28,7 @@ async function etlInit() {
   const lista = ethListaProductos().map(p => {
     const id = p.key.slice(2);
     const fila = sb.get(id);
-    const g = ((p.tipo === 'pan' ? G.tiposPan : G.tiposGalleta) || []).find(x => x.id === id) || {};
+    const g = ((p.tipo === 'pan' ? G.tiposPan : p.tipo === 'restaurante' ? G.tiposRestaurante : G.tiposGalleta) || []).find(x => x.id === id) || {};
     return {
       key: p.key, id, tipo: p.tipo, nombre: p.nombre, recCode: p.recCode,
       peso: (fila && fila.peso_g) || p.peso || '',

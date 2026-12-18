@@ -182,12 +182,12 @@ if (window.visualViewport) { window.visualViewport.addEventListener('resize', _p
 // porCod: el valor es el código (ordenes) en vez de la key.
 const _PM_PK_FAM = [
   { id: 'pan_mm', nombre: '🌾 Pan de masa madre' }, { id: 'pan', nombre: '🍞 Pan' },
-  { id: 'boll', nombre: '🥐 Pan dulce y bollería' }, { id: 'galleta', nombre: '🍪 Galletas' }, { id: 'otro', nombre: '📦 Otros' },
+  { id: 'boll', nombre: '🥐 Pan dulce y bollería' }, { id: 'galleta', nombre: '🍪 Galletas' }, { id: 'comida', nombre: '🍽️ Comida' }, { id: 'otro', nombre: '📦 Otros' },
 ];
 function pmPickPanes(o) {
   const items = (o.items || []).map(it => {
     const rec = o.recOk ? o.recOk(it) : true;
-    let fam = it.tipo === 'galleta' ? 'galleta' : (it.tipo === 'otro' ? 'otro' : 'pan');
+    let fam = it.tipo === 'galleta' ? 'galleta' : it.tipo === 'restaurante' ? 'comida' : (it.tipo === 'otro' ? 'otro' : 'pan');
     if (typeof _pvClase === 'function' && it.tipo !== 'otro') {
       try {
         const r = (it.recCode && typeof _exRecPorCodigo === 'function') ? _exRecPorCodigo(it.recCode) : null;

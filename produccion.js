@@ -152,8 +152,8 @@ function prodRender(pedsCom = []) {
 
   // Order: first by G.tiposPan order, then any extras not in tiposPan
   const ordered = [
-    ...G.tiposPan.filter(p => allPids.has(p.id)),
-    ...[...allPids].filter(pid => !G.tiposPan.find(p => p.id === pid)).map(pid => ({ id:pid, nombre: pid }))
+    ...pmTodosProductos().filter(p => allPids.has(p.id)),
+    ...[...allPids].filter(pid => !pmTodosProductos().find(p => p.id === pid)).map(pid => ({ id:pid, nombre: pid }))
   ];
 
   let rows = ordered.map(pan => {

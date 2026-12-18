@@ -150,6 +150,9 @@ function ethListaProductos() {
   (G.tiposGalleta || []).forEach(p => out.push({
     key: 'G:' + p.id, tipo: 'galleta', nombre: p.nombre, peso: p.peso, recCode: p.recetaCod || ''
   }));
+  (G.tiposRestaurante || []).forEach(p => out.push({
+    key: 'C:' + p.id, tipo: 'restaurante', nombre: p.nombre, peso: p.peso, recCode: p.recetaCod || ''
+  }));
   return out;
 }
 
@@ -163,9 +166,11 @@ async function ethInit() {
   const op = (p) => `<option value="${pmEsc(p.key)}">${pmEsc(p.nombre)}${p.peso ? ' — ' + pmEsc(p.peso) + ' g' : ''}</option>`;
   const panes = pmOrdenar(_ethProductos.filter(p => p.tipo === 'pan'), 'nombre');
   const gall  = pmOrdenar(_ethProductos.filter(p => p.tipo === 'galleta'), 'nombre');
-  sel.innerHTML = '<option value="">Seleccioná un pan o galleta…</option>' +
+  const comi  = pmOrdenar(_ethProductos.filter(p => p.tipo === 'restaurante'), 'nombre');
+  sel.innerHTML = '<option value="">Seleccioná un pan, galleta o plato…</option>' +
     (panes.length ? '<optgroup label="Panes">' + panes.map(op).join('') + '</optgroup>' : '') +
-    (gall.length  ? '<optgroup label="Galletas">' + gall.map(op).join('') + '</optgroup>' : '');
+    (gall.length  ? '<optgroup label="Galletas">' + gall.map(op).join('') + '</optgroup>' : '') +
+    (comi.length  ? '<optgroup label="🍽️ Comida">' + comi.map(op).join('') + '</optgroup>' : '');
   ethSeleccionar(sel.value);
 }
 

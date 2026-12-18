@@ -98,7 +98,7 @@ async function _rpfQuery(tipo, desde, hasta, modo) {
 
 async function _rpfPedidosDe(tipo, desde, hasta, modo) {
   const esGall = tipo === 'galleta', esCom = tipo === 'comercial';
-  const nombreFn = esCom ? (id => (pmGetPan(id) && pmGetPan(id).nombre) || (pmGetGall(id) && pmGetGall(id).nombre) || id) : esGall ? pmNombreGall : pmNombrePan;
+  const nombreFn = esCom ? (id => (pmGetPan(id) && pmGetPan(id).nombre) || (pmGetGall(id) && pmGetGall(id).nombre) || (pmGetRest(id) && pmGetRest(id).nombre) || id) : esGall ? pmNombreGall : pmNombrePan;
   const precioFn = esCom ? (id => pmPrecioPan(id) || pmPrecioGall(id)) : esGall ? pmPrecioGall : pmPrecioPan;
   const arrLocal = (esCom ? G.pedidosCom : esGall ? G.pedidosGalletas : G.pedidosPan) || [];
   const out = [];

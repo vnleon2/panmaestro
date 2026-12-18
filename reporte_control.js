@@ -82,7 +82,7 @@ function _rcCostoProducto(prod) {
   if (!r) return null;
   const item = {
     key: 'RC:' + prod.id,
-    tipo: prod.tipo === 'galleta' ? 'galleta' : (prod.tipo === 'pan' ? 'pan' : 'otro'),
+    tipo: prod.tipo === 'galleta' ? 'galleta' : (prod.tipo === 'pan' ? 'pan' : (prod.tipo === 'restaurante' ? 'restaurante' : 'otro')),
     nombre: prod.nombre,
     peso: prod.peso_g || null,
     precio: prod.precio_full || null,
