@@ -20,7 +20,7 @@ const CCK_ESTADOS = ['Pedido', 'En proceso', 'Por producir prepagado', 'En proce
 // necesita ver en cantidad real. gUd = gramos reales por unidad obtenida; nota = cómo se usa.
 const CCK_PSEUDO = [
   { re: /hojas? de pl[aá]tano/i, gUd: 80, nota: '2 hojas + 1 tira auxiliar (≈30 × 30 cm) por hallaca' },
-  { re: /pabilo/i, mUd: 1.5, nota: '1,5 m por hallaca' }
+  { re: /pabilo/i, mUd: 1.5, gPorM: 30 / 35, nota: '1,5 m por hallaca (30 g rinden 35 m)' }
 ];
 function _cckPseudo(nombre) { return CCK_PSEUDO.find(x => x.re.test(String(nombre || ''))) || null; }
 
@@ -116,7 +116,7 @@ function _cckFilas(nodos, nivel, uds) {
     const pad = nivel ? ` style="padding-left:${nivel * 16}px"` : '';
     const ps = _cckPseudo(nd.n);
     if (nd.tipo === 'ing' && ps) {
-      const cant = ps.gUd ? `${_cckF(ps.gUd * uds)} g` : ps.mUd ? `${_cckF(ps.mUd * uds)} m` : '—';
+      const cant = ps.gUd ? `${_cckF(ps.gUd * uds)} g` : ps.mUd ? `${_cckF(ps.mUd * uds)} m (≈ ${_cckF(ps.mUd * uds * ps.gPorM)} g)` : '—';
       h += `<tr><td${pad}>${pmEsc(nd.n)} <span style="font-size:11px;color:var(--cream2)">· ${pmEsc(ps.nota)}</span></td><td class="n">${cant}</td></tr>`;
     } else if (nd.tipo === 'ing') {
       h += `<tr><td${pad}>${pmEsc(nd.n)}</td><td class="n">${_cckF(nd.g)} g</td></tr>`;
