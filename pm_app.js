@@ -148,6 +148,7 @@ function showTab(id, desdeAtras) {
     'pg-reporte-prod': () => { rpdInit(); },
     'pg-cierre': () => { cimInit(); },
     'pg-listado-prod': () => { lppInit(); },
+    'pg-cocinero': () => { cckInit(); },
     'pg-costos-consulta': () => { cstConInit(); },
     'pg-inventario': () => { invInit('full'); },
     'pg-inv-pt': () => { invInit('pt'); },
