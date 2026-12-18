@@ -65,6 +65,24 @@ async function invConsumoOP(o) {
   pmToast(_corrFmt(n, 'CON-') + ' · consumo de ' + o.numero + ' descontado de la bodega ' + bods[0].codigo + (sin.size ? ' — ⚠️ sin enlazar: ' + [...sin].join(', ') : ''), sin.size ? 'err' : 'ok', sin.size ? 9000 : 3500);
 }
 
+// ── Reservado en OP abiertas (bodega de materiales) ─────────
+// Lo que piden las órdenes emitidas, en proceso o en cuarentena y todavía no han consumido. Se calcula al instante desde las líneas de la OP
+// (real si ya se anotó; si no, el estándar aprobado); no hay campo en base de datos. Solo materiales (las líneas de subreceta no cuentan).
+async function invCargarReservadoMat() {
+  _inv.resMat = {};
+  const [ords, ings] = await Promise.all([
+    pmDB.get('op_ordenes', {}, 'id,numero,estado,op_lineas(ingrediente,cant_std_g,cant_real_g,es_sub)&estado=in.(emitida,en_proceso,cuarentena)&limit=1000'),
+    pmDB.get('ingredientes')
+  ]);
+  const mapa = {}; (ings || []).forEach(i => { mapa[_invcNorm(i.nombre)] = i; });
+  (ords || []).forEach(o => (o.op_lineas || []).filter(l => !l.es_sub).forEach(l => {
+    const g = l.cant_real_g == null ? Number(l.cant_std_g) || 0 : Number(l.cant_real_g) || 0;
+    if (!(g > 0)) return;
+    const r = _invcResolver(l.ingrediente, ings || [], mapa);
+    if (r.ing) _inv.resMat[r.ing.id] = (_inv.resMat[r.ing.id] || 0) + g;
+  }));
+}
+
 // ── Reabrir: se anula el consumo ────────────────────────────
 async function invConsumoReversar(o) {
   const docs = await pmDB.get('inv_docs', { tipo: 'consumo', origen_ref: o.numero });
