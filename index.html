@@ -89,6 +89,7 @@
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
         <button class="ntab" data-tab="pg-listado-prod" onclick="showTab('pg-listado-prod');pmCloseNav()">📝 Pedidos por producir</button>
+        <button class="ntab" data-tab="pg-cocinero" onclick="showTab('pg-cocinero');pmCloseNav()">🍽️ Restaurante (hoja del cocinero)</button>
         <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
         <button class="ntab" data-tab="pg-programacion" onclick="showTab('pg-programacion');pmCloseNav()">📅 Programación de la semana</button>
         <button class="ntab" data-tab="pg-costos-plan" onclick="showTab('pg-costos-plan');pmCloseNav()">🗓️ Análisis de programación semanal</button>
@@ -2539,6 +2540,26 @@
   </div>
 </div>
 
+<!-- ═══ 🍽️ Restaurante: hoja del cocinero (receta en gramos, escalable, con merma) ═══ -->
+<div class="page" id="pg-cocinero">
+  <div class="pg-title">🍽️ Restaurante · Hoja del cocinero</div>
+  <div class="pg-sub">Marca los pedidos con Comida: cada uno sale como comanda por cliente, o júntalos en un solo lote. La receta va en gramos y se escala cambiando los gramos a obtener (incluye la merma).</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="cck-desde" onchange="cckRender()"></div>
+      <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="cck-hasta" onchange="cckRender()"></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="cckCargar()">🔄 Actualizar</button></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="cckTodos(true)">Marcar todos</button></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="cckTodos(false)">Quitar marcas</button></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" onchange="cckJuntar(this.checked)"> Juntar en un solo lote</label></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-out" onclick="cckRestablecer()">↺ Gramos por defecto</button></div>
+      <div class="col" style="flex:none"><label>&nbsp;</label><button class="btn btn-gold" id="cck-print" onclick="cckImprimir()">🖨 Imprimir</button></div>
+    </div>
+    <div id="cck-lista" style="margin-top:12px"></div>
+  </div>
+  <div id="cck-hojas"></div>
+</div>
+
 <!-- ═══ 📝 Pedidos por producir: listado para planear la producción (por pan, pedidos, kilos netos y total por receta) ═══ -->
 <div class="page" id="pg-listado-prod">
   <div class="pg-title">📝 Pedidos por producir</div>
@@ -3105,6 +3126,7 @@
 <script src="consultas_pedidos.js?v=20261210a"></script>
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
+<script src="cocinero.js?v=20261217a"></script>
 
 <script src="pm_app.js?v=20261211c"></script>
 <script src="pm_mobile.js?v=20261216a"></script>
