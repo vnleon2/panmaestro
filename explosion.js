@@ -69,6 +69,9 @@ function _exItems() {
   (G.tiposGalleta || []).forEach(p => out.push({
     key: 'G:' + p.id, tipo: 'galleta', cod: p.id, nombre: p.nombre, peso: p.peso, recCode: p.recetaCod || ''
   }));
+  (G.tiposRestaurante || []).forEach(p => out.push({
+    key: 'C:' + p.id, tipo: 'restaurante', cod: p.id, nombre: p.nombre, peso: p.peso, recCode: p.recetaCod || ''
+  }));
   return out;
 }
 
@@ -281,7 +284,7 @@ function _exFilasArbol(nodos, H, nivel) {
 function _exHojaHTML(d) {
   const { r, item } = d;
   const hoy = new Date().toLocaleDateString('es-CR', { day: '2-digit', month: 'long', year: 'numeric' });
-  const tipoTxt = item.tipo === 'galleta' ? 'Galleta' : (String(r.cat || '').toLowerCase() === 'pan_mm' ? 'Pan de masa madre' : 'Pan');
+  const tipoTxt = item.tipo === 'restaurante' ? 'Comida' : item.tipo === 'galleta' ? 'Galleta' : (String(r.cat || '').toLowerCase() === 'pan_mm' ? 'Pan de masa madre' : 'Pan');
   const un = d.unidades % 1 === 0 ? String(d.unidades) : _exF(d.unidades);
   const pesoU = d.pesoU.toLocaleString('es-CR', { maximumFractionDigits: 1 }) + ' g' +
     (d.pesoDeReceta ? ' (rendimiento de receta)' : (d.item.peso > 0 && d.pesoU !== d.item.peso ? ' (especial; el maestro dice ' + d.item.peso + ' g)' : ''));
