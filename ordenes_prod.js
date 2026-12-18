@@ -366,7 +366,7 @@ function _opgOpcionesSelect(sel) {
       return `<option value="${pmEsc(i.cod)}" ${String(i.cod).toUpperCase() === cod ? 'selected' : ''} ${ok ? '' : 'disabled'}>${pmEsc(i.cod)} · ${pmEsc(i.nombre)}${ok ? '' : ' (sin receta ligada)'}</option>`;
     }).join('') + '</optgroup>';
   };
-  return `<option value="">— Elegí el pan —</option>${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}`;
+  return `<option value="">— Elegí el pan —</option>${grupo('pan', '🍞 Panes')}${grupo('galleta', '🍪 Galletas')}${grupo('restaurante', '🍽️ Comida')}`;
 }
 
 // Una tarjeta por pan (en vez de una tabla de 8 columnas): se elige de una lista
