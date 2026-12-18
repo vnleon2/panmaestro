@@ -593,12 +593,13 @@ function repPan(fecha) {
       ${sugerencias}
     </div>`;
   }
-  let totalU=0, totalRev=0;
+  let totalU=0, totalRev=0, comU=0, comRev=0;
+  const esComida = pid => !!(typeof pmGetRest === 'function' && pmGetRest(pid));
   const byProd = {};
   peds.forEach(p => {
     p.lineas.forEach(l => {
-      totalU += l.cant||1;
-      totalRev += pmPrecioLineaPan(l)*(l.cant||1);
+      if (esComida(l.pid)) { comU += l.cant||1; comRev += pmPrecioLineaPan(l)*(l.cant||1); }
+      else { totalU += l.cant||1; totalRev += pmPrecioLineaPan(l)*(l.cant||1); }
       if (!byProd[l.pid]) byProd[l.pid] = [];
       byProd[l.pid].push({cli:p.cli, cant:l.cant||1, inst:l.inst||'', status:p.status, pr:pmPrecioLineaPan(l)});
     });
@@ -613,12 +614,13 @@ function repPan(fecha) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${repStatBox('Clientes', peds.length)}
         ${repStatBox('Unidades', totalU)}
-        ${repStatBox('Total', pmMoney(totalRev))}
+        ${repStatBox('Total pan', pmMoney(totalRev))}
+        ${comU ? repStatBox('🍽️ Comida (ud)', comU) + repStatBox('Total comida', pmMoney(comRev)) + repStatBox('Total general', pmMoney(totalRev + comRev)) : ''}
         <button class="btn btn-gold btn-sm no-print" onclick="repPrintSection('rep-pan-inner')" style="align-self:flex-end">🖨 Imprimir</button>
       </div>
     </div>`;
 
-  G.tiposPan.forEach(pan => {
+  const _repPanBloque = pan => {
     const rows = byProd[pan.id];
     if (!rows) return;
     const tot = rows.reduce((s,r)=>s+r.cant, 0);
@@ -647,7 +649,12 @@ function repPan(fecha) {
           </tbody>
         </table>
       </div>`;
-  });
+  };
+  G.tiposPan.forEach(_repPanBloque);
+  if (comU) {
+    inner += `<div style="font-family:'Playfair Display',serif;font-size:17px;font-weight:900;color:var(--cream);margin:26px 0 10px;padding-top:10px;border-top:2px solid var(--gold)">🍽️ Comida</div>`;
+    (G.tiposRestaurante || []).forEach(_repPanBloque);
+  }
 
   // Resumen por cliente al final
   const byCli = {};
@@ -1334,8 +1341,8 @@ function repProduccion(fecha) {
 
   let totalPedido=0, totalPlan=0;
   const ordered = [
-    ...G.tiposPan.filter(p => allPids.has(p.id)),
-    ...[...allPids].filter(pid => !G.tiposPan.find(p=>p.id===pid)).map(pid=>({id:pid,nombre:pid}))
+    ...pmTodosProductos().filter(p => allPids.has(p.id)),
+    ...[...allPids].filter(pid => !pmTodosProductos().find(p=>p.id===pid)).map(pid=>({id:pid,nombre:pid}))
   ];
 
   const rows = ordered.map(pan => {

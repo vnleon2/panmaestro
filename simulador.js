@@ -238,7 +238,7 @@ function simTotales(mat, ctx) {
 
 // Precio de venta del maestro para el producto elegido (0 si no tiene).
 function _simPrecioMaestro(item) {
-  const lst = item.tipo === 'galleta' ? (G.tiposGalleta || []) : (G.tiposPan || []);
+  const lst = item.tipo === 'galleta' ? (G.tiposGalleta || []) : item.tipo === 'restaurante' ? (G.tiposRestaurante || []) : (G.tiposPan || []);
   const p = lst.find(x => x.id === item.cod);
   return p && p.precio > 0 ? p.precio : 0;
 }

@@ -39,6 +39,7 @@ function crqElegir(cod) {
   const prods = [];
   (G.tiposPan || []).forEach(p => { if (p.recetaCod === _crqCod) prods.push({ tipo: '🍞 Pan', p: p }); });
   (G.tiposGalleta || []).forEach(p => { if (p.recetaCod === _crqCod) prods.push({ tipo: '🍪 Galleta', p: p }); });
+  (G.tiposRestaurante || []).forEach(p => { if (p.recetaCod === _crqCod) prods.push({ tipo: '🍽️ Comida', p: p }); });
   prods.sort((a, b) => String(a.p.nombre).localeCompare(String(b.p.nombre), 'es'));
 
   // 2) Recetas que la usan directamente (sub-receta, relleno o cobertura)

@@ -23,6 +23,7 @@ const PV_REF = {
   pan_mm:  { mod: 90,  gg: 50, margen: null, iva: 1,  label: 'Pan de masa madre' },
   boll:    { mod: 100, gg: 50, margen: 45,   iva: 13, label: 'Pan dulce / bollería' },
   galleta: { mod: 45,  gg: 40, margen: 50,   iva: 13, label: 'Galleta' },
+  comida:  { mod: 80,  gg: 45, margen: null, iva: 13, label: 'Comida' },
   otro:    { mod: 70,  gg: 45, margen: null, iva: 13, label: 'Otro producto' }
 };
 
@@ -46,6 +47,10 @@ function _pvItems() {
     items.push({ key: 'G:' + p.id, tipo: 'galleta', nombre: p.nombre, peso: p.peso, precio: p.precio, recCode: p.recetaCod || '' });
     if (p.recetaCod) usadas.add(p.recetaCod);
   });
+  (G.tiposRestaurante || []).forEach(p => {
+    items.push({ key: 'C:' + p.id, tipo: 'restaurante', nombre: p.nombre, peso: p.peso, precio: p.precio, recCode: p.recetaCod || '' });
+    if (p.recetaCod) usadas.add(p.recetaCod);
+  });
   // "Otros": recetas de categoría "otro" que no están ligadas a ningún tipo de pan/galleta
   (_sbRecLista() || []).forEach(r => {
     if (!r.code || usadas.has(r.code)) return;
@@ -58,6 +63,7 @@ function _pvItems() {
 function _pvClase(r, item) {
   const cat    = String((r && r.cat) || '').toLowerCase();
   const nombre = (item && item.nombre) || (r && r.name) || '';
+  if (item && item.tipo === 'restaurante') return 'comida';
   if (cat === 'galleta' || (item && item.tipo === 'galleta')) return 'galleta';
   if (cat !== 'pan_mm' && /golfeado|roles? de canela|croissant|brioche|dan[eé]s|hojaldre|pan dulce|cachito/i.test(nombre)) return 'boll';
   if (cat === 'pan_mm') return 'pan_mm';
