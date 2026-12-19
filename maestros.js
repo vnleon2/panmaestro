@@ -1255,7 +1255,8 @@ async function estCargarSb() {
     try {
       const estados = await pmDB.estados.listar();
       if (estados && estados.length) {
-        const nombresEst = estados.map(e => e.nombre).filter(Boolean);
+        // Siempre en el orden de la tabla (columna orden), no en el que la base devuelva ese día
+        const nombresEst = estados.slice().sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999)).map(e => e.nombre).filter(Boolean);
         // Mergear: conservar los fijos (primeros 4) + los de SB
         const fijos = G.estados.slice(0, 4);
         const extras = nombresEst.filter(n => !fijos.includes(n));

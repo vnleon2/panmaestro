@@ -571,6 +571,15 @@ function pmFaltaProducir(p) {
   const st = String((p && p.status) || 'Pedido').trim().toLowerCase();
   return PM_ESTADOS_FALTA_PRODUCIR.includes(st);
 }
+// ¿El pedido está en un estado FINAL (no se cambia más: se corrige con nota de crédito)?
+// Antes se decidía con «el último de la lista G.estados», pero esa lista llega de la base
+// sin orden fijo: si «En proceso prepagado» quedaba de último, todos esos pedidos se veían
+// cerrados y sin casilla de estado (caso Raúl González, 19 dic 2026). Los finales son los
+// que en estados_pedido tienen es_final = true: Pagado y En recepción pagado.
+const PM_ESTADOS_FINALES = ['pagado', 'en recepción pagado'];
+function pmEsEstadoFinal(status) {
+  return PM_ESTADOS_FINALES.includes(String(status || '').trim().toLowerCase());
+}
 function pmEstaCerrado(p) {
   const st = p && p.status;
   return pmEstaPagado(st) || pmEstaEntregado(st);

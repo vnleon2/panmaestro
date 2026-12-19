@@ -178,7 +178,7 @@ async function pgCargarSb() { return pvCargar('galleta'); }
 function pgRender() { pvRender('galleta'); }
 
 function pgCard(p) {
-  const locked = p.status === (G.estados[G.estados.length-1]||'Pagado');
+  const locked = pmEsEstadoFinal(p.status);
   const totCli = (p.lineas||[]).reduce((s,l)=>s+l.cant,0);
   const estOpts = G.estados.map(e=>`<option value="${e}"${e===p.status?' selected':''}>${e}</option>`).join('');
 

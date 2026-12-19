@@ -255,7 +255,7 @@ async function ppCargarSb() { return pvCargar('pan'); }
 function ppRender() { pvRender('pan'); }
 
 function ppCard(p) {
-  const locked = p.status === (G.estados[G.estados.length-1] || 'Pagado');
+  const locked = pmEsEstadoFinal(p.status);
   const totCli = (p.lineas||[]).reduce((s,l) => s+l.cant, 0);
   const estOpts = G.estados.map(e=>`<option value="${e}"${e===p.status?' selected':''}>${e}</option>`).join('');
 
