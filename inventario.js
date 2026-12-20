@@ -33,6 +33,7 @@ let _inv = {
   f: { desde: '', hasta: '', tipo: '', bodega: '', q: '' },          // filtros de transacciones
   ex: { bodega: '', corte: '', q: '', soloSaldo: true },             // existencias
   kx: { bodega: '', desde: '', hasta: '', q: '', item: '' },         // kardex
+  cm: { desde: '', hasta: '', q: '', anul: false, vista: 'doc' },    // consulta de compras (orden cronológico)
   form: null,                                                         // documento en edición
   modo: 'full',                                                       // full = pantalla completa · pt = consulta de Ventas · prod = consulta de Producción
   auto: { movs: [] }, ptCosto: {},                                    // movimientos automáticos de producto terminado (paso 3)
@@ -54,12 +55,12 @@ function _invEstilo() {
     '.inv-anu td{opacity:.5;text-decoration:line-through}.inv-grp td{background:rgba(214,158,46,.12);font-weight:700;text-align:left}' +
     // Celular: las tablas de transacciones y de ítems (clase inv-lt) pasan a tarjetas de una columna, con campos grandes y la barra de Guardar siempre a la vista
     '@media(max-width:700px){' +
-    '.inv-lt,.inv-lt tbody,.inv-lt tr,.inv-lt td{display:block;width:100%}.inv-lt thead{display:none}' +
+    '.inv-lt,.inv-lt tbody,.inv-lt tfoot,.inv-lt tr,.inv-lt td{display:block;width:100%}.inv-lt thead{display:none}.inv-lt td:empty{display:none}' +
     '.inv-lt tr{border:1px solid var(--border2);border-radius:10px;padding:8px 10px;margin-bottom:10px;background:var(--bg2)}' +
     '.inv-lt td{border:0;padding:4px 0;text-align:left!important;font-size:14px}' +
     '.inv-lt td[data-l]::before{content:attr(data-l);display:block;font-size:11px;opacity:.7;margin-bottom:2px}' +
     '.inv-lt td input,.inv-lt td select{width:100%!important;min-height:44px;font-size:16px;text-align:left!important}' +
-    '.inv-lt .pmpk input[type=text]{min-height:44px;font-size:16px}' +
+    '.inv-lt .pmpk input[type=text]{min-height:44px;font-size:16px}.inv-lt td[data-l="#"]{display:none}' +
     '.inv-lt td .btn{min-height:40px;font-size:14px;margin:2px 4px 2px 0}' +
     '.inv-barra{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;padding:10px 0;background:var(--bg);border-top:1px solid var(--border2)}' +
     '.inv-barra .btn{flex:1;min-height:46px;font-size:15px}' +
@@ -171,13 +172,14 @@ function invRender() {
   const root = document.getElementById(_invRootId());
   if (!root) return;
   const pill = (t, txt) => `<button class="pill ${_inv.tab === t ? 'on' : ''}" onclick="invTab('${t}')">${txt}</button>`;
-  const pills = _inv.modo === 'full' ? pill('bod', '🏬 Bodegas') + pill('trx', '🧾 Transacciones') + pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') + pill('ubi', '📍 Ubicaciones') :
+  const pills = _inv.modo === 'full' ? pill('bod', '🏬 Bodegas') + pill('trx', '🧾 Transacciones') + pill('cmp', '🛒 Compras') + pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') + pill('ubi', '📍 Ubicaciones') :
     _inv.modo === 'prod' ? pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') : '';
   root.innerHTML = (pills ? `<div class="pills">${pills}</div>` : '') +
     `<div id="inv-cuerpo"></div>`;
   const c = root.querySelector('#inv-cuerpo');
   if (_inv.tab === 'bod') c.innerHTML = _invHtmlBodegas();
   else if (_inv.tab === 'trx') c.innerHTML = _inv.form ? _invHtmlForm() : _invHtmlTrx();
+  else if (_inv.tab === 'cmp') c.innerHTML = _invHtmlCmp();
   else if (_inv.tab === 'ubi') c.innerHTML = _invHtmlUbi();
   else if (_inv.tab === 'ex') c.innerHTML = _invHtmlEx();
   else c.innerHTML = _invHtmlKx();
@@ -329,6 +331,80 @@ function _invHtmlTrx() {
       `${manual && !d.anulado ? ` <button class="btn btn-sm btn-out" onclick="invAnular('${d.id}')">Anular</button>` : ''}</td></tr>`;
   });
   return h + '</tbody></table></div></div>';
+}
+
+
+// ── Consulta de compras: listado en orden cronológico estricto ─────────────
+// Orden: fecha de la compra, luego hora en que se grabó, luego número. Se ve primero en pantalla; Imprimir es un botón aparte.
+function invCm(k, v) { _inv.cm[k] = v; invRender(); }
+const _invMon = n => '₡' + _invN(n, 0);
+function _invHoraDoc(d) {
+  if (!d.created_at) return '';
+  try { return new Date(d.created_at).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Costa_Rica' }); } catch (e) { return ''; }
+}
+function _invCmDatos() {
+  const c = _inv.cm, q = _invNorm(c.q), nomIng = {};
+  _inv.ings.forEach(i => { nomIng[i.id] = i.nombre; });
+  const lsPor = {}; _inv.lineas.forEach(l => { (lsPor[l.doc_id] = lsPor[l.doc_id] || []).push(l); });
+  const f10 = d => String(d.fecha).slice(0, 10);
+  const docs = _inv.docs.filter(d => d.tipo === 'compra' && (c.anul || !d.anulado) && (!c.desde || f10(d) >= c.desde) && (!c.hasta || f10(d) <= c.hasta) &&
+    (!q || _invNorm([d.numero, d.proveedor, d.factura, d.concepto, d.notas].join(' ') + ' ' + (lsPor[d.id] || []).map(l => nomIng[l.item_id] || '').join(' ')).includes(q)))
+    .sort((a, b) => f10(a).localeCompare(f10(b)) || String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.numero).localeCompare(String(b.numero)));
+  return { docs, lsPor, nomIng, f10 };
+}
+function _invCmTabla(imprimir) {
+  const c = _inv.cm, { docs, lsPor, nomIng, f10 } = _invCmDatos();
+  const tot = d => (lsPor[d.id] || []).reduce((a, l) => a + (Number(l.costo_real_total) || 0), 0);
+  const acc = imprimir ? '' : ' inv-lt';
+  const btnVer = d => imprimir ? '' : `<td><button class="btn btn-sm btn-out" onclick="invAbrir('${d.id}')">Ver / modificar</button></td>`;
+  let h = '', acum = 0, n = 0;
+  if (c.vista === 'item') {
+    h = `<table class="inv-t${acc}"><thead><tr><th>#</th><th class="l">Fecha</th><th class="l">Hora</th><th class="l">Número</th><th class="l">Proveedor</th><th class="l">Ingrediente</th><th>Cantidad (g)</th><th>Monto (₡)</th><th>₡ por g</th>${imprimir ? '' : '<th></th>'}</tr></thead><tbody>`;
+    docs.forEach(d => {
+      const ls = (lsPor[d.id] || []).slice().sort((a, b) => _invNorm(nomIng[a.item_id] || '').localeCompare(_invNorm(nomIng[b.item_id] || ''), 'es'));
+      ls.forEach(l => {
+        const g = Math.abs(Number(l.cantidad_g)) || 0, m = Number(l.costo_real_total) || 0;
+        if (!d.anulado) { acum += m; } n++;
+        h += `<tr class="${d.anulado ? 'inv-anu' : ''}"><td data-l="#">${n}</td><td class="l" data-l="Fecha">${pmEsc(f10(d))}</td><td class="l" data-l="Hora">${pmEsc(_invHoraDoc(d))}</td><td class="l" data-l="Número">${pmEsc(d.numero)}${d.anulado ? ' (anulada)' : ''}</td>` +
+          `<td class="l" data-l="Proveedor">${pmEsc(d.proveedor || '')}</td><td class="l" data-l="Ingrediente">${pmEsc(nomIng[l.item_id] || '?')}</td><td data-l="Cantidad (g)">${_invN(g, 1)}</td><td data-l="Monto (₡)">${m ? _invN(m, 0) : '—'}</td><td data-l="₡ por g">${g > 0 && m ? _invN(m / g, 2) : '—'}</td>${imprimir ? '' : (l === ls[0] ? btnVer(d) : '<td></td>')}</tr>`;
+      });
+    });
+    h += `</tbody><tfoot><tr><td class="l" colspan="7"><b>Total pagado (sin anuladas)</b></td><td><b>${_invN(acum, 0)}</b></td><td colspan="${imprimir ? 1 : 2}"></td></tr></tfoot></table>`;
+  } else {
+    h = `<table class="inv-t${acc}"><thead><tr><th>#</th><th class="l">Fecha</th><th class="l">Hora</th><th class="l">Número</th><th class="l">Proveedor</th><th class="l">Factura</th><th class="l">Concepto</th><th>Ítems</th><th>Total pagado (₡)</th><th>Acumulado (₡)</th>${imprimir ? '' : '<th></th>'}</tr></thead><tbody>`;
+    docs.forEach(d => {
+      const t = tot(d); if (!d.anulado) acum += t; n++;
+      h += `<tr class="${d.anulado ? 'inv-anu' : ''}"><td data-l="#">${n}</td><td class="l" data-l="Fecha">${pmEsc(f10(d))}</td><td class="l" data-l="Hora">${pmEsc(_invHoraDoc(d))}</td><td class="l" data-l="Número">${pmEsc(d.numero)}${d.anulado ? ' (anulada)' : ''}</td>` +
+        `<td class="l" data-l="Proveedor">${pmEsc(d.proveedor || '')}</td><td class="l" data-l="Factura">${pmEsc(d.factura || '')}</td><td class="l" data-l="Concepto">${pmEsc(d.concepto || '')}</td><td data-l="Ítems">${(lsPor[d.id] || []).length}</td>` +
+        `<td data-l="Total pagado (₡)">${t ? _invN(t, 0) : '—'}</td><td data-l="Acumulado (₡)">${_invN(acum, 0)}</td>${btnVer(d)}</tr>`;
+    });
+    h += `</tbody><tfoot><tr><td class="l" colspan="8"><b>Total pagado (sin anuladas)</b></td><td><b>${_invN(acum, 0)}</b></td><td colspan="${imprimir ? 1 : 2}"></td></tr></tfoot></table>`;
+  }
+  if (!n) h = '<div style="text-align:center;opacity:.6;padding:14px">No hay compras con ese filtro</div>';
+  return { html: h, n, total: acum };
+}
+function _invHtmlCmp() {
+  const c = _inv.cm, r = _invCmTabla(false);
+  return `<div class="card"><div class="ctitle">Compras · orden cronológico</div><div class="row">` +
+    `<div class="col"><label>Desde</label><input type="date" value="${c.desde}" onchange="invCm('desde',this.value)"></div>` +
+    `<div class="col"><label>Hasta</label><input type="date" value="${c.hasta}" onchange="invCm('hasta',this.value)"></div>` +
+    `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(c.q)}" placeholder="Proveedor, número, factura, ingrediente…" onchange="invCm('q',this.value)"></div></div>` +
+    `<div style="margin-top:8px"><button class="btn btn-sm ${c.vista === 'doc' ? 'btn-gold' : 'btn-out'}" onclick="invCm('vista','doc')">Por compra</button> <button class="btn btn-sm ${c.vista === 'item' ? 'btn-gold' : 'btn-out'}" onclick="invCm('vista','item')">Por ingrediente</button> ` +
+    `<span style="display:inline-flex;gap:6px;align-items:center;margin:0 8px;font-size:13px;white-space:nowrap"><input type="checkbox" id="inv-cm-anul" style="width:auto;min-height:0" ${c.anul ? 'checked' : ''} onchange="invCm('anul',this.checked)"><span onclick="document.getElementById('inv-cm-anul').click()">Mostrar anuladas</span></span> ` +
+    `<button class="btn btn-sm btn-out" onclick="invCmImprimir()">🖨 Imprimir</button></div></div>` +
+    `<div class="card"><div class="ctitle">${r.n} ${c.vista === 'item' ? 'líneas' : 'compras'} · total pagado ${_invMon(r.total)}</div><div style="overflow-x:auto">${r.html}</div></div>`;
+}
+// Imprimir es opcional: abre el listado en una ventana con el botón 🖨 (no lanza la impresora sola)
+function invCmImprimir() {
+  const c = _inv.cm, r = _invCmTabla(true), rango = (c.desde || c.hasta) ? `${c.desde || 'inicio'} a ${c.hasta || 'hoy'}` : 'todas las fechas';
+  const w = window.open('', '_blank'); if (!w) { pmToast('El navegador bloqueó la ventana: permite ventanas emergentes para imprimir', 'err'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Compras en orden cronológico</title><style>
+    body{font-family:Arial,sans-serif;font-size:12px;margin:18px;color:#111}h1{font-size:16px;margin:0 0 4px}.sub{color:#555;margin-bottom:10px}
+    table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;text-align:right;border-bottom:1px solid #ccc}th.l,td.l{text-align:left}th{font-size:11px;border-bottom:2px solid #333}
+    .inv-anu td{opacity:.5;text-decoration:line-through}.tb{margin-bottom:12px}.tb button{padding:7px 16px;font-size:14px}@media print{.tb{display:none}}
+  </style></head><body><div class="tb"><button onclick="window.print()">🖨 Imprimir / guardar PDF</button> <button onclick="window.close()">Cerrar</button></div>
+  <h1>PanMaestro — Compras en orden cronológico (${c.vista === 'item' ? 'por ingrediente' : 'por compra'})</h1><div class="sub">${pmEsc(rango)} · ${r.n} ${c.vista === 'item' ? 'líneas' : 'compras'} · total pagado ${_invMon(r.total)}</div>${r.html}</body></html>`);
+  w.document.close();
 }
 
 // ── Transacciones: formulario ───────────────────────────────
