@@ -267,6 +267,7 @@ function pgCard(p) {
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="pgToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="pgListo(${p.id})">✓ Listo</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('galleta', p) : ''}
+        <button class="btn btn-out btn-sm" title="Consultar el pedido: factura y notas de crédito en pantalla" onclick="pvTarjeta('galleta',${p.id})">🔎 Consultar</button>
         <button class="btn btn-out btn-sm" title="Historial de cambios del pedido" onclick="pvHistorial('galleta',${p.id})">📜</button>
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="pgImprimirPedido(${p.id})">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('galleta',${p.id})">🚫 Anular</button>

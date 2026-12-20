@@ -659,13 +659,13 @@ function pcNcHtml(p, pagado) {
       <span style="color:var(--cream2)">${pmFmtDateShort(n.fecha)}</span>
       <span style="flex:1;min-width:120px;${anul ? 'text-decoration:line-through;opacity:.6' : ''}">${pmEsc(n.motivo || '')}${n.nota ? ' — ' + pmEsc(n.nota) : ''}</span>
       ${anul ? '<i style="color:var(--cream2)">anulada</i>' : `<b>−${pmMoney(n.monto)}</b>`}
-      <button class="btn btn-out btn-xs" title="Imprimir nota de crédito" onclick="pcNcImprimir('${p.id}','${n.id}')">🖨️</button>
+      <button class="btn btn-out btn-xs" title="Ver la nota de crédito en pantalla (desde ahí se imprime)" onclick="pvDocVer('com','${p.id}','${n.id}')">👁 Ver</button>
       ${anul || pagado ? '' : `<button class="btn btn-red btn-xs" title="Anular (conserva el número)" onclick="pcNcAnular('${p.id}','${n.id}')">🚫</button>`}
     </div>`;
   };
   return `<div style="margin-top:8px;padding:8px 10px;border:1px dashed var(--border);border-radius:8px">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">
-      ${p.numFac ? `<span>🧾 Factura <b style="font-family:'DM Mono',monospace">${pmEsc(p.numFac)}</b></span>` : ''}
+      ${p.numFac ? `<span>🧾 Factura <b style="font-family:'DM Mono',monospace">${pmEsc(p.numFac)}</b></span><button class="btn btn-out btn-xs" title="Ver la factura en pantalla (desde ahí se imprime)" onclick="pvDocVer('com','${p.id}','fac')">👁 Ver</button>` : ''}
       <span style="flex:1"></span>
       ${p.numFac && !pagado ? `<button class="btn btn-out btn-xs" title="Corregir el monto facturado (no mueve inventario)" onclick="pcNcAbrir('${p.id}')">↩️ Nota de crédito</button>` : ''}
     </div>
