@@ -51,7 +51,19 @@ function _invEstilo() {
   s.id = 'inv-estilo';
   s.textContent = '.inv-t{border-collapse:collapse;width:100%;font-size:12px}.inv-t th{padding:6px 8px;text-align:right;font-size:11px;white-space:nowrap;border-bottom:1px solid var(--bdr)}' +
     '.inv-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bdr)}.inv-t th.l,.inv-t td.l{text-align:left}.inv-neg{color:var(--red,#c0392b);font-weight:700}' +
-    '.inv-anu td{opacity:.5;text-decoration:line-through}.inv-grp td{background:rgba(214,158,46,.12);font-weight:700;text-align:left}';
+    '.inv-anu td{opacity:.5;text-decoration:line-through}.inv-grp td{background:rgba(214,158,46,.12);font-weight:700;text-align:left}' +
+    // Celular: las tablas de transacciones y de ítems (clase inv-lt) pasan a tarjetas de una columna, con campos grandes y la barra de Guardar siempre a la vista
+    '@media(max-width:700px){' +
+    '.inv-lt,.inv-lt tbody,.inv-lt tr,.inv-lt td{display:block;width:100%}.inv-lt thead{display:none}' +
+    '.inv-lt tr{border:1px solid var(--border2);border-radius:10px;padding:8px 10px;margin-bottom:10px;background:var(--bg2)}' +
+    '.inv-lt td{border:0;padding:4px 0;text-align:left!important;font-size:14px}' +
+    '.inv-lt td[data-l]::before{content:attr(data-l);display:block;font-size:11px;opacity:.7;margin-bottom:2px}' +
+    '.inv-lt td input,.inv-lt td select{width:100%!important;min-height:44px;font-size:16px;text-align:left!important}' +
+    '.inv-lt .pmpk input[type=text]{min-height:44px;font-size:16px}' +
+    '.inv-lt td .btn{min-height:40px;font-size:14px;margin:2px 4px 2px 0}' +
+    '.inv-barra{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;padding:10px 0;background:var(--bg);border-top:1px solid var(--border2)}' +
+    '.inv-barra .btn{flex:1;min-height:46px;font-size:15px}' +
+    '}';
   document.head.appendChild(s);
 }
 
@@ -304,15 +316,15 @@ function _invHtmlTrx() {
     `<div class="col"><label>Bodega</label>${_invSel('inv-f-bod', bodOpts, f.bodega, "invFiltro('bodega',this.value)")}</div>` +
     `<div class="col"><label>Buscar</label><input type="text" id="inv-f-q" value="${pmEsc(f.q)}" placeholder="Número, proveedor, factura, concepto…" onchange="invFiltro('q',this.value)"></div></div>` +
     `<div style="margin-top:8px"><button class="btn btn-gold" onclick="invNuevo('compra')">+ Compra</button> <button class="btn btn-out" onclick="invNuevo('devolucion')">+ Devolución</button> <button class="btn btn-out" onclick="invNuevo('ajuste')">+ Ajuste</button> <button class="btn btn-out" onclick="invNuevo('transferencia')">+ Transferencia</button></div></div>`;
-  h += `<div class="card"><div class="ctitle">${docs.length} transacciones</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Tipo</th><th class="l">Bodega</th><th class="l">Detalle</th><th>Ítems</th><th class="l">Estado</th><th></th></tr></thead><tbody>`;
+  h += `<div class="card"><div class="ctitle">${docs.length} transacciones</div><div style="overflow-x:auto"><table class="inv-t inv-lt"><thead><tr><th class="l">Número</th><th class="l">Fecha</th><th class="l">Tipo</th><th class="l">Bodega</th><th class="l">Detalle</th><th>Ítems</th><th class="l">Estado</th><th></th></tr></thead><tbody>`;
   if (!docs.length) h += '<tr><td colspan="8" style="text-align:center;opacity:.6;padding:14px">No hay transacciones con ese filtro</td></tr>';
   docs.forEach(d => {
     const ls = _inv.lineas.filter(l => l.doc_id === d.id);
     const det = [d.proveedor, d.factura ? 'Fact. ' + d.factura : '', d.orden_compra ? 'OC ' + d.orden_compra : '', d.concepto].filter(Boolean).join(' · ');
     const manual = INV_MANUALES.includes(d.tipo);
-    h += `<tr class="${d.anulado ? 'inv-anu' : ''}"><td class="l">${pmEsc(d.numero)}</td><td class="l">${pmEsc(d.fecha)}</td><td class="l">${pmEsc((INV_TIPOS_DOC[d.tipo] || {}).nombre || d.tipo)}</td>` +
-      `<td class="l">${pmEsc(_invNomBod(d.bodega_id))}${d.bodega_destino_id ? ' → ' + pmEsc(_invNomBod(d.bodega_destino_id)) : ''}</td><td class="l">${pmEsc(det)}</td><td>${ls.length}</td>` +
-      `<td class="l">${d.anulado ? 'Anulada' + (d.anulado_motivo ? ' · ' + pmEsc(d.anulado_motivo) : '') : 'Vigente'}</td><td>` +
+    h += `<tr class="${d.anulado ? 'inv-anu' : ''}"><td class="l" data-l="Número">${pmEsc(d.numero)}</td><td class="l" data-l="Fecha">${pmEsc(d.fecha)}</td><td class="l" data-l="Tipo">${pmEsc((INV_TIPOS_DOC[d.tipo] || {}).nombre || d.tipo)}</td>` +
+      `<td class="l" data-l="Bodega">${pmEsc(_invNomBod(d.bodega_id))}${d.bodega_destino_id ? ' → ' + pmEsc(_invNomBod(d.bodega_destino_id)) : ''}</td><td class="l" data-l="Detalle">${pmEsc(det)}</td><td data-l="Ítems">${ls.length}</td>` +
+      `<td class="l" data-l="Estado">${d.anulado ? 'Anulada' + (d.anulado_motivo ? ' · ' + pmEsc(d.anulado_motivo) : '') : 'Vigente'}</td><td>` +
       `<button class="btn btn-sm btn-out" onclick="invAbrir('${d.id}')">${manual && !d.anulado ? 'Ver / modificar' : 'Ver'}</button>` +
       `${manual && !d.anulado ? ` <button class="btn btn-sm btn-out" onclick="invAnular('${d.id}')">Anular</button>` : ''}</td></tr>`;
   });
@@ -354,7 +366,7 @@ function _invHtmlForm() {
     `<div class="col" style="flex:2"><label>Notas</label><input type="text" id="inv-d-notas" value="${pmEsc(f.notas)}" ${dis}></div></div></div>`;
   h += `<div class="card"><div class="ctitle">Ítems (en ${_invEsPT(f.bodega_id) ? 'unidades' : 'gramos'})</div><div id="inv-d-lineas"></div>` +
     (f.solo ? '' : `<button class="btn btn-sm btn-out" onclick="invFormAgregar()">+ Agregar ítem</button>`) + `</div>`;
-  h += `<div style="margin:6px 0 14px">${f.solo ? '' : '<button class="btn btn-gold" onclick="invGuardar()">Guardar</button> '}<button class="btn btn-out" onclick="_inv.form=null;invRender()">${f.solo ? 'Volver' : 'Cancelar'}</button></div>`;
+  h += `<div class="inv-barra" style="margin:6px 0 14px">${f.solo ? '' : '<button class="btn btn-gold" onclick="invGuardar()">Guardar</button> '}<button class="btn btn-out" onclick="_inv.form=null;invRender()">${f.solo ? 'Volver' : 'Cancelar'}</button></div>`;
   return h;
 }
 function _invLeerCabecera() {
@@ -377,14 +389,14 @@ function _invPintarLineas() {
   const items = _invItemsDe(f.bodega_id).filter(i => i.activo || f.lineas.some(l => l.item_id === i.id))
     .map(i => ({ v: i.id, label: (i.cod ? i.cod + ' · ' : '') + i.nombre, orden: _inv.orden === 'nom' ? i.nombre : i.cod }));
   const dis = f.solo;
-  let h = '<div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (' + (_invEsPT(f.bodega_id) ? 'uds' : 'g') + ')</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Monto pagado (₡) · sale de caja</th>' : '') + '<th></th></tr></thead><tbody>';
+  let h = '<div style="overflow-x:auto"><table class="inv-t inv-lt"><thead><tr><th class="l" style="min-width:260px">Ítem (del maestro)</th>' + (f.tipo === 'ajuste' ? '<th>+ / −</th>' : '') + '<th>Cantidad (' + (_invEsPT(f.bodega_id) ? 'uds' : 'g') + ')</th>' + (f.tipo === 'consumo' ? '<th>Aprobado en la OP (g)</th>' : '') + (f.tipo === 'compra' ? '<th>Monto pagado (₡) · sale de caja</th>' : '') + '<th></th></tr></thead><tbody>';
   f.lineas.forEach((l, i) => {
-    h += `<tr><td class="l">${dis ? pmEsc((items.find(x => x.v === l.item_id) || {}).label || '') : pmPickHTML({ id: 'inv-d-it' + i, items, value: l.item_id, ph: _invEsPT(f.bodega_id) ? 'Buscar pan o galleta…' : 'Buscar ingrediente…', cb: v => { _inv.form.lineas[i].item_id = v; } })}</td>` +
-      (f.tipo === 'ajuste' ? `<td><select ${dis ? 'disabled' : ''} onchange="_inv.form.lineas[${i}].sign=Number(this.value)"><option value="1" ${l.sign > 0 ? 'selected' : ''}>+ Suma</option><option value="-1" ${l.sign < 0 ? 'selected' : ''}>− Resta</option></select></td>` : '') +
-      `<td><input type="number" min="0" step="any" value="${l.g}" style="width:120px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].g=this.value"></td>` +
-      (f.tipo === 'consumo' ? `<td>${l.apr == null ? '—' : _invN(l.apr)}</td>` : '') +
-      (f.tipo === 'compra' ? `<td><input type="number" min="0" step="any" value="${l.costo}" style="width:130px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].costo=this.value"></td>` : '') +
-      `<td>${dis ? '' : `<button class="btn btn-sm btn-out" onclick="invFormQuitar(${i})">✕</button>`}</td></tr>`;
+    h += `<tr><td class="l" data-l="Ítem (del maestro)">${dis ? pmEsc((items.find(x => x.v === l.item_id) || {}).label || '') : pmPickHTML({ id: 'inv-d-it' + i, items, value: l.item_id, ph: _invEsPT(f.bodega_id) ? 'Buscar pan o galleta…' : 'Buscar ingrediente…', cb: v => { _inv.form.lineas[i].item_id = v; } })}</td>` +
+      (f.tipo === 'ajuste' ? `<td data-l="Suma o resta"><select ${dis ? 'disabled' : ''} onchange="_inv.form.lineas[${i}].sign=Number(this.value)"><option value="1" ${l.sign > 0 ? 'selected' : ''}>+ Suma</option><option value="-1" ${l.sign < 0 ? 'selected' : ''}>− Resta</option></select></td>` : '') +
+      `<td data-l="Cantidad (${_invEsPT(f.bodega_id) ? 'uds' : 'g'})"><input type="number" inputmode="decimal" min="0" step="any" value="${l.g}" style="width:120px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].g=this.value"></td>` +
+      (f.tipo === 'consumo' ? `<td data-l="Aprobado en la OP (g)">${l.apr == null ? '—' : _invN(l.apr)}</td>` : '') +
+      (f.tipo === 'compra' ? `<td data-l="Monto pagado (₡) · sale de caja"><input type="number" inputmode="decimal" min="0" step="any" value="${l.costo}" style="width:130px;text-align:right" ${dis ? 'disabled' : ''} oninput="_inv.form.lineas[${i}].costo=this.value"></td>` : '') +
+      `<td>${dis ? '' : `<button class="btn btn-sm btn-out" onclick="invFormQuitar(${i})">✕ Quitar ítem</button>`}</td></tr>`;
   });
   el.innerHTML = h + '</tbody></table></div>';
 }
