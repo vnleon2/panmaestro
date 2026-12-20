@@ -320,7 +320,7 @@ function pcCard(p) {
     ? `<span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2);margin-left:8px">${pmEsc(p.numPed)}</span>`
     : `<span style="font-size:10px;color:var(--amber);margin-left:8px" title="Todavía sin conexión — el número aparece al sincronizar">⏳ pendiente</span>`;
   return `<div class="ped-card">
-    <div class="ped-head" onclick="toggleBody('sb-${p.id}')">
+    <div class="ped-head" onclick="if(pvTocar(this,'com','${p.id}'))return;toggleBody('sb-${p.id}')">
       <div class="ped-cli">${pmEsc(p.cliNom)}
         ${numBadge}
         ${lineas.length ? `<span style="font-size:10px;color:var(--cream2);margin-left:6px">(${lineas.length} producto${lineas.length!==1?'s':''})</span>` : ''}

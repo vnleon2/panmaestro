@@ -247,7 +247,7 @@ function pgCard(p) {
     </div>`;
 
   return `<div class="ped-card" id="pgcard-${p.id}" style="margin-bottom:14px;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
-    <div style="display:flex;justify-content:space-between;align-items:center;background:var(--sf);padding:11px 16px;gap:10px;flex-wrap:wrap;cursor:pointer" onclick="pgToggle(${p.id})">
+    <div style="display:flex;justify-content:space-between;align-items:center;background:var(--sf);padding:11px 16px;gap:10px;flex-wrap:wrap;cursor:pointer" onclick="if(pvTocar(this,'galleta',${p.id}))return;pgToggle(${p.id})">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <span style="font-family:'Playfair Display',serif;font-size:15px;color:var(--cream);font-weight:700">👤 ${pmEsc(p.cli)}</span>
         ${p.numPed ? `<span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">${pmEsc(p.numPed)}</span>` : ''}
@@ -256,11 +256,12 @@ function pgCard(p) {
           return `<span style="font-size:10px;color:var(--green);background:rgba(22,163,74,.1);border:1px solid rgba(22,163,74,.2);border-radius:8px;padding:1px 7px">✓ ${pmEsc(p.cliCod||'')} ${pmEsc(nomCli)}</span>`;
         })() : ''}
         <span style="font-size:12px;font-weight:600;color:var(--gold)" id="pgct-${p.id}">${totCli} unidad(es)</span>
+        <span class="pv-solomovil" style="font-size:13px;font-weight:700">${pmMoney(pmTotalGall(p))}</span>
         ${pmBadge(p.status)}
         ${pvChips(p)}
         ${pvChipFechas(p)}
       </div>
-      <div style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
+      <div class="pv-acc" style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
         ${locked?'':`<select title="Método de pago" style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="pgSetMetodoPago(${p.id},this.value)">${pmMetodoPagoOpts(p.metodoPago)}</select>`}
         ${locked?`<button class="btn btn-out btn-sm" title="Pedido pagado: se corrige con nota de crédito" onclick="pvNotaCredito('galleta',${p.id})">↩️ Nota de crédito</button>`:`<select style="font-size:11px;padding:4px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream)" onchange="pgChgSt(${p.id},this.value)">${estOpts}</select>`}
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="pgToggleForm(${p.id})">＋ Producto</button>`}
@@ -271,7 +272,7 @@ function pgCard(p) {
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('galleta',${p.id})">🚫 Anular</button>
       </div>
     </div>
-    <div style="padding:4px 16px 8px;background:var(--sf);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <div class="pv-sub" style="padding:4px 16px 8px;background:var(--sf);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <button class="btn btn-out btn-sm" onclick="pgVincularCliente(${p.id})" style="font-size:11px">🔗 Vincular cliente</button>
       <label style="font-size:11px;color:var(--cream2);display:flex;align-items:center;gap:6px">📅 Entrega
         <input type="date" value="${p.fechaEntrega||''}" ${locked?'disabled':''} onchange="pvSetEntrega('galleta',${p.id},this.value)" style="padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">
