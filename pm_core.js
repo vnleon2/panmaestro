@@ -654,6 +654,25 @@ function pmNombreGall(id) { return pmGetGall(id)?.nombre || id; }
 // en pgCard/ppCard. Abre ventana aparte con window.print() (mismo patrón
 // que repComImprimir/docImprimirNota) para que el usuario elija "Guardar
 // como PDF" y lo comparta por WhatsApp. tipo: 'pan' | 'galleta'.
+// Vista previa de consulta: la ventana se abre MOSTRANDO el reporte, con una barra arriba (🖨 Imprimir / Cerrar).
+// La impresora solo se usa si quien consulta presiona el botón (regla: consultar primero, imprimir si se quiere).
+function pmVistaPrevia(w) {
+  try {
+    const d = w.document;
+    const poner = () => {
+      if (d.getElementById('pm-vp-barra')) return;
+      const st = d.createElement('style');
+      st.textContent = '#pm-vp-barra{position:sticky;top:0;z-index:99999;background:#1F5233;padding:8px 12px;display:flex;gap:8px;margin:-16px -16px 12px}#pm-vp-barra button{padding:9px 16px;font-size:14px;border:0;border-radius:6px;cursor:pointer;font-weight:600}@media print{#pm-vp-barra{display:none!important}}';
+      d.head.appendChild(st);
+      const b = d.createElement('div'); b.id = 'pm-vp-barra';
+      b.innerHTML = '<button onclick="window.print()">🖨 Imprimir / guardar PDF</button><button onclick="window.close()">Cerrar</button>';
+      d.body.insertBefore(b, d.body.firstChild);
+    };
+    if (d.body) poner(); else w.addEventListener('load', poner);
+    w.focus();
+  } catch (e) { /* si no se puede poner la barra, el reporte igual queda visible */ }
+}
+
 function pmImprimirPedidoUnico(p, tipo) {
   if (!p) { pmToast('Pedido no encontrado', 'err'); return; }
   // tipo: 'pan' | 'galleta' | 'com' (comercial). Imprime: productos, cantidades, precio y valor,

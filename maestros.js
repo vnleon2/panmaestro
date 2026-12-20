@@ -261,7 +261,7 @@ function _panCostoFila(p) {
   return { cpg, costo, margen };
 }
 
-// ── Reporte imprimible del maestro (respeta búsqueda y clase) ──
+// ── Reporte del maestro: se ve en pantalla y se imprime con el botón (respeta búsqueda y clase) ──
 function panReporte() {
   const list = _panListaFiltrada();
   if (!list.length) { pmToast('No hay tipos de pan para listar con ese filtro', 'err'); return; }
@@ -284,8 +284,9 @@ function panReporte() {
     <body><h1>Maestro de tipos de pan — ${pmEsc(filtro)}</h1><p>${pmEsc(pmHoy())} · ${list.length} tipos</p>
     <table><thead><tr><th>Código</th><th>Nombre</th><th>Clase</th><th>Peso</th><th>Precio</th><th>Receta</th><th>Costo</th><th>Margen</th></tr></thead>
     <tbody>${filas}</tbody></table>
-    <script>window.onload=function(){window.print();}<\/script></body></html>`);
+    </body></html>`);
   w.document.close();
+  pmVistaPrevia(w);
 }
 
 // ── Programa "Nombre": mayúscula inicial en cada palabra ──

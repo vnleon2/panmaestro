@@ -1784,8 +1784,7 @@ function repRecProductoImprimir() {
     <div class="foot">Costo/ud incluye mano de obra y gastos generales de cada receta (ver % en el editor).</div>
   </body></html>`);
   w.document.close();
-  w.focus();
-  setTimeout(() => w.print(), 600);
+  pmVistaPrevia(w);
 }
 // ─── SESIÓN 6 — COSTEO: CACHE SUPABASE ──────────────────────────────────────
 // _sbRecCache  : Array de recetas Supabase (objeto compatible con G.recetas)

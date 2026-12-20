@@ -933,7 +933,7 @@
     <div class="sec"><h2 id="pan-count">Tipos de pan</h2>
       <select id="pan-orden" title="Orden de la lista" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"><option value="cod">Por código</option><option value="alfa">Alfabético</option></select>
       <select id="pan-clase" onchange="panRender()" title="Filtrar por clase" style="font-size:12px;padding:4px 7px;background:var(--sf);border:1px solid var(--border);border-radius:6px;color:var(--cream)"><option value="">Todas las clases</option></select>
-      <button class="btn btn-out btn-xs" onclick="panReporte()" title="Imprimir el listado según el filtro actual">🖨 Reporte</button>
+      <button class="btn btn-out btn-xs" onclick="panReporte()" title="Ver el listado según el filtro actual (desde ahí se imprime)">📄 Reporte</button>
       <button class="btn btn-out btn-xs" onclick="panNombreToggle()" title="Poner mayúscula inicial en cada palabra del nombre">Aa Nombre</button>
       <button class="btn btn-out btn-xs" onclick="mexExportarProductos()" title="Descargar tipos de pan y galleta en JSON">⬇ JSON</button>
       <div class="srch" style="width:160px"><input type="text" id="pan-search" placeholder="Buscar..." oninput="panRender()"></div>
@@ -1046,7 +1046,7 @@
       <h2 id="cli-count">Clientes</h2>
       <div style="display:flex;gap:8px;align-items:center">
         <div class="srch"><input type="text" id="cli-search" placeholder="Buscar por nombre..." oninput="cliRender()" style="min-width:160px"></div>
-        <button class="btn btn-out btn-sm" onclick="cliImprimirListado()">🖨️ Listado</button>
+        <button class="btn btn-out btn-sm" onclick="cliImprimirListado()" title="Ver el listado (desde ahí se imprime)">📄 Listado</button>
         <button class="btn btn-gold btn-sm" onclick="cliNuevo()">+ Nuevo cliente</button>
       </div>
     </div>
