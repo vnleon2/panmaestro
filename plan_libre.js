@@ -451,7 +451,7 @@ async function cpEliminar(precioId, clienteId) {
   }
 }
 
-// ── Listado de clientes para imprimir: código · nombre · teléfono · dirección ──
+// ── Listado de clientes: se ve en pantalla y se imprime con el botón · código · nombre · teléfono · dirección ──
 // Respeta el filtro de búsqueda de la pantalla (vacío = todos los clientes).
 async function cliImprimirListado() {
   const clientes = await _sbCliCargar();
@@ -470,9 +470,10 @@ async function cliImprimirListado() {
     <div class="sub">${lista.length} clientes · ${pmHoy()}</div>
     <table><thead><tr><th style="width:12%">Código</th><th style="width:32%">Nombre</th><th style="width:18%">Teléfono</th><th>Dirección</th></tr></thead>
     <tbody>${filas}</tbody></table>
-    <script>window.onload=function(){window.print()}<\/script></body></html>`;
+    </body></html>`;
   const w = window.open('', '_blank');
-  if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
+  if (!w) { pmToast('El navegador bloqueó la ventana del listado', 'err'); return; }
   w.document.write(html);
   w.document.close();
+  pmVistaPrevia(w);
 }
