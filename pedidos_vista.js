@@ -7,7 +7,7 @@
 //   · Ver por ENTREGA  → pedidos que hay que entregar ese día (fecha de
 //     entrega; si el pedido no tiene, cuenta su fecha de toma)
 // y un filtro de ESTADO:
-//   · Todos | Pendientes (ni pagado ni entregado) | Cerrados (pagado o
+//   · Todos | Pendientes (falta pagarlo O entregarlo) | Cerrados (pagado Y
 //     entregado) | Por cobrar (no pagado, esté entregado o no)
 // más botones rápidos (hoy por creación, hoy por entrega, mañana, esta
 // semana, todos los pendientes, todo lo por cobrar).
@@ -204,10 +204,10 @@ function pvChips(p) {
     ? _pvChip('💰 Pagado', 'var(--green)', '22,163,74', 'Ya está pagado')
     : _pvChip('🔴 Por cobrar', 'var(--red)', '220,38,38', 'Todavía falta cobrarlo');
   h += cerrado
-    ? _pvChip('✅ Cerrado', 'var(--cream2)', '120,120,120', 'Pagado o entregado')
-    : _pvChip('🟡 Abierto', 'var(--gold)', '200,146,42', 'Falta pagarlo y entregarlo');
+    ? _pvChip('✅ Cerrado', 'var(--cream2)', '120,120,120', 'Pagado y entregado')
+    : _pvChip('🟡 Abierto', 'var(--gold)', '200,146,42', 'Falta pagarlo o entregarlo');
   const dias = pmDiasAtraso(p);
-  if (dias > 0) h += _pvChip(`⚠️ Atrasado ${dias} d`, 'var(--red)', '220,38,38', 'La fecha de entrega ya pasó y el pedido sigue abierto');
+  if (dias > 0) h += _pvChip(`⚠️ Atrasado ${dias} d`, 'var(--red)', '220,38,38', 'La fecha de entrega ya pasó y el pedido sigue sin entregar');
   if (p.horaEntrega) h += _pvChip('🕐 ' + pmEsc(p.horaEntrega), 'var(--cream2)', '120,120,120', 'Hora de entrega');
   if (p.nota) h += _pvChip('📝 nota', 'var(--gold)', '200,146,42', pmEsc(p.nota));
   return h;
@@ -396,7 +396,7 @@ function pvRenderBarra(kind, lista, sinRecargar) {
       ? btn(st.rango === 'ult7' && !st.busq, `pvQuick('${kind}','ult7')`, 'Últimos 7 días', 'Desde hace 6 días hasta hoy, con el estado elegido')
       + btn(st.rango === 'todas' && !st.busq, `pvQuick('${kind}','todas')`, '📚 Todas las fechas', 'Sin límite de fecha, con el estado elegido')
       : '')
-    + btn(st.rango === 'todas' && st.estado === 'pendientes', `pvQuick('${kind}','pend')`, '🟡 Todos los pendientes', 'Todo lo que falta pagar y entregar, de cualquier fecha')
+    + btn(st.rango === 'todas' && st.estado === 'pendientes', `pvQuick('${kind}','pend')`, '🟡 Todos los pendientes', 'Todo lo que falta pagar o entregar, de cualquier fecha')
     + btn(st.rango === 'todas' && st.estado === 'cobrar', `pvQuick('${kind}','cobrar')`, '💰 Por cobrar', 'Todo lo que falta cobrar, esté entregado o no, de cualquier fecha')
     + btn(false, `pvHojaEntrega('${kind}')`, '🗒️ Hoja de entrega', 'Imprime lo que ves en pantalla, ordenado por fecha y hora, con dirección, nota y lo que hay que cobrar');
 
@@ -537,8 +537,9 @@ function pvQuery(cfg, st, r) {
     // todo el historial. Con un rango de fechas NO se filtra por estado, así
     // la caché local de ese día queda completa (la usan otros reportes).
     if (st.estado === 'cobrar') q += '&status=not.ilike.*pagado*';
-    else if (st.estado === 'pendientes') q += '&status=not.ilike.*pagado*&status=not.ilike.*entregado*';
-    else if (st.estado === 'cerrados') q += '&or=(status.ilike.*pagado*,status.ilike.*entregado*)';
+    // Pendiente = todo lo que no esté en estado final (Pagado / En recepción pagado)
+    else if (st.estado === 'pendientes') q += '&status=not.ilike.pagado&status=not.ilike.*recep*pagado*';
+    else if (st.estado === 'cerrados') q += '&or=(status.ilike.pagado,status.ilike.*recep*pagado*)';
     else if (st.estado === 'pagados') q += '&status=ilike.*pagado*';
   }
   return q;
