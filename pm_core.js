@@ -546,10 +546,13 @@ function pmFechaProd(p) {
   return (p && (p.fechaEntrega || p.date)) || '';
 }
 
-// ── Estado de un pedido: pagado / entregado / cerrado ─────────────────────
-// Regla de Victor (1 nov 2026): un pedido está CERRADO si está pagado O si su
-// status dice "entregado" (aunque no esté pagado: queda por cobrar). Está
-// PENDIENTE (abierto) si no está pagado y tampoco entregado.
+// ── Estado de un pedido: pagado / entregado / cerrado / pendiente ─────────
+// Regla de Victor (20 dic 2026, corrige la del 1 nov): un pedido está PENDIENTE
+// si NO está pagado O NO está entregado — basta con que le falte una de las dos
+// cosas. Solo está CERRADO el que está pagado Y entregado (estados finales:
+// Pagado y En recepción pagado). Así «Entregado por pagar», «Colocado en
+// recepción» (entregados, sin pagar) y los prepagados sin entregar
+// (Por entregar prepagado, En proceso prepagado…) cuentan como pendientes.
 // "Pagado" = el status contiene la palabra "pagado" (Pagado, En recepción
 // pagado, Por entregar prepagado). "Entregado por pagar" NO está pagado.
 function pmEstaPagado(status) {
@@ -580,9 +583,15 @@ const PM_ESTADOS_FINALES = ['pagado', 'en recepción pagado'];
 function pmEsEstadoFinal(status) {
   return PM_ESTADOS_FINALES.includes(String(status || '').trim().toLowerCase());
 }
+// Cerrado = pagado Y entregado (estado final). Pendiente = todo lo demás.
 function pmEstaCerrado(p) {
+  return pmEsEstadoFinal(p && p.status);
+}
+function pmEstaPendiente(p) { return !pmEstaCerrado(p); }
+// Falta entregarlo (para el atraso): ni entregado ni en estado final.
+function pmFaltaEntregar(p) {
   const st = p && p.status;
-  return pmEstaPagado(st) || pmEstaEntregado(st);
+  return !pmEsEstadoFinal(st) && !pmEstaEntregado(st);
 }
 
 // Suma (o resta) días a una fecha 'YYYY-MM-DD' sin pasar por UTC.
@@ -592,10 +601,10 @@ function pmSumarDias(iso, n) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
-// Días de atraso de un pedido abierto: hoy menos su fecha de entrega (si no
-// tiene, la fecha en que se tomó). 0 si está cerrado o todavía no vence.
+// Días de atraso de entrega: hoy menos su fecha de entrega (si no tiene, la
+// fecha en que se tomó). 0 si ya se entregó (aunque falte cobrarlo) o todavía no vence.
 function pmDiasAtraso(p) {
-  if (!p || pmEstaCerrado(p)) return 0;
+  if (!p || !pmFaltaEntregar(p)) return 0;
   const f = pmFechaProd(p);
   const hoy = pmHoy();
   if (!f || f >= hoy) return 0;
