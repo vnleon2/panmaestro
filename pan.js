@@ -345,6 +345,7 @@ function ppCard(p) {
         ${locked?'':`<button class="btn btn-out btn-sm" onclick="ppToggleForm(${p.id})">＋ Producto</button>`}
         ${locked?'':`<button class="btn btn-gold btn-sm" onclick="ppListo(${p.id})">✓ Listo</button>`}
         ${typeof rcbBoton === 'function' ? rcbBoton('pan', p) : ''}
+        <button class="btn btn-out btn-sm" title="Consultar el pedido: factura y notas de crédito en pantalla" onclick="pvTarjeta('pan',${p.id})">🔎 Consultar</button>
         <button class="btn btn-out btn-sm" title="Historial de cambios del pedido" onclick="pvHistorial('pan',${p.id})">📜</button>
         <button class="btn btn-out btn-sm" title="Imprimir / Guardar PDF" onclick="ppImprimirPedido(${p.id})">🖨️ PDF</button>
         <button class="btn btn-red btn-sm" title="Anular el pedido (no se borra)" onclick="pvAnular('pan',${p.id})">🚫 Anular</button>

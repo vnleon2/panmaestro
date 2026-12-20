@@ -20,6 +20,7 @@
 
 let _pvTjEstiloOk = false;
 let _pvTj = { kind: '', id: '', n: 0 };   // tarjeta abierta (n descarta respuestas tardías)
+const _pvNcCache = {};                     // notas de crédito leídas por pedido (id de Supabase) para el visor
 
 function _pvTjEstilo() {
   if (_pvTjEstiloOk) return;
@@ -52,6 +53,14 @@ function _pvTjEstilo() {
     '#pvtj .pvtj-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}' +
     '#pvtj .pvtj-grid .btn{width:100%;padding:12px 8px;font-size:14px;justify-content:center;text-align:center;min-height:46px}' +
     '#pvtj .pvtj-grid .full{grid-column:1/3}' +
+    '#pvdoc{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:12px}' +
+    '#pvdoc .pvdoc-box{background:var(--bg,#fff);color:var(--cream,#222);border:1px solid var(--border,#ccc);border-radius:14px;width:100%;max-width:800px;height:94vh;display:flex;flex-direction:column;overflow:hidden}' +
+    '#pvdoc .pvdoc-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--border,#ddd)}' +
+    '#pvdoc .pvdoc-tab{border:1px solid var(--border,#ccc);background:transparent;color:inherit;border-radius:8px;padding:6px 10px;font-size:12px;font-family:"DM Mono",monospace;cursor:pointer}' +
+    '#pvdoc .pvdoc-tab.on{background:var(--gold,#c8922a);color:#fff;border-color:var(--gold,#c8922a)}' +
+    '#pvdoc .pvdoc-tab.anu{text-decoration:line-through;opacity:.7}' +
+    '#pvdoc .pvdoc-sp{flex:1}' +
+    '#pvdoc .pvdoc-f{flex:1;width:100%;border:0;background:#fff}' +
     '@media(max-width:700px){' +
       '.pv-solomovil{display:inline-block}' +
       '.ped-card:not(.pv-forzar) .pv-acc{display:none!important}' +
@@ -163,7 +172,7 @@ function pvTarjeta(kind, id) {
     <div class="pvtj-sec"><div class="pvtj-h">Productos</div>${lineas}${totHtml}<div id="pvtj-cobro"></div></div>
     ${entrega ? `<div class="pvtj-sec"><div class="pvtj-h">Entrega</div>${entrega}</div>` : ''}
     <div class="pvtj-sec"><div class="pvtj-h">Documentos</div>
-      <div class="pvtj-doc"><span>Factura</span>${p.numFac ? `<span class="n">${pmEsc(p.numFac)}</span>` : '<span class="pvtj-vacio">sin factura</span>'}</div>
+      <div class="pvtj-doc"><span>Factura</span>${p.numFac ? `<span class="n">${pmEsc(p.numFac)}</span><button class="btn btn-out btn-xs" title="Ver la factura en pantalla" onclick="pvDocVer('${kind}',${ij},'fac')">👁 Ver</button>` : '<span class="pvtj-vacio">sin factura</span>'}</div>
       <div id="pvtj-ncs"><div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">buscando…</span></div></div>
       <div id="pvtj-ops"><div class="pvtj-doc"><span>Orden de producción</span><span class="pvtj-vacio">buscando…</span></div></div>
     </div>
@@ -198,8 +207,10 @@ async function pvTjExtras(kind, p, n) {
   // Notas de crédito
   try {
     const ncs = (await pmDB.get('nota_credito_pedido', {}, '*&pedido_id=eq.' + sb + '&order=created_at.asc')) || [];
+    _pvNcCache[sb] = ncs;
+    const ij = _pvTjIdJs(p);
     poner('pvtj-ncs', ncs.length
-      ? ncs.map(c => `<div class="pvtj-doc"><span class="n${c.estado === 'anulada' ? ' anu' : ''}">${pmEsc(c.numero)}</span><span class="${c.estado === 'anulada' ? 'anu' : ''}">${pmFmtDateShort(c.fecha)} · ${pmEsc(c.motivo || '')}</span><span class="n ${c.estado === 'anulada' ? 'anu' : ''}">−${pmMoney(c.monto)}</span></div>`).join('')
+      ? ncs.map(c => `<div class="pvtj-doc"><span class="n${c.estado === 'anulada' ? ' anu' : ''}">${pmEsc(c.numero)}</span><span class="${c.estado === 'anulada' ? 'anu' : ''}">${pmFmtDateShort(c.fecha)} · ${pmEsc(c.motivo || '')}</span><span class="n ${c.estado === 'anulada' ? 'anu' : ''}">−${pmMoney(c.monto)}</span><button class="btn btn-out btn-xs" title="Ver la nota de crédito en pantalla" onclick="pvDocVer('${kind}',${ij},'${String(c.id).replace(/['\\]/g, '')}')">👁 Ver</button></div>`).join('')
       : '<div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">ninguna</span></div>');
   } catch (e) { poner('pvtj-ncs', '<div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">no se pudo leer</span></div>'); }
   // Órdenes de producción
@@ -244,7 +255,12 @@ async function pvTjAccion(kind, id, acc) {
   switch (acc) {
     case 'imprimir': if (imprimir) imprimir(p.id); break;
     case 'recibos': if (typeof rcbVer === 'function') rcbVer(kind, p.id); break;
-    case 'factura': case 'nota':
+    case 'factura':
+      // Con factura ya emitida: primero se consulta en pantalla (y de ahí se imprime si se quiere).
+      if (p.numFac && typeof pvDocVer === 'function') { pvDocVer(kind, p.id, 'fac'); break; }
+      // sin número todavía: se emite como siempre (emDoc la numera y la muestra)
+    // falls through
+    case 'nota':
       if (typeof emDoc !== 'function') { pmToast('La emisión de documentos no está cargada', 'err'); break; }
       _em.kind = kind; _em.sel = p.id;
       emDoc(acc === 'factura' ? 'factura' : 'nota');
@@ -263,4 +279,67 @@ async function pvTjAccion(kind, id, acc) {
       break;
     }
   }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 👁 Visor de factura y notas de crédito dentro de la consulta del pedido (20 dic 2026)
+// Regla de Víctor: la factura (y sus notas de crédito) se consulta primero en pantalla,
+// en la misma consulta del pedido; imprimir es un botón opcional del visor.
+// · Solo muestra: no numera ni emite nada (una factura sin número se emite con el botón Factura).
+// · Pestañas: la factura, cada nota de crédito (anuladas tachadas) y «Todo» para verlo junto.
+// · Usa _emPagina / _EM_CSS (emision_factura.js) y pcNcPagina / PC_NC_CSS (comercial.js).
+// ═══════════════════════════════════════════════════════════════════════════
+let _pvDoc = { docs: [], i: 0 };
+
+function _pvDocNcs(p) { return (p && (p.ncs || (p._sbId && _pvNcCache[p._sbId]))) || []; }
+
+function pvDocVer(kind, id, sel) {
+  const p = _pvTjPedido(kind, id);
+  if (!p) return;
+  if (typeof _emPagina !== 'function' || typeof pcNcPagina !== 'function') { pmToast('Los documentos no están cargados todavía', 'err'); return; }
+  const docs = [];
+  if (p.numFac) docs.push({ k: 'fac', t: '🧾 ' + p.numFac, css: _EM_CSS, html: _emPagina(p, kind, 'factura') });
+  _pvDocNcs(p).forEach(n => docs.push({ k: String(n.id), t: '↩️ ' + n.numero, anu: n.estado === 'anulada', css: PC_NC_CSS, html: pcNcPagina(p, n) }));
+  if (!docs.length) { pmToast('Este pedido no tiene factura ni notas de crédito para ver', 'err', 4000); return; }
+  if (docs.length > 1) docs.push({ k: 'todo', t: '📄 Todo', css: _EM_CSS + PC_NC_CSS, html: docs.map(d => d.html).join('') });
+  let i = docs.findIndex(d => d.k === String(sel));
+  if (i < 0) i = 0;
+  _pvDoc = { docs, i };
+  _pvTjEstilo();
+  let m = document.getElementById('pvdoc');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'pvdoc';
+    m.onclick = e => { if (e.target === m) pvDocCerrar(); };
+    document.body.appendChild(m);
+  }
+  pvDocPintar();
+}
+
+function pvDocPintar() {
+  const m = document.getElementById('pvdoc');
+  if (!m) return;
+  const { docs, i } = _pvDoc;
+  const tabs = docs.map((d, j) => `<button class="pvdoc-tab${j === i ? ' on' : ''}${d.anu ? ' anu' : ''}" onclick="pvDocSel(${j})">${pmEsc(d.t)}</button>`).join('');
+  m.innerHTML = `<div class="pvdoc-box" role="dialog" aria-label="Documento del pedido">
+    <div class="pvdoc-bar">${tabs}<span class="pvdoc-sp"></span>
+      <button class="btn btn-gold btn-sm" title="Imprimir lo que se ve" onclick="pvDocImprimir()">🖨️ Imprimir</button>
+      <button class="btn btn-out btn-sm" onclick="pvDocCerrar()">Cerrar</button></div>
+    <iframe id="pvdoc-f" class="pvdoc-f" title="Vista del documento"></iframe></div>`;
+  const d = docs[i];
+  document.getElementById('pvdoc-f').srcdoc = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>' + d.css + '</style></head><body>' + d.html + '</body></html>';
+}
+
+function pvDocSel(j) { if (_pvDoc.docs[j]) { _pvDoc.i = j; pvDocPintar(); } }
+
+function pvDocImprimir() {
+  const f = document.getElementById('pvdoc-f');
+  try { f.contentWindow.focus(); f.contentWindow.print(); }
+  catch (e) { pmToast('No se pudo abrir la impresión: ' + e.message, 'err', 5000); }
+}
+
+function pvDocCerrar() {
+  const m = document.getElementById('pvdoc');
+  if (m) m.remove();
 }
