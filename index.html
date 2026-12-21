@@ -193,6 +193,7 @@
       <button class="nav-toggle" onclick="pmToggleGroup(this)">📦 Inventarios ▾</button>
       <div class="group-drop">
         <button class="ntab" data-tab="pg-inventario" onclick="showTab('pg-inventario');pmCloseNav()">🏬 Bodegas, transacciones y kardex</button>
+        <button class="ntab" data-tab="pg-inv-toma" onclick="showTab('pg-inv-toma');pmCloseNav()">🔍 Toma de inventario físico</button>
       </div>
     </div>
 
@@ -2942,6 +2943,13 @@
   <div id="inv-root"></div>
 </div>
 
+<!-- ═══ 📦 Inventarios · Toma de inventario físico ═══ -->
+<div class="page" id="pg-inv-toma">
+  <div class="pg-title">🔍 Toma de inventario físico</div>
+  <div class="pg-sub">Total (anual) o cíclica por bodega: se marcan los ítems a contar, se congela el saldo, se imprime la hoja de conteo y se graban los conteos. Cada toma es un documento que se crea, se modifica y se anula sin borrar</div>
+  <div id="invtoma-root"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Consulta de productos (costo estándar) ═══ -->
 <div class="page" id="pg-costos-consulta">
   <div class="pg-title">🔎 Consulta de productos</div>
@@ -3107,6 +3115,7 @@
 <script src="inventario.js?v=20261218a"></script>
 <script src="inventario_consumo.js?v=20261218a"></script>
 <script src="inventario_pt.js?v=20261216b"></script>
+<script src="inventario_toma.js?v=20261221a"></script>
 <script src="ing_subpasos.js?v=20261205a"></script>
 <script src="costos_hoja.js?v=20261205a"></script>
 <script src="ing_horno.js?v=20261129a"></script>
