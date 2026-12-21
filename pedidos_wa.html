@@ -154,6 +154,12 @@ td input[type=number]{width:70px}
         <label class="lb">Nombre (opcional)</label><input type="text" id="nc-nom" placeholder="Doña Marta" style="margin-bottom:8px">
         <button class="btn pri" style="width:100%" onclick="nuevaConversacion()">+ Abrir conversación</button>
       </div>
+      <div class="card" style="margin-bottom:10px">
+        <h2>📋 Pegar una lista (varios clientes)</h2>
+        <div class="muted" style="margin-bottom:6px">Una línea por cliente, como las del grupo «pedidos». «(24)» es el día de entrega.</div>
+        <textarea id="lista-in" rows="6" placeholder="Francisco 2 panes de jamón grande martes&#10;Valeria 1 grande (24)&#10;Hallacas&#10;2 Juan Daniel" style="width:100%;margin-bottom:8px"></textarea>
+        <button class="btn pri" style="width:100%" onclick="leerLista()">Leer lista</button>
+      </div>
       <div id="conv-list"></div>
     </div>
     <div id="chat-panel"><div class="card muted">Abra o seleccione una conversación. Copie el mensaje del cliente desde WhatsApp, péguelo aquí y el sistema le propondrá la respuesta.</div></div>
@@ -764,9 +770,117 @@ const PMW = (() => {
     return finalizar();
   }
 
+  // ── modo lista: varios clientes en un solo texto (grupo familiar) ─────────
+  // Una línea = un cliente: «Francisco azenza 2 panes de jamon grande ◇martes◇».
+  // «(24)» es el DÍA del mes de entrega (no una cantidad). Una cabecera sin números
+  // («Hallacas») fija el producto de las líneas «cantidad nombre» que le siguen.
+  // Tallas del pan de jamón (solo en este modo, y solo si la línea no es clara de otro modo);
+  // Ajustes → alias del usuario tienen prioridad sobre estos.
+  const LISTA_ALIAS = { grande: 'P045', grandes: 'P045', gde: 'P045', gdes: 'P045', mediano: 'P075', mediana: 'P075',
+    pequeno: 'P046', pequena: 'P046', mini: 'P064' };
+  const NOMBRE_STOP = new Set(['grande','grandes','gde','gdes','mediano','mediana','pequeno','pequena','mini','mitad',
+    'pan','panes','jamon','hallaca','hallacas','sin','para','x']);
+  const NOMBRE_TITULO = new Set(['de','del','la','el','y']);
+  function diaDelMes(dd, hoy) {
+    if (dd < 1 || dd > 31) return null;
+    for (let k = 0; k < 2; k++) {
+      const d = new Date(hoy.getFullYear(), hoy.getMonth() + k, dd);
+      if (d.getDate() === dd && d >= addDays(hoy, 0)) return isoDate(d);
+    }
+    return null;
+  }
+  function tituloNombre(toks) {
+    return toks.map((t, i) => (i > 0 && NOMBRE_TITULO.has(norm(t))) ? t.toLowerCase()
+      : t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()).join(' ');
+  }
+  function claveNombre(nombre) {
+    return norm(nombre).split(/\s+/).filter(t => t.length > 1).join(' ');
+  }
+  function parseLista(texto, ctx) {
+    const hoy = ctx.hoy;
+    const ctxD = Object.assign({}, ctx, { alias: Object.assign({}, LISTA_ALIAS, ctx.alias || {}) });
+    const prodTok = new Set(); ctx.cat.forEach(p => p.tokens.forEach(t => prodTok.add(t)));
+    const instTok = new Set(); (ctx.instrucciones || []).forEach(ins => sigTokens(ins.texto || '').forEach(x => instTok.add(x)));
+    const entradas = [], noLeidas = [];
+    let cab = null;
+    for (const cr of String(texto || '').split(/\r?\n/)) {
+      let raw = cr.replace(/[^\p{L}\p{N}\s().,\/-]/gu, ' ');
+      if (!/[\p{L}\p{N}]/u.test(raw)) continue;
+      // fecha: «(24)» = día del mes; si no, lunes/martes…, 24/12, «24 de diciembre»
+      let fecha = null;
+      const md = /\(\s*(\d{1,2})\s*\)/.exec(raw);
+      if (md) { fecha = diaDelMes(+md[1], hoy); if (fecha) raw = raw.replace(md[0], ' '); }
+      const mapa = new Map();
+      raw.split(/\s+/).forEach(w => { const k = norm(w).replace(/[.,;:]+$/, ''); if (k && !mapa.has(k)) mapa.set(k, w.replace(/[.,;:()]+$/g, '').replace(/^[(]+/, '')); });
+      let t = norm(raw);
+      if (!fecha) { const f = parseFecha(t, hoy); if (f.iso) { fecha = f.iso; t = f.rest; } }
+      const toks = t.split(/\s+/).map(x => x.replace(/[.,;:]+$/, '')).filter(Boolean);
+      if (!toks.length) continue;
+      const bonito = tk => (mapa.get(tk) || tk);
+      // nombre = palabras antes del primer número / talla / producto
+      let i = 0;
+      while (i < toks.length && !/^\d+$/.test(toks[i]) && !NUMW[toks[i]] && !NOMBRE_STOP.has(toks[i]) && !prodTok.has(toks[i]) && !LISTA_ALIAS[toks[i]]) i++;
+      // cabecera de producto («Hallacas»): sin números, sin nombre delante y reconoce un producto
+      if (i === 0 && !toks.some(x => /\d/.test(x))) {
+        const st = sigTokens(t);
+        const r = st.length ? matchProductos(st, ctx.cat) : null;
+        if (r && r.estado === 'ok') { cab = t; continue; }
+        noLeidas.push(cr.trim()); continue;
+      }
+      let nomToks, textoLinea;
+      if (i === 0 && cab && /^\d+$/.test(toks[0])) {          // «8 flia leon F.» bajo la cabecera «Hallacas»
+        nomToks = toks.slice(1);
+        textoLinea = toks[0] + ' ' + cab;
+      } else {
+        nomToks = toks.slice(0, i);
+        textoLinea = toks.slice(i).join(' ');
+      }
+      const nombre = tituloNombre(nomToks.map(bonito));
+      const lineas = [];
+      for (const seg of segmentar(textoLinea, ctx)) {
+        let l = lineaDeSegmento(seg, ctx);
+        if (!l || l.estado !== 'ok') {
+          // Las tallas sueltas («grande») se leen como pan de jamón SOLO si la línea no nombra otro producto
+          const otros = sigTokens(seg).filter(x => !LISTA_ALIAS[x] && x !== 'jamon' && !instTok.has(x));
+          if (!otros.some(x => prodTok.has(x))) {
+            const l2 = lineaDeSegmento(seg, ctxD);
+            if (l2 && (l2.estado === 'ok' || l2.estado === 'sin_cantidad')) l = l2;
+          }
+        }
+        if (l) lineas.push(l);
+      }
+      if (!lineas.length) { noLeidas.push(cr.trim()); continue; }
+      const key = claveNombre(nombre) + '|' + (fecha || '');
+      let e = entradas.find(x => x.key === key);
+      if (!e) { e = { key, nombre, fecha, lineas: [], avisos: [], textos: [] }; entradas.push(e); }
+      e.lineas.push(...lineas); e.textos.push(cr.trim());
+    }
+    // misma familia/cliente sin fecha en una línea y con una sola fecha en otra: se propone esa fecha
+    for (const e of entradas) {
+      if (e.fecha || !e.nombre) continue;
+      const k = claveNombre(e.nombre).split(' ').slice(0, 2).join(' ');
+      const otras = [...new Set(entradas.filter(x => x !== e && x.fecha && claveNombre(x.nombre).split(' ').slice(0, 2).join(' ') === k).map(x => x.fecha))];
+      if (otras.length === 1) { e.fecha = otras[0]; e.avisos.push('Fecha tomada de otro pedido del mismo cliente (' + fmtFecha(e.fecha) + '): confirmar'); }
+    }
+    for (const e of entradas) {
+      if (!e.nombre) e.avisos.push('No se leyó el nombre del cliente');
+      if (e.fecha && !fechaValida(e.fecha, ctx)) e.avisos.push('La fecha ' + fmtFecha(e.fecha) + ' no es un día de entrega habitual');
+      e.textoOriginal = e.textos.join('\n');
+    }
+    return { pedidos: entradas, noLeidas };
+  }
+  // Carga un pedido leído de una lista en una conversación nueva y deja la siguiente pregunta lista
+  function cargarBorrador(conv, ctx, e) {
+    conv.draft = { lineas: e.lineas, fecha: e.fecha || null, fechaRechazada: null };
+    conv.mensajes.push({ de: 'cliente', texto: e.textoOriginal, ts: Date.now() });
+    const r = construirRespuesta(conv, ctx, []);
+    conv.mensajes.push({ de: 'sistema', texto: r, ts: Date.now() });
+    return { respuesta: r, pendiente: pendientes(conv)[0] };
+  }
+
   return { norm, recibir, nuevaConv, pendientes, prepararCatalogo, consolidar, total, parseFecha, proximosDias, fechaValida,
     fmtFecha, money, etiquetaProducto, nombresDias, isoDate, fromIso, addDays, resumenLineas, DIAS_LARGO,
-    aplicarProducto, recalcEstado, nuevoLid };
+    aplicarProducto, recalcEstado, nuevoLid, parseLista, cargarBorrador };
 })();
 
 </script>
@@ -948,6 +1062,37 @@ function nuevaConversacion() {
   $('nc-tel').value = ''; $('nc-nom').value = '';
   renderAll();
 }
+// Cliente registrado cuyo nombre contiene todas las palabras dadas (solo si es único)
+function buscarClientePorNombre(nom) {
+  const ign = new Set(['don', 'dona', 'sr', 'sra', 'srta', 'flia', 'familia', 'de', 'del', 'la', 'el']);
+  const toks = PMW.norm(nom).split(/\s+/).filter(t => t.length > 1 && !ign.has(t));
+  if (!toks.length) return null;
+  const hits = (S.cliRows || []).filter(c => { const n = PMW.norm(c.nombre).split(/\s+/); return toks.every(t => n.includes(t)); });
+  return hits.length === 1 ? hits[0] : null;
+}
+// Modo lista: cada línea del texto pegado se vuelve un pedido (nada se envía a PanMaestro desde aquí)
+function leerLista() {
+  const ta = $('lista-in'), texto = ta ? ta.value.trim() : '';
+  if (!texto) { toast('Pegue primero la lista de pedidos', 'err'); return; }
+  if (!S.catRows.length) { toast('⚠️ El catálogo está vacío: no se puede contrastar el pedido', 'err'); return; }
+  let r;
+  try { r = PMW.parseLista(texto, ctx()); } catch (e) { console.error(e); toast('No se pudo leer la lista: ' + e.message, 'err'); return; }
+  if (!r.pedidos.length) { toast('No encontré pedidos en esa lista', 'err'); return; }
+  let listos = 0, porResolver = 0, primero = null;
+  for (const e of r.pedidos) {
+    const cli = e.nombre ? buscarClientePorNombre(e.nombre) : null;
+    const c = PMW.nuevaConv('', cli ? cli.nombre : (e.nombre || 'Sin nombre'));
+    c.id = uid(); c.clienteCod = cli ? cli.codigo : null; c.clienteReg = !!cli; c.avisosLista = e.avisos; c.deLista = true;
+    S.convs[c.id] = c;
+    const res = PMW.cargarBorrador(c, ctx(), e);
+    if (res.pendiente && res.pendiente.tipo === 'confirmacion') { pasarALista(c.id, 'lista', true); c.confirmada = true; listos++; }
+    else porResolver++;
+    if (!primero) primero = c.id;
+  }
+  ta.value = ''; convSel = primero; save(); renderAll();
+  toast('Lista leída: ' + listos + ' en la lista de pedidos (por revisar)' + (porResolver ? ', ' + porResolver + ' con preguntas pendientes' : '') +
+    (r.noLeidas.length ? ' · sin leer: ' + r.noLeidas.join(' / ') : ''), r.noLeidas.length || porResolver ? 'err' : 'ok');
+}
 function convEstado(c) {
   if (c.cancelada) return ['cancelado', 'Cancelada'];
   if (c.confirmada) return ['confirmado', 'Confirmada'];
@@ -1069,15 +1214,18 @@ function pasarALista(cid, origen, silencioso) {
   if (!lineas.length) { toast('No hay productos resueltos para pasar a la lista', 'err'); return; }
   const avisos = [];
   d.lineas.forEach(l => (l.avisos || []).forEach(a => { const t = (l.nombre || l.texto) + ': ' + a; if (!avisos.includes(t)) avisos.push(t); }));
+  (c.avisosLista || []).forEach(a => { if (!avisos.includes(a)) avisos.push(a); });
   if (!c.clienteReg) avisos.push('Cliente no registrado en PanMaestro: se enviará como «' + (c.nombre || c.tel) + '»');
   let p = c.pedidoId ? S.pedidos.find(x => x.id === c.pedidoId) : null;
   if (p && p.estado === 'enviado') { toast('Ese pedido ya se envió a PanMaestro; no se puede modificar desde aquí', 'err'); return; }
-  const estado = (origen === 'cliente' && avisos.some(a => !/^Cliente no registrado/.test(a))) ? 'por_revisar' : 'confirmado';
+  // Lo leído de una lista pegada siempre queda «por revisar»: Víctor lo aprueba antes de enviarlo
+  const estado = (origen === 'lista' || (origen === 'cliente' && avisos.some(a => !/^Cliente no registrado/.test(a)))) ? 'por_revisar' : 'confirmado';
   if (!p) { p = { id: uid(), pedidos_pm_ids: [], created_at: nowIso() }; S.pedidos.push(p); c.pedidoId = p.id; }
   Object.assign(p, { fecha_entrega: d.fecha, telefono: c.tel, cliente_nom: c.nombre || c.tel, estado, lineas, avisos,
     mensajes: c.mensajes.slice(-40), convId: c.id, updated_at: nowIso() });
   save(); syncPedido(p); badgeRevisar();
-  if (!silencioso) toast(estado === 'por_revisar' ? 'Pedido en la lista (por revisar) ✓' : 'Pedido en la lista ✓', 'ok');
+  if (origen === 'lista') { /* el aviso lo da leerLista() una sola vez */ }
+  else if (!silencioso) toast(estado === 'por_revisar' ? 'Pedido en la lista (por revisar) ✓' : 'Pedido en la lista ✓', 'ok');
   else if (estado === 'por_revisar') toast('El cliente confirmó. Tiene avisos por revisar en la lista de pedidos.', 'ok');
   else toast('✅ Pedido confirmado por el cliente y agregado a la lista', 'ok');
   renderAll();
