@@ -344,7 +344,10 @@ async function rcbImprimir(reciboId, filaYa) {
     const mon = n => '₡' + Math.round(n).toLocaleString('es-CR');
     const f = String(r.fecha).slice(0, 10).split('-').reverse().join('/');
     const anu = r.estado === 'anulado';
-    win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + pmEsc(r.numero) + '</title><style>' +
+    // El título de la ventana es el nombre que propone el navegador al «Guardar como PDF»:
+    // «REC-0000123 Nombre del cliente» (sin caracteres que un nombre de archivo no admite).
+    const tituloArchivo = (String(r.numero || '') + ' ' + String(r.cliente_nom || '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + pmEsc(tituloArchivo) + '</title><style>' +
       "*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;color:#1a1a1a;background:#fff}" +
       '.page{width:100%;max-width:640px;margin:0 auto;padding:32px 36px;position:relative}' +
       '.header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:14px;border-bottom:2px solid #1a1a1a;margin-bottom:22px}' +
