@@ -599,6 +599,8 @@ async function _contCargarBalReal() {
 //   pedido entregado → Debe 5103 (materiales) + 5108 (conversión estándar) / Haber 1303, a la cantidad REAL vendida; donación → 6103 (+ 5108 la conversión)
 //   ajuste ± → 5117 (toma de inventario físico) o 5104 (variación de uso) / devolución a proveedor → 5107, contra 1301
 //   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107, 5117, 5118, 5119 y el neto de 5105/5106/5109 − aplicado 5115/5116)
+// Cuenta de variación de la toma de inventario físico (sobrantes y faltantes, materiales y producto terminado). Si se cambia, agregarla también a CONT_CV_VARIACIONES y a los grupos de contVariacionesER.
+const CONT_CTA_VAR_INV = '5117';
 function contInvAsientos(d, arranque) {
   const out = [], R = n => Math.round(n * 100) / 100;
   const ing = {}; (d.ings || []).forEach(i => { ing[i.id] = i; });
@@ -636,10 +638,10 @@ function contInvAsientos(d, arranque) {
       const v = ls.reduce((s, l) => s + lineasVal(l, f), 0);
       if (v > 0) { out.push({ f, tipo: 'directo', det: 'Consumo ' + (x.origen_ref || x.numero), debe: '1302', haber: '1301', monto: R(v) }); consumoOP[x.origen_ref] = (consumoOP[x.origen_ref] || 0) + v; }
     } else if (x.tipo === 'ajuste') {
-      ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) > 0 && prod[l.item_id]) ptIni.push({ f, cod: prod[l.item_id].codigo, un: Number(l.cantidad_g), num: x.numero }); });
-      ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) < 0 && prod[l.item_id]) ptSal.push({ f, cod: prod[l.item_id].codigo, un: -Number(l.cantidad_g), num: x.numero }); });
-      // toma de inventario físico (línea con nota 'inventario') → 5117 Variación de inventario; el resto (variación de uso no reflejada en OP) → 5104
-      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l, f); if (!v) return; const cV = l.nota === 'inventario' ? '5117' : '5104';
+      ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) > 0 && prod[l.item_id]) ptIni.push({ f, cod: prod[l.item_id].codigo, un: Number(l.cantidad_g), num: x.numero, toma: l.nota === 'inventario' }); });
+      ls.forEach(l => { if (l.item_tipo === 'producto' && Number(l.cantidad_g) < 0 && prod[l.item_id]) ptSal.push({ f, cod: prod[l.item_id].codigo, un: -Number(l.cantidad_g), num: x.numero, toma: l.nota === 'inventario' }); });
+      // toma de inventario físico (línea con nota 'inventario', materiales y producto terminado) → CONT_CTA_VAR_INV (5117) Variación de inventario; el resto (variación de uso no reflejada en OP) → 5104
+      ls.forEach(l => { if (l.item_tipo !== 'ingrediente') return; const v = lineasVal(l, f); if (!v) return; const cV = l.nota === 'inventario' ? CONT_CTA_VAR_INV : '5104';
         out.push({ f, tipo: 'directo', det: 'Ajuste ' + x.numero + (x.concepto ? ' · ' + x.concepto : ''), debe: v > 0 ? '1301' : cV, haber: v > 0 ? cV : '1301', monto: R(Math.abs(v)) }); });
     }
   });
@@ -671,8 +673,8 @@ function contInvAsientos(d, arranque) {
   const costoUn = (cod, f, campo) => { const l = ((unitCosts[cod] && unitCosts[cod].length) ? unitCosts[cod] : (unitPrev[cod] || [])).slice().sort((a, b) => a.f.localeCompare(b.f)); if (!l.length) return 0; const antes = l.filter(x => x.f <= f); return (antes.length ? antes[antes.length - 1] : l[0])[campo || 'c']; };
   // Inventario inicial de producto terminado (ajuste positivo): Debe 1303 / Haber 5104, igual que el de materiales — el pan hecho antes del arranque ya se pagó como gasto
   // Salida de producto terminado por ajuste (pan despachado sin pedido registrado): Debe 5104 / Haber 1303 al costo estándar
-  ptSal.forEach(x => { const v = (costoUn(x.cod, x.f) + costoUn(x.cod, x.f, 'k')) * x.un; if (v > 0) out.push({ f: x.f, tipo: 'directo', det: 'Salida de producto terminado ' + x.num + ' · ' + x.cod + ' × ' + x.un + ' uds', debe: '5104', haber: '1303', monto: R(v) }); });
-  ptIni.forEach(x => { const v = (costoUn(x.cod, x.f) + costoUn(x.cod, x.f, 'k')) * x.un; if (v > 0) out.push({ f: x.f, tipo: 'directo', det: 'Inventario inicial de producto terminado ' + x.num + ' · ' + x.cod + ' × ' + x.un + ' uds', debe: '1303', haber: '5104', monto: R(v) }); });
+  ptSal.forEach(x => { const v = (costoUn(x.cod, x.f) + costoUn(x.cod, x.f, 'k')) * x.un; if (v > 0) out.push({ f: x.f, tipo: 'directo', det: (x.toma ? 'Faltante de producto terminado en toma de inventario ' : 'Salida de producto terminado ') + x.num + ' · ' + x.cod + ' × ' + x.un + ' uds', debe: x.toma ? CONT_CTA_VAR_INV : '5104', haber: '1303', monto: R(v) }); });
+  ptIni.forEach(x => { const v = (costoUn(x.cod, x.f) + costoUn(x.cod, x.f, 'k')) * x.un; if (v > 0) out.push({ f: x.f, tipo: 'directo', det: (x.toma ? 'Sobrante de producto terminado en toma de inventario ' : 'Inventario inicial de producto terminado ') + x.num + ' · ' + x.cod + ' × ' + x.un + ' uds', debe: '1303', haber: x.toma ? CONT_CTA_VAR_INV : '5104', monto: R(v) }); });
   const linPor = {}; (d.lins || []).forEach(l => { (linPor[l.pedido_id] = linPor[l.pedido_id] || []).push(l); });
   (d.peds || []).forEach(p => {
     if (p.anulado) return;
