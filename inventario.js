@@ -25,6 +25,8 @@ const INV_TIPOS_DOC = {
   devventa:      { nombre: 'Devolución de venta',    pref: 'REV-', signo: 1 },
 };
 const INV_MANUALES = ['compra', 'devolucion', 'ajuste', 'transferencia'];
+// El ajuste que genera una toma de inventario físico (origen_ref = número de la toma) no se modifica a mano: llevaría otras líneas y perdería la marca contable. Solo se anula (la toma vuelve a quedar confirmada).
+const _invEsDeToma = d => /^TOM-/.test(String(d.origen_ref || ''));
 
 let _inv = {
   cargado: false, tab: 'bod', orden: 'cod',
@@ -325,11 +327,11 @@ function _invHtmlTrx() {
   docs.forEach(d => {
     const ls = _inv.lineas.filter(l => l.doc_id === d.id);
     const det = [d.proveedor, d.factura ? 'Fact. ' + d.factura : '', d.orden_compra ? 'OC ' + d.orden_compra : '', d.concepto].filter(Boolean).join(' · ');
-    const manual = INV_MANUALES.includes(d.tipo);
+    const manual = INV_MANUALES.includes(d.tipo), edita = manual && !_invEsDeToma(d);
     h += `<tr class="${d.anulado ? 'inv-anu' : ''}"><td class="l" data-l="Número">${pmEsc(d.numero)}</td><td class="l" data-l="Fecha">${pmEsc(d.fecha)}</td><td class="l" data-l="Tipo">${pmEsc((INV_TIPOS_DOC[d.tipo] || {}).nombre || d.tipo)}</td>` +
       `<td class="l" data-l="Bodega">${pmEsc(_invNomBod(d.bodega_id))}${d.bodega_destino_id ? ' → ' + pmEsc(_invNomBod(d.bodega_destino_id)) : ''}</td><td class="l" data-l="Detalle">${pmEsc(det)}</td><td data-l="Ítems">${ls.length}</td>` +
       `<td class="l" data-l="Estado">${d.anulado ? 'Anulada' + (d.anulado_motivo ? ' · ' + pmEsc(d.anulado_motivo) : '') : 'Vigente'}</td><td>` +
-      `<button class="btn btn-sm btn-out" onclick="invAbrir('${d.id}')">${manual && !d.anulado ? 'Ver / modificar' : 'Ver'}</button>` +
+      `<button class="btn btn-sm btn-out" onclick="invAbrir('${d.id}')">${edita && !d.anulado ? 'Ver / modificar' : 'Ver'}</button>` +
       `${manual && !d.anulado ? ` <button class="btn btn-sm btn-out" onclick="invAnular('${d.id}')">Anular</button>` : ''}</td></tr>`;
   });
   return h + '</tbody></table></div></div>';
@@ -419,7 +421,7 @@ function invNuevo(tipo) {
 function invAbrir(id) {
   const d = _invById(_inv.docs, id);
   const ls = _inv.lineas.filter(l => l.doc_id === id);
-  const manual = INV_MANUALES.includes(d.tipo) && !d.anulado;
+  const manual = INV_MANUALES.includes(d.tipo) && !d.anulado && !_invEsDeToma(d);
   _inv.form = Object.assign({}, d, { solo: !manual, lineas: ls.map(l => ({ item_id: l.item_id, g: Math.abs(Number(l.cantidad_g)), sign: Number(l.cantidad_g) < 0 ? -1 : 1, costo: l.costo_real_total == null ? '' : l.costo_real_total, tipo: l.item_tipo, apr: l.cant_aprobada_g })) });
   _inv.tab = 'trx'; invRender();
 }
