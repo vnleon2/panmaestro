@@ -54,6 +54,7 @@ body.nuevo .item-name{font-size:14.5px;font-weight:600}
 /* formularios */
 body.nuevo label{font-size:11px;letter-spacing:.05em;font-weight:600}
 body.nuevo input,body.nuevo select,body.nuevo textarea{padding:10px 12px;border:1px solid var(--border2);border-radius:var(--rs);font-size:14px;font-family:inherit}
+body.nuevo input[type=checkbox],body.nuevo input[type=radio]{padding:0}
 body.nuevo input:focus,body.nuevo select:focus,body.nuevo textarea:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(46,107,69,.12)}
 /* botones: altura táctil cómoda */
 body.nuevo .btn{padding:0 18px;min-height:44px;border-radius:var(--rs);font-family:inherit;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}

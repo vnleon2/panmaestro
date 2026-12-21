@@ -80,6 +80,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--cream);fo
 .col.sm{flex:0 0 108px;min-width:108px}
 label{font-size:10px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2)}
 input,select,textarea{padding:7px 9px;border:1px solid #C8D4C3;border-radius:var(--rs);background:#FFFFFF;color:var(--cream);font-family:'DM Sans',sans-serif;font-size:13px;width:100%;outline:none;transition:border-color .15s}
+input[type=checkbox],input[type=radio]{width:auto;padding:0;margin:0 4px 0 0;vertical-align:middle;accent-color:var(--gold)}
 input:focus,select:focus,textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(46,107,69,.1)}
 select option{background:#FFFFFF;color:var(--cream)}
 textarea{resize:vertical;min-height:56px}
