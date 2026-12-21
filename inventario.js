@@ -88,7 +88,7 @@ async function invInit(modo) {
   if (_inv.modo !== modo) { _inv.modo = modo; _inv.tab = modo === 'full' ? 'bod' : 'ex'; _inv.form = null; }
   // Las tres pantallas (Inventarios, consulta de Ventas y consulta de Producción) comparten los mismos id internos
   // (inv-cuerpo, inv-e-b…): se vacían las otras para que getElementById encuentre siempre la pantalla activa.
-  ['inv-root', 'invpt-root', 'invprod-root', 'invtoma-root'].forEach(id => { if (id !== _invRootId()) { const o = document.getElementById(id); if (o) o.innerHTML = ''; } });
+  ['inv-root', 'invpt-root', 'invprod-root', 'invtoma-root', 'invreq-root'].forEach(id => { if (id !== _invRootId()) { const o = document.getElementById(id); if (o) o.innerHTML = ''; } });
   const root = document.getElementById(_invRootId());
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   if (root && !_inv.cargado) root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
@@ -127,7 +127,7 @@ async function invInit(modo) {
   invRender();
 }
 
-function _invRootId() { return _inv.modo === 'pt' ? 'invpt-root' : _inv.modo === 'prod' ? 'invprod-root' : _inv.modo === 'toma' ? 'invtoma-root' : 'inv-root'; }
+function _invRootId() { return _inv.modo === 'pt' ? 'invpt-root' : _inv.modo === 'prod' ? 'invprod-root' : _inv.modo === 'toma' ? 'invtoma-root' : _inv.modo === 'req' ? 'invreq-root' : 'inv-root'; }
 function invTab(t) { _inv.tab = t; _inv.form = null; invRender(); }
 function _invTipo(b) { return _invById(_inv.tipos, b.tipo_id) || { comportamiento: 'otra', nombre: '?' }; }
 function _invEsPT(bodegaId) { const b = _invById(_inv.bodegas, bodegaId); return !!b && _invTipo(b).comportamiento === 'terminados'; }
@@ -174,6 +174,7 @@ function invRender() {
   const root = document.getElementById(_invRootId());
   if (!root) return;
   // Toma de inventario físico (inventario_toma.js): su propia pantalla, sin pestañas de Inventarios
+  if (_inv.modo === 'req') return;   // la pantalla Requerimiento vs inventario se pinta sola (inventario_req.js)
   if (_inv.modo === 'toma') { if (typeof _invtLeerCab === 'function') _invtLeerCab(); if (typeof invtRender === 'function') invtRender(); return; }
   const pill = (t, txt) => `<button class="pill ${_inv.tab === t ? 'on' : ''}" onclick="invTab('${t}')">${txt}</button>`;
   const pills = _inv.modo === 'full' ? pill('bod', '🏬 Bodegas') + pill('trx', '🧾 Transacciones') + pill('cmp', '🛒 Compras') + pill('ex', '📦 Existencias') + pill('kx', '📒 Kardex') + pill('ubi', '📍 Ubicaciones') :
