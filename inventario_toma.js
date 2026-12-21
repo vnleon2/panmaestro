@@ -205,11 +205,26 @@ function _invtHtmlSel() {
 }
 
 // ── Foto de saldos (congela saldo del sistema y costo estándar de cada ítem marcado) ──
+// Conversión estándar por pieza (mano de obra + carga fabril) del presupuesto aprobado del año de la toma: el producto terminado se valora al estándar COMPLETO
+async function _invtCargarConv(fecha) {
+  _invt.conv = {};
+  try {
+    const anio = Number(String(fecha).slice(0, 4));
+    const revs = ((await pmDB.get('pres_revision', {}, '*&estado=eq.aprobada&anulada=eq.false&limit=50')) || []).filter(r => Number(r.anio) === anio);
+    for (const rv of revs) {
+      const cor = ((await pmDB.get('pres_corrida', {}, '*&revision_id=eq.' + rv.id + '&limit=1')) || [])[0]; if (!cor) continue;
+      ((await pmDB.get('pres_corrida_std', {}, '*&corrida_id=eq.' + cor.id + '&limit=2000')) || []).forEach(x => {
+        if (x.mod != null && x.cif_fija != null && x.cif_var != null) _invt.conv[x.codigo] = Number(x.mod) + Number(x.cif_fija) + Number(x.cif_var);
+      });
+    }
+  } catch (e) { console.warn('[invtConv]', e.message); }
+}
 function _invtFoto(bodegaId, keys, fecha) {
   const sal = _invtSaldos(bodegaId), ahora = new Date().toISOString();
   return keys.map(k => {
-    const i = k.indexOf(':'), tipo = k.slice(0, i), id = k.slice(i + 1);
-    return { item_tipo: tipo, item_id: id, saldo_foto: sal[k] || 0, costo_std: _invNombreItem(tipo, id, fecha).cpg || 0, foto_at: ahora };
+    const i = k.indexOf(':'), tipo = k.slice(0, i), id = k.slice(i + 1), it = _invNombreItem(tipo, id, fecha);
+    const conv = tipo === 'producto' ? Number((_invt.conv || {})[it.cod]) || 0 : 0;
+    return { item_tipo: tipo, item_id: id, saldo_foto: sal[k] || 0, costo_std: (it.cpg || 0) + conv, foto_at: ahora };
   });
 }
 async function invtCrear() {
@@ -223,6 +238,7 @@ async function invtCrear() {
   if (otra && !confirm(`Ya hay una toma abierta en esta bodega (${otra.numero}). ¿Crear otra de todos modos?`)) return;
   try {
     await invInit('toma');   // datos al día antes de congelar el saldo
+    await _invtCargarConv(s.fecha);
     const n = await _corrSiguiente('inv_toma');
     if (!n) { pmToast('No pude asignar el número de la toma', 'err'); return; }
     const d = await pmDB.insert('inv_tomas', { numero: _corrFmt(n, 'TOM-'), tipo: s.tipo, fecha: s.fecha, bodega_id: s.bodega, estado: 'abierta', anulado: false, notas: (s.notas || '').trim() || null });
@@ -247,7 +263,7 @@ async function invtGuardarEdicion() {
     if (agregar.length) await invInit('toma');   // los ítems nuevos se congelan con datos al día; los que ya estaban conservan su foto
     await pmDB.update('inv_tomas', t.id, { tipo: s.tipo, fecha: s.fecha, notas: (s.notas || '').trim() || null, updated_at: new Date().toISOString() });
     if (quitar.length) await pmDB.hardDeleteMany('inv_toma_lineas', quitar.map(l => l.id));
-    if (agregar.length) await pmDB.insert('inv_toma_lineas', _invtFoto(t.bodega_id, agregar, s.fecha).map(l => Object.assign({ toma_id: t.id }, l)), false);
+    if (agregar.length) { await _invtCargarConv(s.fecha); await pmDB.insert('inv_toma_lineas', _invtFoto(t.bodega_id, agregar, s.fecha).map(l => Object.assign({ toma_id: t.id }, l)), false); }
     await invtCargar();
     _invt.sel = null; _invt.cur = t.id; _invt.vista = 'toma'; _invt.sub = 'hoja';
     pmToast('Cambios guardados en ' + t.numero); invtRender();
@@ -324,7 +340,7 @@ function _invtHtmlVar(t, its, ef) {
   };
   const d = t.ajuste_doc_id ? _invById(_inv.docs, t.ajuste_doc_id) : null;
   let h = `<div class="card"><div class="row"><div class="col" style="flex:2"><div style="font-size:12px;color:var(--cream2)">Variación = conteo físico − saldo del sistema congelado al crear la toma, valorada al costo estándar congelado.` +
-    `${esPT ? ' En producto terminado el costo de pantalla es el de materiales; contabilidad suma además la conversión estándar.' : ''}` +
+    `${esPT ? ' El producto terminado se valora al estándar completo (materiales + mano de obra + carga fabril).' : ''}` +
     `${edita ? ' Podés <b>corregir el conteo</b> aquí mismo; lo vacío queda sin contar y no se ajusta.' : ''}</div></div>${_invOrdenBtns()}` +
     `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${_invt.soloVar ? 'checked' : ''} onchange="invtSoloVar(this.checked)"> Solo con variación</label></div></div></div>`;
   h += `<div class="card"><div class="ctitle">Resumen</div><div class="row">` +
