@@ -194,6 +194,7 @@
       <div class="group-drop">
         <button class="ntab" data-tab="pg-inventario" onclick="showTab('pg-inventario');pmCloseNav()">🏬 Bodegas, transacciones y kardex</button>
         <button class="ntab" data-tab="pg-inv-toma" onclick="showTab('pg-inv-toma');pmCloseNav()">🔍 Toma de inventario físico</button>
+        <button class="ntab" data-tab="pg-inv-req" onclick="showTab('pg-inv-req');pmCloseNav()">⚖️ Requerimiento vs inventario</button>
       </div>
     </div>
 
@@ -2950,6 +2951,13 @@
   <div id="invtoma-root"></div>
 </div>
 
+<!-- ═══ 📦 Inventarios · Requerimiento vs inventario ═══ -->
+<div class="page" id="pg-inv-req">
+  <div class="pg-title">⚖️ Requerimiento vs inventario</div>
+  <div class="pg-sub">Materiales que piden los pedidos por producir que todavía no tienen OP (por fecha de entrega) comparados con el saldo de la bodega. Solo consulta: primero en pantalla, Imprimir es opcional</div>
+  <div id="invreq-root"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Consulta de productos (costo estándar) ═══ -->
 <div class="page" id="pg-costos-consulta">
   <div class="pg-title">🔎 Consulta de productos</div>
@@ -3116,6 +3124,7 @@
 <script src="inventario_consumo.js?v=20261218a"></script>
 <script src="inventario_pt.js?v=20261216b"></script>
 <script src="inventario_toma.js?v=20261221a"></script>
+<script src="inventario_req.js?v=20261221b"></script>
 <script src="ing_subpasos.js?v=20261205a"></script>
 <script src="costos_hoja.js?v=20261205a"></script>
 <script src="ing_horno.js?v=20261129a"></script>
