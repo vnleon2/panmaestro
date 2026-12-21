@@ -8,7 +8,7 @@
 // (mismo objeto en G.pedidosPan, mismo número PAN-…, mismas tablas pedidos y
 // pedido_lineas, precio congelado al tomarlo), así que el pedido aparece en esa
 // lista y sigue el mismo camino (modificar, anular, producir, cobrar).
-// Solo LEE de otros módulos: G.tiposPan, G.estados, _sbCliCache, pmDB, helpers pm*.
+// Solo LEE de otros módulos: G.tiposPan, G.tiposRestaurante (Comida: hallacas…), G.estados, _sbCliCache, pmDB, helpers pm*.
 // ═══════════════════════════════════════════════════════════
 
 const _tr = {
@@ -36,6 +36,10 @@ const TR_AGENTE_KEY = 'pm_tr_agente';
 const TR_CAP_KEY = 'pm_cap_dia';   // límite diario de unidades (opcional)
 try { _tr.agente = localStorage.getItem(TR_AGENTE_KEY) || ''; } catch (e) { /* sin almacenamiento */ }
 
+// Catálogo de la toma rápida: panes + Comida del módulo Restaurante (hallacas…). Un pedido de Pan
+// también puede llevar platos de Restaurante (igual que «Pedidos → Pan»), así que se ofrecen juntos.
+function trCatalogo() { return [...(G.tiposPan || []), ...(G.tiposRestaurante || [])]; }
+
 // Último pedido (no anulado) de un cliente del maestro, para «Repetir último pedido».
 function trUltimoDe(cli) {
   if (!cli || !cli.id) return null;
@@ -47,7 +51,7 @@ function trRepetir() {
   const u = trUltimoDe(_tr.cli);
   if (!u) return;
   _tr.qty = {};
-  u.lineas.forEach(x => { if (G.tiposPan.find(t => t.id === x.pid)) _tr.qty[x.pid] = (_tr.qty[x.pid] || 0) + (Number(x.cant) || 0); });
+  u.lineas.forEach(x => { if (trCatalogo().find(t => t.id === x.pid)) _tr.qty[x.pid] = (_tr.qty[x.pid] || 0) + (Number(x.cant) || 0); });
   trRenderResumen();
   pmToast('Copié el último pedido (' + pmFmtDate(u.date) + '); ajusta lo que haga falta');
 }
@@ -83,6 +87,8 @@ function trNombreFinal() {
 
 // ── carga de datos de apoyo ─────────────────────────────────
 async function trCargarDatos() {
+  // La Comida (hallacas) vive en G.tiposRestaurante: si aún no se cargó, se trae de Supabase.
+  try { if (!(G.tiposRestaurante || []).length && typeof restCargarSb === 'function') await restCargarSb(); } catch (e) { console.warn('[tr] restaurante:', e.message); }
   try { if (!(typeof _sbCliCache !== 'undefined' && _sbCliCache)) await _sbCliCargar(); } catch (e) { console.warn('[tr] clientes:', e.message); }
   if (_tr.catPorCodigo || !pmDB.disponible()) return;
   try {
@@ -105,7 +111,7 @@ function trPanes() {
   const cmp = _tr.sort === 'name'
     ? (a, b) => a.nombre.localeCompare(b.nombre, 'es')
     : (a, b) => String(a.id).localeCompare(String(b.id), 'es', { numeric: true });
-  return (G.tiposPan || []).map(p => ({ p, cat: cat(p) }))
+  return trCatalogo().map(p => ({ p, cat: cat(p) }))
     .sort((a, b) => (a.cat.orden - b.cat.orden) || a.cat.nombre.localeCompare(b.cat.nombre, 'es') || cmp(a.p, b.p));
 }
 function trCoincide(p) {
@@ -414,7 +420,7 @@ function trRenderProd() {
 
   // cantidad: recuadro grande para el pan escogido
   const pick = trEl('tr-pick');
-  const pp = _tr.pick ? (G.tiposPan || []).find(x => x.id === _tr.pick) : null;
+  const pp = _tr.pick ? trCatalogo().find(x => x.id === _tr.pick) : null;
   if (pick) {
     pick.innerHTML = pp ? `<div style="margin:12px 0;padding:16px;border:3px solid var(--gold);border-radius:12px;display:flex;flex-direction:column;gap:12px">
       <div style="font-size:13px;color:var(--cream2)">${pmEsc(pp.id)}</div>
