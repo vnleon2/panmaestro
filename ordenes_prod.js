@@ -302,6 +302,22 @@ function _opgEstilo() {
   .opg-t td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
   .opg-t .n{text-align:right;white-space:nowrap}
   .opg-t input{width:100%;min-width:60px}
+  .opg-em{container-type:inline-size}
+  .opg-em .opg-t{min-width:0}
+  .opg-em td{vertical-align:top;overflow-wrap:break-word}
+  .opg-em .acc{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+  .opg-em .nw{white-space:nowrap}
+  @container (max-width:820px){
+    .opg-em thead{display:none}
+    .opg-em table,.opg-em tbody{display:block}
+    .opg-em tr{display:grid;grid-template-columns:28px 1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--border2)}
+    .opg-em td{display:block;border:0;padding:0;min-width:0}
+    .opg-em td.ck{grid-column:1;grid-row:1/span 4}
+    .opg-em td.ord{grid-column:2}
+    .opg-em td.can{grid-column:3;grid-row:1}
+    .opg-em td.pro,.opg-em td.fec,.opg-em td.acs{grid-column:2/span 2}
+    .opg-em .acc{justify-content:flex-start;margin-top:4px}
+  }
   .opg-err{color:var(--red);font-size:12px}
   .opg-mu{color:var(--cream2);font-size:11px}
   .opg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;margin:1px 3px 1px 0}
@@ -729,28 +745,25 @@ function opgPintarTabla() {
     .filter(o => !((document.getElementById('opg-est') || {}).value) || o.estado === document.getElementById('opg-est').value)
     .sort((a, b) => String(b.numero).localeCompare(String(a.numero)));
   if (!lst.length) { tab.innerHTML = '<div class="opg-mu">No hay órdenes en ese rango de fechas.</div>'; return; }
-  tab.innerHTML = `<div class="opg-sc"><table class="opg-t" style="min-width:980px"><thead><tr>
-    <th style="width:34px"></th><th>Orden</th><th>Producto</th><th>Programada</th><th>Terminada</th><th class="n">Unidades × peso</th><th class="n">Masa cruda (g)</th><th>Para pedidos</th><th>Documentos</th><th>Estatus</th><th></th>
+  // Cinco columnas que caben a lo ancho; en pantalla angosta cada orden se vuelve una tarjeta.
+  tab.innerHTML = `<div class="opg-em"><table class="opg-t"><thead><tr>
+    <th style="width:28px"></th><th>Orden</th><th>Producto</th><th>Fechas</th><th class="n">Cantidad</th><th></th>
   </tr></thead><tbody>${lst.map(o => {
     const docs = (_opgDocsRes[o.id] || []).slice().sort((a, b) => String(a.sufijo).localeCompare(String(b.sufijo)));
     const chips = docs.map(d => `<span class="opg-chip ${OPG_CHIP[d.tipo] || 'p'}">${pmEsc(d.tipo === 'principal' ? 'Orden' : (OPG_TITULO[d.tipo] || d.tipo))}</span>`).join('');
     const anul = o.estado === 'anulada';
+    const peds = opgPedidosTxt(o);
     return `<tr${anul ? ' style="opacity:.55"' : ''}>
-      <td><input type="checkbox" ${_opgSel.has(o.id) ? 'checked' : ''} onchange="opgToggleSel('${o.id}',this.checked)" aria-label="Seleccionar ${pmEsc(o.numero)}" style="width:auto;min-width:0"></td>
-      <td><span class="opg-num">${pmEsc(o.numero)}</span></td>
-      <td>${pmEsc(o.producto_cod)} · ${pmEsc(o.producto_nombre || '')}</td>
-      <td>${pmEsc(opgFechaTxt(o.fecha_inicio))}${anul || o.estado === 'terminada' ? '' : ` <button class="btn btn-out btn-sm" style="padding:0 6px" title="Reprogramar" aria-label="Reprogramar ${pmEsc(o.numero)}" onclick="opgReprogramar('${o.id}')">📅</button>`}</td>
-      <td>${o.fecha_terminacion ? pmEsc(opgFechaTxt(o.fecha_terminacion)) : '<span class="opg-mu">—</span>'}</td>
-      <td class="n">${opgF(o.unidades)} × ${opgF(o.peso_unidad_g)} g</td>
-      <td class="n">${opgF(o.masa_cruda_g || 0)}</td>
-      <td style="font-size:11px">${opgPedidosTxt(o)}</td>
-      <td>${chips}</td>
-      <td><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></td>
-      <td style="white-space:nowrap">
-        <button class="btn btn-out btn-sm" onclick="opgImprimirUna('${o.id}')">🖨</button>
+      <td class="ck"><input type="checkbox" ${_opgSel.has(o.id) ? 'checked' : ''} onchange="opgToggleSel('${o.id}',this.checked)" aria-label="Seleccionar ${pmEsc(o.numero)}" style="width:auto;min-width:0"></td>
+      <td class="ord"><div class="nw"><span class="opg-num">${pmEsc(o.numero)}</span></div><div style="margin-top:4px"><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></div></td>
+      <td class="pro"><div>${pmEsc(o.producto_cod)} · ${pmEsc(o.producto_nombre || '')}</div><div>${chips}</div><div style="font-size:11px">${peds}</div></td>
+      <td class="fec"><div class="nw"><span class="opg-mu">Prog.</span> ${pmEsc(opgFechaTxt(o.fecha_inicio))}${anul || o.estado === 'terminada' ? '' : ` <button class="btn btn-out btn-sm" style="padding:0 6px" title="Reprogramar" aria-label="Reprogramar ${pmEsc(o.numero)}" onclick="opgReprogramar('${o.id}')">📅</button>`}</div>${o.fecha_terminacion ? `<div class="nw"><span class="opg-mu">Term.</span> ${pmEsc(opgFechaTxt(o.fecha_terminacion))}</div>` : ''}</td>
+      <td class="n can"><div>${opgF(o.unidades)} × ${opgF(o.peso_unidad_g)} g</div><div class="opg-mu">Masa ${opgF(o.masa_cruda_g || 0)} g</div></td>
+      <td class="acs"><div class="acc">
+        <button class="btn btn-out btn-sm" title="Imprimir" aria-label="Imprimir ${pmEsc(o.numero)}" onclick="opgImprimirUna('${o.id}')">🖨</button>
         ${anul || typeof opgConsumoReal !== 'function' ? '' : `<button class="btn btn-out btn-sm" title="Materiales realmente consumidos" onclick="opgConsumoReal('${o.id}')">⚖️ Consumo</button>`}
         ${(OPG_SIGUE[o.estado] || []).map(e => `<button class="btn btn-out btn-sm" onclick="opgCambiarEstado('${o.id}','${e}')">${OPG_BTN[e](o)}</button>`).join(' ')}
-      </td></tr>`;
+      </div></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
