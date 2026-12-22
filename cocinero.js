@@ -47,10 +47,16 @@ async function cckCargar() {
     const st = CCK_ESTADOS.map(x => encodeURIComponent('"' + x + '"')).join(',');
     const sel = 'id,numero_pedido,fecha_entrega,cliente_nom,status,pedido_lineas(producto_id,cantidad)';
     const rows = await pmDB.get('pedidos', {}, `${sel}&status=in.(${st})&order=fecha_entrega.asc&limit=1000`);
+    // Las líneas guardan el id de Supabase; el catálogo de Comida se identifica por código (C001).
+    if (typeof _sbProdEnsureMap === 'function') {
+      const inv = _sbProdMapInv || {};
+      await _sbProdEnsureMap((rows || []).some(o => (o.pedido_lineas || []).some(l => !inv[l.producto_id])));
+    }
     if (req !== _cckReq) return;
+    const codDe = id => (typeof _sbProdMapInv !== 'undefined' && _sbProdMapInv && _sbProdMapInv[id]) || id;
     _cckPedidos = (rows || []).map(o => ({
       id: o.id, num: o.numero_pedido || 'sin número', cli: o.cliente_nom || '', entrega: o.fecha_entrega || '', status: o.status,
-      lineas: (o.pedido_lineas || []).filter(l => pmGetRest(l.producto_id)).map(l => ({ pid: l.producto_id, cant: Number(l.cantidad) || 0 }))
+      lineas: (o.pedido_lineas || []).map(l => ({ pid: codDe(l.producto_id), cant: Number(l.cantidad) || 0 })).filter(l => pmGetRest(l.pid))
     })).filter(o => o.lineas.length);
     _cckSel = new Set([..._cckSel].filter(id => _cckPedidos.some(o => o.id === id)));
     cckRender();
