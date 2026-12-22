@@ -306,7 +306,9 @@ async function invUbiActivar(id) {
 }
 
 // ── Transacciones: lista ────────────────────────────────────
-function invFiltro(k, v) { _inv.f[k] = v; invRender(); }
+// true mientras el año de un filtro de fecha todavía se está tecleando
+const _invFechaAMedias = (k, v) => ['desde', 'hasta', 'corte'].includes(k) && !!v && String(v) < '2000';
+function invFiltro(k, v) { if (_invFechaAMedias(k, v)) return; _inv.f[k] = v; invRender(); }
 function _invHtmlTrx() {
   const f = _inv.f;
   const bodOpts = [{ v: '', t: 'Todas' }].concat(_inv.bodegas.map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre })));
@@ -341,7 +343,7 @@ function _invHtmlTrx() {
 
 // ── Consulta de compras: listado en orden cronológico estricto ─────────────
 // Orden: fecha de la compra, luego hora en que se grabó, luego número. Se ve primero en pantalla; Imprimir es un botón aparte.
-function invCm(k, v) { _inv.cm[k] = v; invRender(); }
+function invCm(k, v) { if (_invFechaAMedias(k, v)) return; _inv.cm[k] = v; invRender(); }
 const _invMon = n => '₡' + _invN(n, 0);
 function _invHoraDoc(d) {
   if (!d.created_at) return '';
@@ -541,7 +543,7 @@ async function invAnular(id) {
 }
 
 // ── Existencias ─────────────────────────────────────────────
-function invEx(k, v) { _inv.ex[k] = v; invRender(); }
+function invEx(k, v) { if (_invFechaAMedias(k, v)) return; _inv.ex[k] = v; invRender(); }
 function _invBodSel(id, val, on) { return _invSel(id, _inv.bodegas.filter(b => _inv.modo !== 'pt' || _invTipo(b).comportamiento === 'terminados').map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre + (b.activo ? '' : ' (inactiva)') })), val, on); }
 function _invHtmlEx() {
   const e = _inv.ex, esPT = _invEsPT(e.bodega);
@@ -582,7 +584,7 @@ function _invHtmlEx() {
 }
 
 // ── Kardex ──────────────────────────────────────────────────
-function invKx(k, v) { _inv.kx[k] = v; if (k === 'bodega') _inv.kx.item = ''; invRender(); }
+function invKx(k, v) { if (_invFechaAMedias(k, v)) return; _inv.kx[k] = v; if (k === 'bodega') _inv.kx.item = ''; invRender(); }
 function _invHtmlKx() {
   const k = _inv.kx, esPT = _invEsPT(k.bodega);
   const todos = _invMovs().filter(m => m.bodega === k.bodega && m.fecha <= k.hasta);
