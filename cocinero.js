@@ -28,6 +28,13 @@ function _cckF(x) { return Number(x).toLocaleString('es-CR', { minimumFractionDi
 
 async function cckInit() { await cckCargar(); }
 
+// Abre la pantalla del cocinero con esos pedidos ya marcados (desde la hoja del cocinero HP-xxxx).
+function cckAbrirCon(ids) {
+  _cckSel = new Set(ids || []);
+  ['cck-desde', 'cck-hasta'].forEach(x => { const el = document.getElementById(x); if (el) el.value = ''; });
+  showTab('pg-cocinero');
+}
+
 async function cckCargar() {
   const req = ++_cckReq;
   const out = document.getElementById('cck-lista');

@@ -929,7 +929,7 @@ function _hjpHojaHTML(plan) {
   // Las páginas de cada lote se llaman «Tarjeta de producción de lote» y llevan como referencia el número de la hoja (HP-xxxx).
   const tituloRec = (g, gramos, lote) => /^LOTE /.test(lote || '')
     ? encabezado('TARJETA DE PRODUCCIÓN DE LOTE', 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha)
-    : encabezado('HOJA DEL PANADERO' + (lote ? ' · ' + lote : ''), 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha);
+    : encabezado(_hjpNombreHoja().toUpperCase() + (lote ? ' · ' + lote : ''), 'Receta ' + g.recCode + ' · ' + opgF(gramos) + ' g', fecha);
 
   // Página 1: qué se produce, agrupado por receta
   const filasProd = plan.grupos.map(g => {
@@ -938,7 +938,7 @@ function _hjpHojaHTML(plan) {
       <tr class="tot"><td>Masa de la receta (${opgF(g.unidades)} uds)</td><td class="n"></td><td class="n"></td><td class="n">${opgF(g.masaVendidaG)}</td></tr>`;
   }).join('');
   const resumen = `<section class="hjp-rec">
-    ${encabezado('HOJA DEL PANADERO', fecha)}
+    ${encabezado(_hjpNombreHoja().toUpperCase(), fecha)}
     <div class="hjp-h3">QUÉ SE PRODUCE</div>
     <table class="hjp-t"><thead><tr><th>Pan</th><th class="n">Unidades</th><th class="n">Peso (g)</th><th class="n">Masa (g)</th></tr></thead><tbody>${filasProd}</tbody></table>
     <div class="hjp-h3">MASA A MEZCLAR POR RECETA (incluye la merma estándar)</div>
@@ -1023,7 +1023,7 @@ function _hjpMaterialesHTML(plan, encabezado, fecha) {
   if (!mats.length && !levains.length) return '';
   const total = mats.reduce((a, x) => a + x.g, 0);
   return `<section class="hjp-rec">
-    ${encabezado('HOJA DEL PANADERO · MATERIALES', 'Pedido al almacén', fecha)}
+    ${encabezado(_hjpNombreHoja().toUpperCase() + ' · MATERIALES', 'Pedido al almacén', fecha)}
     <div class="hjp-h3">MATERIALES PARA TODA ESTA HOJA · CADA INGREDIENTE UNA SOLA VEZ</div>
     <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla está en las páginas siguientes y la de cada lote, en su tarjeta de producción de lote.</div>
     <table class="hjp-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
@@ -1048,7 +1048,7 @@ function _hjpLevainPaginasHTML(plan, encabezado, fecha) {
   return hjpLevainsRequeridos(plan).map(lv => {
     const filas = lv.lineas.map(l => `<tr><td>${pmEsc(l.ingrediente)}</td><td class="n">${opgF(l.g)} g</td><td class="ck"></td></tr>`).join('');
     return `<section class="hjp-rec">
-    ${encabezado('HOJA DEL PANADERO · LEVAIN', 'Levain a preparar', fecha)}
+    ${encabezado(_hjpNombreHoja().toUpperCase() + ' · LEVAIN', 'Levain a preparar', fecha)}
     <div class="hjp-lvx">PARA COMPLETAR ESTA HOJA DE MANUFACTURA TIENE QUE PREPARAR:</div>
     <div class="hjp-lvb">LEVAIN ${pmEsc(lv.nombre)}</div>
     <div class="hjp-lvb">CANTIDAD TOTAL: ${opgF(lv.totalG)} g</div>
@@ -1083,7 +1083,7 @@ function _hjpLotesHTML(g, tituloRec) {
     return `<section class="hjp-rec">
     ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n + (e.aprobado ? '' : ' · SIN VISTO BUENO'))}
     <div class="hjp-meta" style="grid-template-columns:repeat(5,1fr)">
-      <div><small>Referencia</small><b>Hoja del panadero ${pmEsc(_hjpNube.numero || '—')} · Lote ${i + 1} de ${n}${e.aprobado ? '' : ' · sin visto bueno'}</b></div>
+      <div><small>Referencia</small><b>${_hjpNombreHoja()} ${pmEsc(_hjpNube.numero || '—')} · Lote ${i + 1} de ${n}${e.aprobado ? '' : ' · sin visto bueno'}</b></div>
       <div><small>Receta</small><b>${pmEsc(g.recNombre)}</b></div>
       <div><small>Masa a mezclar de este lote</small><b>${opgF(x)} g · ${_hjpKg(x)}</b></div>
       <div><small>Harina del lote (con la del levain)</small><b>${opgF(inf.harinaG)} g</b></div>
@@ -1259,6 +1259,7 @@ function hjpPintarLista() {
       <button class="btn btn-out btn-sm" onclick="hjpLimpiar()">Limpiar lista</button>
       <span style="flex:1"></span>
       ${_hjpSim ? '' : '<button class="btn btn-out btn-sm" onclick="hjpAOrdenes()">🧾 Generar órdenes con esta lista</button>'}
+      ${!_hjpSim && _hjpEsCocina(_hjpFilas) ? '<button class="btn btn-out btn-sm" onclick="hjpVerComanda()">🍽️ Comanda del cocinero (hojas, pabilo y clientes)</button>' : ''}
       <button class="btn btn-out btn-sm" onclick="hjpImprimirSolicitud()">🖨 Solicitud a bodega</button>
       <button class="btn btn-out btn-sm" onclick="hjpImprimirTarjetas()">🖨 Tarjetas de lote</button>
       <button class="btn btn-gold btn-sm" onclick="hjpImprimir()">🖨 Imprimir / guardar PDF</button>
@@ -1577,9 +1578,8 @@ async function hjpInit() {
   if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }   // no perder lo último que se tecleó
   const entraSim = _hjpSimPend; _hjpSimPend = false;
   _hjpSim = entraSim ? { nombre: '' } : null;
-  const tit = document.querySelector('#pg-hoja .pg-title');
-  if (tit) tit.textContent = entraSim ? '🧪 Simular hoja del panadero' : '📋 Hoja del panadero';
   _hjpVista = 'lista';
+  _hjpPintarTitulo();
   _hjpNube.id = null; _hjpNube.rev = null; _hjpNube.numero = null;
   if (entraSim) {   // simulación en memoria: retoma la que había o abre una en blanco
     _hjpSimCargar(_hjpSimMem);
@@ -1601,7 +1601,7 @@ function _hjpResumenHoja(r) {
   const cods = [...new Set(filas.map(f => { const it = items.find(x => x.key === f.key); return it ? it.cod : null; }).filter(Boolean))];
   const lotes = (r.lotes && typeof r.lotes === 'object') ? r.lotes : {};
   const ops = Object.keys(lotes).reduce((a, k) => a + ((lotes[k] && lotes[k].ops) ? lotes[k].ops.length : 0), 0);
-  return { nPanes: filas.length, cods, ops };
+  return { nPanes: filas.length, cods, ops, cocina: _hjpEsCocina(filas) };
 }
 
 let _hjpIdx = [];                                   // hojas traídas de la base (se filtran en pantalla)
@@ -1612,6 +1612,7 @@ async function hjpPintarIndice() {
   if (!el) return;
   if (res) res.innerHTML = '';
   _hjpVista = 'lista';
+  _hjpPintarTitulo();
   if (!pmfEstado('hjp').estado) pmfEstado('hjp').estado = 'activa';   // por defecto: solo las vigentes
   if (!pmDB.disponible() || !_hjpNube.ok) {
     el.innerHTML = '<div class="hjp-mu">Hace falta conexión con Supabase para ver y emitir hojas del panadero.</div>';
@@ -1649,8 +1650,8 @@ function _hjpRenderIndice() {
       : !x.nPanes ? '<span class="hjp-mu">En blanco</span>' : x.ops ? '<span class="hjp-ok">✅ ' + x.ops + ' OP emitida' + (x.ops > 1 ? 's' : '') + '</span>' : 'En preparación';
     const id = pmEsc(r.id);
     return `<tr ${anul ? 'style="opacity:.6"' : `style="cursor:pointer" onclick="hjpAbrirHoja('${id}')"`}>
-      <td><b ${anul ? 'style="text-decoration:line-through"' : ''}>${pmEsc(r.numero || '—')}</b></td><td>${pmEsc(opgFechaTxt(r.fecha))}</td>
-      <td>${x.nPanes ? x.nPanes + ' pan' + (x.nPanes > 1 ? 'es' : '') + ' · <span class="hjp-mu">' + pmEsc(x.cods.join(', ')) + '</span>' : '—'}</td>
+      <td><b ${anul ? 'style="text-decoration:line-through"' : ''}>${pmEsc(r.numero || '—')}</b>${x.cocina ? ' <span class="hjp-mu">🍽️ Cocinero</span>' : ''}</td><td>${pmEsc(opgFechaTxt(r.fecha))}</td>
+      <td>${x.nPanes ? x.nPanes + (x.cocina ? ' plato' + (x.nPanes > 1 ? 's' : '') : ' pan' + (x.nPanes > 1 ? 'es' : '')) + ' · <span class="hjp-mu">' + pmEsc(x.cods.join(', ')) + '</span>' : '—'}</td>
       <td>${estado}</td>
       <td style="text-align:right;white-space:nowrap">${anul ? '' : `<button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAbrirHoja('${id}')">Abrir</button> <button class="btn btn-out btn-sm" onclick="event.stopPropagation();hjpAnular('${id}')">Anular</button>`}</td></tr>`;
   }).join('');
@@ -1694,6 +1695,7 @@ async function hjpAbrirHoja(id) {
 }
 async function _hjpEntrarHoja() {
   _hjpVista = 'hoja'; _hjpPlan = null;
+  _hjpPintarTitulo();
   Object.keys(_hjpSincHechas).forEach(k => delete _hjpSincHechas[k]);
   if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache) {
     try { await _sbCosteoCargar(); } catch (e) { console.warn('[hjpInit]', e.message); }
@@ -1729,17 +1731,39 @@ async function hjpNuevaHoja() {
   pmToast('✓ Hoja ' + hoja.numero + ' emitida (en blanco)');
   await _hjpEntrarHoja();
 }
+// ── Hoja del cocinero: la que solo lleva Comida (restaurante). Es la misma hoja (número, lotes, OP), con su propio título.
+function _hjpEsCocina(filas) {
+  const con = (filas || []).filter(f => f && f.key);
+  return con.length > 0 && con.every(f => String(f.key).startsWith('C:'));
+}
+const _hjpNombreHoja = () => _hjpEsCocina(_hjpFilas) ? 'Hoja del cocinero' : 'Hoja del panadero';
+function _hjpPintarTitulo() {
+  const tit = document.querySelector('#pg-hoja .pg-title');
+  if (tit) tit.textContent = _hjpSim ? '🧪 Simular hoja del panadero' : (_hjpVista === 'hoja' && _hjpEsCocina(_hjpFilas) ? '🍽️ Hoja del cocinero' : '📋 Hoja del panadero');
+}
+// Desde la hoja: la comanda del cocinero (gramos, hojas, pabilo y reparto por cliente) con esos mismos pedidos ya marcados.
+function hjpVerComanda() {
+  const ids = [];
+  _hjpFilas.forEach(f => (f.ped || []).forEach(p => { if (String(p.id).charAt(0) === 'P') ids.push(String(p.id).slice(1)); }));
+  cckAbrirCon(ids);
+}
 // Desde «Pedidos por producir»: emite la hoja ya con los panes y unidades de los pedidos marcados y la deja abierta.
 // filas: [{ key, uds, ped:[{id,num,uds}] }]  (el peso queda vacío = el del maestro; ped = pedidos de origen, para ligar las OP a los pedidos). Devuelve el número de la hoja o null.
 let _hjpAbrirPendiente = null;
-async function hjpEmitirDesdeListado(filas) {
+// comida (opcional): filas de restaurante, que salen en una hoja aparte (la del cocinero). Devuelve { panadero, cocinero } o null.
+async function hjpEmitirDesdeListado(filas, comida) {
   if (_hjpOcupado) return null;
-  if (!filas || !filas.length) { pmToast('No hay panes que pasar a la hoja', 'err'); return null; }
-  const hoja = await _hjpCrearHoja(filas.map(f => ({ key: String(f.key), uds: f.uds, peso: '', ped: f.ped || [] })));
-  if (!hoja) return null;
-  _hjpAbrirPendiente = hoja;
+  const limpiar = l => (l || []).map(f => ({ key: String(f.key), uds: f.uds, peso: '', ped: f.ped || [] }));
+  const pan = limpiar(filas), coc = limpiar(comida);
+  if (!pan.length && !coc.length) { pmToast('No hay productos que pasar a la hoja', 'err'); return null; }
+  const hPan = pan.length ? await _hjpCrearHoja(pan) : null;
+  if (pan.length && !hPan) return null;
+  const hCoc = coc.length ? await _hjpCrearHoja(coc) : null;
+  const abrir = hPan || hCoc;
+  if (!abrir) return null;
+  _hjpAbrirPendiente = abrir;
   showTab('pg-hoja');   // hjpInit abre la hoja pendiente en vez de la lista
-  return hoja.numero || null;
+  return { panadero: hPan ? hPan.numero : null, cocinero: hCoc ? hCoc.numero : null };
 }
 async function hjpVolverLista() {
   if (_hjpNube.timer) { clearTimeout(_hjpNube.timer); _hjpNube.timer = null; await _hjpSubir(); }
@@ -1805,7 +1829,7 @@ function hjpImprimir() {
   const plan = _hjpPlan || hjpCalcular();
   if (!plan.grupos.length) { pmToast('Elegí un pan y las unidades', 'err'); return; }
   // El navegador propone el título de la ventana como nombre del archivo PDF: «Hoja de panadero Receta R-0001 10000 g»
-  const nombre = 'Hoja de panadero ' + plan.grupos.map(g => 'Receta ' + g.recCode + ' ' + Math.round(g.masaMezclarG) + ' g').join(' + ');
+  const nombre = (_hjpEsCocina(_hjpFilas) ? 'Hoja de cocinero ' : 'Hoja de panadero ') + plan.grupos.map(g => 'Receta ' + g.recCode + ' ' + Math.round(g.masaMezclarG) + ' g').join(' + ');
   const w = window.open('', '_blank', 'width=900,height=1000');
   if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${pmEsc(nombre)}</title>
@@ -1903,7 +1927,7 @@ function hjpImprimirSolicitud() {
   const fecha = opgFechaTxt(_hjpFecha || pmHoy());
   const total = mats.reduce((a, x) => a + x.g, 0);
   const cuerpo = `<section class="pz-tj">${_hjpHdPiso('SOLICITUD A BODEGA', fecha)}
-    <div class="pz-nota">Hoja del panadero <b>${pmEsc(_hjpNube.numero || '—')}</b> · ${pmEsc(fecha)} · Producción: ${plan.grupos.map(g => pmEsc(g.recCode + ' ' + g.recNombre)).join(' · ')}</div>
+    <div class="pz-nota">${_hjpNombreHoja()} <b>${pmEsc(_hjpNube.numero || '—')}</b> · ${pmEsc(fecha)} · Producción: ${plan.grupos.map(g => pmEsc(g.recCode + ' ' + g.recNombre)).join(' · ')}</div>
     <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
       ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`).join('')}
       ${levains.map(lv => `<tr><td>LEVAIN ${pmEsc(lv.nombre)} <small>(ya preparado)</small></td><td class="n">${opgF(lv.totalG)}</td><td class="ck"></td></tr>`).join('')}
