@@ -921,6 +921,37 @@ function _hjpDocsHTML(docs) {
   return (docs || []).map(doc => _hjpDocHTML(doc, docs)).join('');
 }
 
+// Hojas viejas guardaron el pedido sin el nombre del cliente: se busca en la base al abrirlas.
+async function _hjpCompletarClientes() {
+  const faltan = [];
+  _hjpFilas.forEach(f => (f.ped || []).forEach(p => { if (!p.cliente && String(p.id).charAt(0) === 'P') faltan.push(p); }));
+  if (!faltan.length || !pmDB.disponible()) return;
+  try {
+    const ids = [...new Set(faltan.map(p => String(p.id).slice(1)))];
+    const r = await pmDB.get('pedidos', {}, 'id,cliente_nom&id=in.(' + ids.join(',') + ')');
+    const nom = {}; (r || []).forEach(x => { nom['P' + x.id] = x.cliente_nom; });
+    faltan.forEach(p => { if (nom[p.id]) p.cliente = nom[p.id]; });
+  } catch (e) { console.warn('[hjpCompletarClientes]', e.message); }
+}
+// Al pie de la primera página: para quién es cada pan. Lo que no viene de un pedido se dice aparte.
+function _hjpClientesHTML() {
+  const items = _exItems();
+  if (!_hjpFilas.some(f => (f.ped || []).length)) return '';
+  const filas = _hjpFilas.filter(f => f.key && parseFloat(f.uds) > 0).map(f => {
+    const it = items.find(x => x.key === f.key);
+    const pan = it ? it.cod + ' · ' + it.nombre + ' ' + opgF(parseFloat(f.peso) > 0 ? parseFloat(f.peso) : _exPesoDefecto(it)) + ' g' : f.key;
+    let resto = parseFloat(f.uds);
+    const lineas = (f.ped || []).map(p => {
+      const u = Math.min(Number(p.uds) || 0, resto); resto = opgR2(resto - u);
+      return u > 0 ? `<tr><td>${pmEsc(p.cliente || '—')}</td><td>${pmEsc(p.num || '')}</td><td class="n">${opgF(u)}</td></tr>` : '';
+    }).join('');
+    const libre = resto > 0 ? `<tr><td>Sin pedido</td><td></td><td class="n">${opgF(resto)}</td></tr>` : '';
+    return `<tr class="sub"><td colspan="3">${pmEsc(pan)}</td></tr>${lineas}${libre}`;
+  }).join('');
+  return `<div class="hjp-h3">PARA QUIÉN SON</div>
+    <table class="hjp-t"><thead><tr><th>Cliente</th><th>Pedido</th><th class="n">Unidades</th></tr></thead><tbody>${filas}</tbody></table>`;
+}
+
 function _hjpHojaHTML(plan) {
   const fecha = opgFechaTxt(_hjpFecha || pmHoy());
   const encabezado = (sub, num, fechaIzq) => `<div class="hjp-hd"><div><div class="a">PanMaestro</div><div class="b">San Joaquín de Flores, Heredia${fechaIzq ? ' · ' + pmEsc(fechaIzq) : ''}</div></div>
@@ -950,6 +981,7 @@ function _hjpHojaHTML(plan) {
         return `<tr><td>${pmEsc(g.recCode)} · ${pmEsc(g.recNombre)}</td><td class="n">${opgF(g.masaVendidaG)}</td><td class="n">${g.mermaPct > 0 ? opgF(g.mermaPct) + ' %' : '—'}</td><td class="n"><b>${opgF(g.masaMezclarG)} g</b> (${_hjpKg(g.masaMezclarG)})${nota}</td><td>${g.fuente ? '<span class="ref">con ' + pmEsc(g.fuente.rec) + '</span>' : lotesTxt}</td></tr>`;
       }).join('')}
     </tbody></table>
+    ${_hjpClientesHTML()}
   </section>`;
 
   // Una página por receta: primer nivel y, debajo, cada subreceta con su 100 %
@@ -1700,6 +1732,7 @@ async function _hjpEntrarHoja() {
   if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache) {
     try { await _sbCosteoCargar(); } catch (e) { console.warn('[hjpInit]', e.message); }
   }
+  await _hjpCompletarClientes();
   hjpPintarLista();
   hjpPintarRes();
   window.scrollTo(0, 0);

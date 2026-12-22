@@ -198,9 +198,15 @@ function lppInfo(cod) {
   return { nombre: item.nombre, peso: _exPesoDefecto(item), recCode: r ? r.code : '', recNombre: r ? r.name : '' };
 }
 
-function lppArmar(soloIds) {
+// soloPendiente: para generar la hoja. Lo que ya está en una OP (emitida o terminada) no vuelve a salir.
+function lppSoloPendiente(cob) {
+  const m = {};
+  Object.keys(cob || {}).forEach(k => { m[k] = { term: (cob[k].term || 0) + (cob[k].act || 0), act: 0, ops: [] }; });
+  return m;
+}
+function lppArmar(soloIds, soloPendiente) {
   if (!_lppDatos) return null;
-  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null, _lppDatos.cob);
+  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null, soloPendiente ? lppSoloPendiente(_lppDatos.cob) : _lppDatos.cob);
 }
 
 // Pedidos únicos (un pedido puede pedir varios panes) con sus unidades totales, por fecha de entrega y número
@@ -309,8 +315,8 @@ function lppMarcarTodos(on) {
 }
 async function lppGenerarHoja() {
   if (!_lppSel.size) { pmToast('Marca al menos un pedido', 'err'); return; }
-  const R = lppArmar(new Set(_lppSel));
-  if (!R || !R.panes.length) { pmToast('Los pedidos marcados no tienen panes', 'err'); return; }
+  const R = lppArmar(new Set(_lppSel), true);
+  if (!R || !R.panes.length) { pmToast('Los pedidos marcados no tienen nada pendiente: ya está todo en órdenes de producción', 'err', 7000); return; }
   const items = _exItems();
   // La Comida (restaurante) no va en la hoja del panadero: sale en su propia hoja, la del cocinero.
   const filas = [], comida = [], sinItem = [], sinRec = [];
@@ -318,7 +324,7 @@ async function lppGenerarHoja() {
     const it = items.find(i => String(i.cod).toUpperCase() === String(g.cod).toUpperCase());
     if (!it) { sinItem.push(g.cod); return; }
     if (!g.recCode) sinRec.push(g.cod);
-    (it.tipo === 'restaurante' ? comida : filas).push({ key: it.key, uds: Math.round(g.uds * 100) / 100, ped: g.pedidos.map(p => ({ id: p.id, num: p.num, uds: p.uds })) });
+    (it.tipo === 'restaurante' ? comida : filas).push({ key: it.key, uds: Math.round(g.uds * 100) / 100, ped: g.pedidos.map(p => ({ id: p.id, num: p.num, cliente: p.cliente, uds: p.uds })) });
   });
   if (!filas.length && !comida.length) { pmToast('Ningún producto marcado se encuentra en el catálogo de la hoja', 'err'); return; }
   const btn = document.getElementById('lpp-btn-hoja');
