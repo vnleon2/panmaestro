@@ -391,3 +391,10 @@ document.addEventListener('click', (e) => {
     if (document.body) iniciar(); else document.addEventListener('DOMContentLoaded', iniciar);
   }
 })();
+
+// ── Fechas: un clic en cualquier parte del campo abre el calendario (no solo en el iconito) ──
+document.addEventListener('click', e => {
+  const c = e.target;
+  if (!c || c.tagName !== 'INPUT' || c.type !== 'date' || c.disabled || c.readOnly || typeof c.showPicker !== 'function') return;
+  try { c.showPicker(); } catch (er) { /* el navegador no lo permite: queda el comportamiento normal */ }
+});
