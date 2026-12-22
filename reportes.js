@@ -208,9 +208,7 @@ async function _pmPedidosPagadosDelMes(tipo, mes) {
       let total = 0;
       try {
         const lins = await pmDB.get('pedido_lineas', { pedido_id: sb.id }, '*');
-        total = (lins||[]).reduce((s,l) => s + (parseFloat(l.precio_applied)||0) * (l.cantidad||1), 0);
-        // Pedidos comerciales: el envío (y el IVA, si aplica) también se cobra.
-        total = pmTotalDesde(total, Number(sb.envio_monto) > 0 ? Number(sb.envio_monto) : 0);
+        total = await _repMontoLineas(sb, lins);
       } catch(e) { console.warn('[pmDB] lineas de pedido', sb.id, e.message); }
       out.push({ _sbId: sb.id, date: sb.fecha, cli: sb.cliente_nom, status: sb.status, total, refId: null });
       vistos.add(sb.id);
@@ -291,7 +289,7 @@ async function repContable(mes) {
             montoPed = parseFloat(ped.total) || montoVen;
           } else {
             const lins = await pmDB.get('pedido_lineas', { pedido_id: ped.id }, '*');
-            montoPed = (lins||[]).reduce((s,l) => s + (parseFloat(l.precio_applied)||0) * (l.cantidad||1), 0);
+            montoPed = await _repMontoLineas(ped, lins);
           }
         }
       } catch(e) { console.warn('[repContable] no se pudo cargar pedido', v.pedido_id, e.message); }
@@ -463,7 +461,7 @@ async function contableRecalcularTodo(mes) {
         montoPed = parseFloat(ped.total) || 0;
       } else {
         const lins = await pmDB.get('pedido_lineas', { pedido_id: ped.id }, '*');
-        montoPed = (lins||[]).reduce((s,l) => s + (parseFloat(l.precio_applied)||0) * (l.cantidad||1), 0);
+        montoPed = await _repMontoLineas(ped, lins);
       }
 
       if (Math.abs(montoPed - (parseFloat(v.total)||0)) > 1) {
@@ -1967,4 +1965,12 @@ async function repNoPagados() {
     </div>
     ${secciones}
   </div>`;
+}
+
+// Monto a cobrar de un pedido de pan/galletas leído de la base: líneas + envío − notas de crédito vigentes.
+async function _repMontoLineas(ped, lins) {
+  const sub = (lins || []).reduce((s, l) => s + (parseFloat(l.precio_applied) || 0) * (l.cantidad || 1), 0);
+  const ncs = (await pmDB.get('nota_credito_pedido', { pedido_id: ped.id })) || [];
+  const nc = ncs.filter(n => n.estado !== 'anulada').reduce((s, n) => s + (Number(n.monto) || 0), 0);
+  return Math.max(0, pmTotalDesde(sub, Number(ped.envio_monto) > 0 ? Number(ped.envio_monto) : 0) - nc);
 }

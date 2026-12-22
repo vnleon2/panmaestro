@@ -77,7 +77,7 @@ async function _emCargar() {
           if (i >= 0) arr[i] = nuevo; else arr.push(nuevo);
         }
         cfg.setArr(arr);
-        if (_em.kind === 'com' && typeof pcCargarNcs === 'function') await pcCargarNcs(sbRows.map(s => s.id));   // notas de crédito de estos pedidos
+        if (typeof pcCargarNcs === 'function') await pcCargarNcs(sbRows.map(s => s.id));   // notas de crédito de estos pedidos
         pmSave(cfg.saveKey || 'pedidos');
       } catch (e) {
         console.warn('[emision] carga:', e.message);
@@ -122,7 +122,7 @@ function _emDetalleHtml(p) {
   const kind = _em.kind, cfg = PV_CFG[kind];
   const sub = cfg.subtotal(p), envio = pmEnvioCom(p), iva = pmIvaDesde(sub, envio), tot = cfg.total(p);
   const ncsV = (p.ncs || []).filter(n => n.estado !== 'anulada'), ncsA = (p.ncs || []).filter(n => n.estado === 'anulada');
-  const ncMonto = kind === 'com' ? pmNcMonto(p) : 0, bruto = kind === 'com' ? pmTotalComBruto(p) : tot;
+  const ncMonto = pmNcMonto(p), bruto = pmTotalBrutoDe(kind, p);
   const lineas = (p.lineas || []).map(l => {
     const pr = _emPrecio(kind, l), cant = l.cant || 1;
     return `<tr style="border-bottom:1px solid var(--border)">
@@ -195,7 +195,7 @@ async function emisionRender() {
         <div style="font-size:12px;margin-top:3px;line-height:1.4">${prods}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
-        ${kind === 'com' && pmNcMonto(p) > 0 ? `<div style="font-family:'DM Mono',monospace;font-size:11px;color:var(--cream2);text-decoration:line-through">${pmMoney(pmTotalComBruto(p))}</div><div style="font-size:10px;color:var(--red)">↩️ ${(p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ')}</div>` : ''}
+        ${pmNcMonto(p) > 0 ? `<div style="font-family:'DM Mono',monospace;font-size:11px;color:var(--cream2);text-decoration:line-through">${pmMoney(pmTotalBrutoDe(kind, p))}</div><div style="font-size:10px;color:var(--red)">↩️ ${(p.ncs || []).filter(n => n.estado !== 'anulada').map(n => pmEsc(n.numero)).join(', ')}</div>` : ''}
         <div style="font-family:'DM Mono',monospace;font-weight:900;color:var(--gold)">${pmMoney(cfg.total(p))}</div>
         <div style="font-size:11px;color:${activo ? 'var(--gold)' : 'var(--cream2)'};margin-top:3px">${activo ? '▼ Seleccionado' : 'Seleccionar ›'}</div>
       </div>
@@ -254,7 +254,7 @@ async function _emAsegurarFactura(p, kind) {
   }
   try {
     if (!p.numFac) {
-      const total = (kind === 'com') ? pmTotalComBruto(p) : PV_CFG[kind].total(p);
+      const total = pmTotalBrutoDe(kind, p);   // la factura no cambia con las notas de crédito
       let r = await pmDB.rpc('emitir_factura', { p_tipo: c.tipo, p_pedido: p._sbId, p_cliente: p.cliNom || p.cli || '', p_total: total || 0 });
       if (Array.isArray(r)) r = r[0];
       if (!r || !r.numero_tipo) throw new Error('la base no devolvió el número');
@@ -300,7 +300,7 @@ function _emPagina(p, kind, tipo) {
     pie = ((envio || iva) ? fila('Subtotal productos', sub) : '')
       + (envio ? fila('Envío' + (p.envioNota ? ' (' + pmEsc(p.envioNota) + ')' : ''), envio) : '')
       + (iva ? fila('IVA ' + pmIvaPct() + '%', iva) : '')
-      + `<tr class="total-row"><td colspan="3">Total</td><td class="r">${num(kind === 'com' ? pmTotalComBruto(p) : cfg.total(p))}</td></tr>`;
+      + `<tr class="total-row"><td colspan="3">Total</td><td class="r">${num(pmTotalBrutoDe(kind, p))}</td></tr>`;
   }
   const meta = (t, v) => v ? `<div class="meta-item"><label>${t}</label><div class="val">${v}</div></div>` : '';
   return `<div class="page">

@@ -75,6 +75,7 @@ function rcbCobrado(recibos) {
 // Saldo de un pedido local: total − recibos vigentes (nunca negativo).
 async function rcbSaldoDe(tipo, p) {
   const t = RCB_TIPOS[tipo];
+  if (p._sbId && typeof pcCargarNcs === 'function') await pcCargarNcs([p._sbId]);   // el total va neto de notas de crédito
   const total = Math.round(t.total(p));
   const cobrado = rcbCobrado(await rcbDePedido(p._sbId));
   return { total, cobrado, saldo: Math.max(0, Math.round((total - cobrado) * 100) / 100) };

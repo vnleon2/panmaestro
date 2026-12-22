@@ -809,11 +809,22 @@ function pmSubtotalPan(ped) {
 function pmSubtotalGall(ped) {
   return (ped.lineas||[]).reduce((s,l) => s + pmPrecioLineaGall(l) * (l.cant||1), 0);
 }
-function pmTotalPan(ped) {
+// Total FACTURADO (sin notas de crédito) y total a cobrar (facturado − notas de crédito financieras vigentes),
+// igual que en comerciales (22 dic 2026: la nota de crédito también vale en pan y galletas).
+function pmTotalPanBruto(ped) {
   return pmTotalDesde(pmSubtotalPan(ped), pmEnvioCom(ped));
 }
-function pmTotalGall(ped) {
+function pmTotalGallBruto(ped) {
   return pmTotalDesde(pmSubtotalGall(ped), pmEnvioCom(ped));
+}
+function pmTotalPan(ped) {
+  return Math.max(0, pmTotalPanBruto(ped) - pmNcMonto(ped));
+}
+function pmTotalGall(ped) {
+  return Math.max(0, pmTotalGallBruto(ped) - pmNcMonto(ped));
+}
+function pmTotalBrutoDe(kind, ped) {
+  return kind === 'pan' ? pmTotalPanBruto(ped) : kind === 'galleta' ? pmTotalGallBruto(ped) : pmTotalComBruto(ped);
 }
 
 // ── Pedido comercial: subtotal + envío + IVA = total a cobrar (11 nov 2026) ──
@@ -841,7 +852,7 @@ function pmIvaCom(ped) {
   return pmIvaDesde(pmSubtotalCom(ped), pmEnvioCom(ped));
 }
 // Total a cobrar del pedido comercial (productos + envío + IVA).
-// Notas de crédito vigentes de un pedido comercial facturado y no pagado (ped.ncs, tabla
+// Notas de crédito vigentes de un pedido (pan, galletas o comercial) facturado y no pagado (ped.ncs, tabla
 // nota_credito_pedido): bajan lo que falta por cobrar sin tocar las líneas ni la factura.
 function pmNcMonto(ped) {
   return Math.round(((ped && ped.ncs) || []).filter(n => n.estado !== 'anulada').reduce((s, n) => s + (Number(n.monto) || 0), 0) * 100) / 100;
