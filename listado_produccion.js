@@ -148,6 +148,7 @@ async function lppCargar() {
     if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache && typeof _sbCosteoCargar === 'function') {
       try { await _sbCosteoCargar(); } catch (e) { console.warn('[lppCargar]', e.message); }
     }
+    if (typeof restCargarSb === 'function' && !(G.tiposRestaurante || []).length) { try { await restCargarSb(); } catch (e) { console.warn('[lppCargar] restaurante', e.message); } }
     // el primer estado del flujo (orden 1) es el de "pedido por producir"
     try {
       const es = await pmDB.get('estados_pedido', {}, 'nombre,orden&order=orden.asc&limit=1');
@@ -311,23 +312,29 @@ async function lppGenerarHoja() {
   const R = lppArmar(new Set(_lppSel));
   if (!R || !R.panes.length) { pmToast('Los pedidos marcados no tienen panes', 'err'); return; }
   const items = _exItems();
-  const filas = [], sinItem = [], sinRec = [];
+  // La Comida (restaurante) no va en la hoja del panadero: sale en su propia hoja, la del cocinero.
+  const filas = [], comida = [], sinItem = [], sinRec = [];
   R.panes.forEach(g => {
     const it = items.find(i => String(i.cod).toUpperCase() === String(g.cod).toUpperCase());
     if (!it) { sinItem.push(g.cod); return; }
     if (!g.recCode) sinRec.push(g.cod);
-    filas.push({ key: it.key, uds: Math.round(g.uds * 100) / 100, ped: g.pedidos.map(p => ({ id: p.id, num: p.num, uds: p.uds })) });
+    (it.tipo === 'restaurante' ? comida : filas).push({ key: it.key, uds: Math.round(g.uds * 100) / 100, ped: g.pedidos.map(p => ({ id: p.id, num: p.num, uds: p.uds })) });
   });
-  if (!filas.length) { pmToast('Ningún pan marcado se encuentra en el catálogo de la hoja', 'err'); return; }
+  if (!filas.length && !comida.length) { pmToast('Ningún producto marcado se encuentra en el catálogo de la hoja', 'err'); return; }
   const btn = document.getElementById('lpp-btn-hoja');
-  if (btn) { btn.disabled = true; btn.textContent = 'Emitiendo la hoja…'; }
-  const num = await hjpEmitirDesdeListado(filas);
-  if (!num && btn) { btn.disabled = false; btn.textContent = '📋 Generar hoja del panadero (' + _lppSel.size + ')'; }
-  if (num) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Emitiendo…'; }
+  const res = await hjpEmitirDesdeListado(filas, comida);
+  if (!res && btn) { btn.disabled = false; btn.textContent = '📋 Generar hoja del panadero (' + _lppSel.size + ')'; }
+  if (res) {
     _lppSel = new Set();
-    pmToast(`✓ Hoja ${num} emitida con ${filas.length} pan${filas.length === 1 ? '' : 'es'}` +
+    const partes = [];
+    if (res.panadero) partes.push(`Hoja del panadero ${res.panadero} (${filas.length} producto${filas.length === 1 ? '' : 's'})`);
+    if (res.cocinero) partes.push(`Hoja del cocinero ${res.cocinero} (${comida.length} plato${comida.length === 1 ? '' : 's'})`);
+    const falta = comida.length && !res.cocinero;
+    pmToast('✓ ' + partes.join(' y ') +
+      (falta ? ' — no se pudo emitir la del cocinero: marca de nuevo los pedidos con comida' : '') +
       (sinRec.length ? ` — sin receta ligada: ${sinRec.join(', ')}` : '') + (sinItem.length ? ` — no se pasaron (no están en el catálogo): ${sinItem.join(', ')}` : ''),
-      sinRec.length || sinItem.length ? 'err' : 'ok', sinRec.length || sinItem.length ? 9000 : 4000);
+      sinRec.length || sinItem.length || falta ? 'err' : 'ok', sinRec.length || sinItem.length || falta ? 9000 : 6000);
   }
 }
 
