@@ -128,8 +128,10 @@ function pvTarjeta(kind, id) {
     if (pmIvaCom(p)) totHtml += fil('IVA ' + pmIvaPct() + '%', pmIvaCom(p));
     if (pmNcMonto(p)) totHtml += fil('Notas de crédito', -pmNcMonto(p));
   } else {
-    const extra = Math.round((tot - sub) * 100) / 100;
-    if (Math.abs(extra) > 0.5) { totHtml += fil('Productos', sub); totHtml += fil('Envío y otros', extra); }
+    const nc = pmNcMonto(p), extra = Math.round((pmTotalBrutoDe(kind, p) - sub) * 100) / 100;
+    if (Math.abs(extra) > 0.5 || nc) totHtml += fil('Productos', sub);
+    if (Math.abs(extra) > 0.5) totHtml += fil('Envío y otros', extra);
+    if (nc) totHtml += fil('Notas de crédito', -nc);
   }
   totHtml += fil('Total', tot, true);
 
@@ -158,7 +160,7 @@ function pvTarjeta(kind, id) {
       b('btn-gold', 'imprimir', '🖨️ Imprimir pedido')
     + b('btn-out', 'recibos', '🧾 Recibos / cobrar')
     + (hayFactura ? b('btn-out', 'factura', '🧾 Factura') + b('btn-out', 'nota', '📦 Nota de entrega') : '')
-    + ((p.numFac || bloq) ? b('btn-red', 'nc', '↩️ Nota de crédito') : '')
+    + ((hayFactura || bloq) ? b('btn-red', 'nc', '↩️ Nota de crédito') : '')
     + b('btn-out', 'historial', '📜 Historial')
     + (bloq || venta || reservado ? '' : b('btn-out', 'editar', '✏️ Editar productos'))
     + (bloq || venta ? '' : b('btn-red', 'anular', '🚫 Anular pedido'));
@@ -208,9 +210,10 @@ async function pvTjExtras(kind, p, n) {
   try {
     const ncs = (await pmDB.get('nota_credito_pedido', {}, '*&pedido_id=eq.' + sb + '&order=created_at.asc')) || [];
     _pvNcCache[sb] = ncs;
+    p.ncs = ncs;
     const ij = _pvTjIdJs(p);
     poner('pvtj-ncs', ncs.length
-      ? ncs.map(c => `<div class="pvtj-doc"><span class="n${c.estado === 'anulada' ? ' anu' : ''}">${pmEsc(c.numero)}</span><span class="${c.estado === 'anulada' ? 'anu' : ''}">${pmFmtDateShort(c.fecha)} · ${pmEsc(c.motivo || '')}</span><span class="n ${c.estado === 'anulada' ? 'anu' : ''}">−${pmMoney(c.monto)}</span><button class="btn btn-out btn-xs" title="Ver la nota de crédito en pantalla" onclick="pvDocVer('${kind}',${ij},'${String(c.id).replace(/['\\]/g, '')}')">👁 Ver</button></div>`).join('')
+      ? ncs.map(c => `<div class="pvtj-doc"><span class="n${c.estado === 'anulada' ? ' anu' : ''}">${pmEsc(c.numero)}</span><span class="${c.estado === 'anulada' ? 'anu' : ''}">${pmFmtDateShort(c.fecha)} · ${pmEsc(c.motivo || '')}</span><span class="n ${c.estado === 'anulada' ? 'anu' : ''}">−${pmMoney(c.monto)}</span><button class="btn btn-out btn-xs" title="Ver la nota de crédito en pantalla" onclick="pvDocVer('${kind}',${ij},'${String(c.id).replace(/['\\]/g, '')}')">👁 Ver</button>${c.estado === 'anulada' || pmEstaPagado(p.status) ? '' : `<button class="btn btn-red btn-xs" title="Anular (conserva el número)" onclick="pcNcAnular(${ij},'${String(c.id).replace(/['\\]/g, '')}','${kind}')">🚫</button>`}</div>`).join('')
       : '<div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">ninguna</span></div>');
   } catch (e) { poner('pvtj-ncs', '<div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">no se pudo leer</span></div>'); }
   // Órdenes de producción

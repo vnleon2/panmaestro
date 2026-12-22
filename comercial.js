@@ -631,6 +631,17 @@ function pcSetCant(pedId, lid, valor) {
 const PC_MOTIVOS_NC = ['Producto dañado', 'Descuento acordado', 'Error de precio', 'Diferencia de cantidad', 'Cortesía / regalía', 'Otro'];
 let _pcNcCobrado = null;   // lo abonado al pedido (recibos vigentes)
 let _pcNcOcupado = false;
+let _pcNcKind = 'com';     // tipo del pedido abierto en el modal: 'com' | 'pan' | 'galleta'
+const _ncLista  = k => (k === 'pan' ? G.pedidosPan : k === 'galleta' ? G.pedidosGalletas : G.pedidosCom) || [];
+const _ncBuscar = (k, id) => _ncLista(k).find(x => String(x.id) === String(id));
+const _ncPrecio = (k, l) => k === 'pan' ? pmPrecioLineaPan(l) : k === 'galleta' ? pmPrecioLineaGall(l) : (l.precio || 0);
+const _ncTotal  = (k, p) => k === 'pan' ? pmTotalPan(p) : k === 'galleta' ? pmTotalGall(p) : pmTotalCom(p);
+function _ncRepintar(k, p) {
+  if (k === 'pan') { if (typeof ppRender === 'function') ppRender(); return; }
+  if (k === 'galleta') { if (typeof pgRender === 'function') pgRender(); return; }
+  pcRender();
+  setTimeout(() => { const b = document.getElementById('pb-sb-' + p.id); if (b) b.classList.add('open'); }, 20);
+}
 
 // Trae las notas de crédito de los pedidos indicados (ids de Supabase) y las deja en p.ncs.
 async function pcCargarNcs(ids) {
@@ -644,7 +655,7 @@ async function pcCargarNcs(ids) {
   } catch (e) { return; }   // la tabla aún no existe (falta correr el SQL): no hay notas que mostrar
   const set = new Set(ids);
   let cambio = false;
-  (G.pedidosCom || []).forEach(p => { if (p._sbId && set.has(p._sbId)) { p.ncs = porPed[p._sbId] || []; cambio = true; } });
+  ['com', 'pan', 'galleta'].forEach(k => _ncLista(k).forEach(p => { if (p._sbId && set.has(p._sbId)) { p.ncs = porPed[p._sbId] || []; cambio = true; } }));
   if (cambio) pmSave('comercial');
 }
 
@@ -683,21 +694,24 @@ function _pcNcAcreditado(p, key) {
 }
 const _pcNcKey = l => String(l._sbId || l.lid);
 
-function pcNcAbrir(pedId) {
-  const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
+async function pcNcAbrir(pedId, kind = 'com') {
+  const p = _ncBuscar(kind, pedId);
   if (!p) return;
   if (typeof _pmEstaPagado === 'function' && _pmEstaPagado(p.status)) { pmToast('El pedido ya está pagado: se corrige desde «Reversar venta»', 'err', 5000); return; }
-  if (!p.numFac) { pmToast('Este pedido no tiene factura: para rebajar un precio usa ✏️ en la línea', 'err', 5000); return; }
+  if (!p.numFac && typeof pvEmiteFactura === 'function' && pvEmiteFactura(p.status) && typeof _emAsegurarFactura === 'function') await _emAsegurarFactura(p, kind);
+  if (!p.numFac) { pmToast('Este pedido aún no tiene factura: márcalo como entregado (por pagar o en recepción) y vuelve a intentar', 'err', 6000); return; }
   if (!p._sbId || !pmDB.disponible()) { pmToast('La nota de crédito necesita conexión y el pedido sincronizado con Supabase', 'err', 5000); return; }
+  await pcCargarNcs([p._sbId]);   // lo ya acreditado, al día
+  _pcNcKind = kind;
   document.getElementById('nc-ped').value = pedId;
-  document.getElementById('nc-titulo').textContent = (p.cliNom || '') + ' · Factura ' + p.numFac + (p.numPed ? ' · ' + p.numPed : '');
+  document.getElementById('nc-titulo').textContent = (p.cliNom || p.cli || '') + ' · Factura ' + p.numFac + (p.numPed ? ' · ' + p.numPed : '');
   document.getElementById('nc-lineas').innerHTML =
     `<div style="display:flex;gap:8px;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--cream2);padding-bottom:4px;border-bottom:1px solid var(--border)">
       <span style="flex:1">Producto</span><span style="width:78px;text-align:right">Facturado</span><span style="width:78px;text-align:right">Ya acreditado</span><span style="width:120px;text-align:right">Acreditar ₡</span></div>` +
     (p.lineas || []).map(l => {
-      const key = _pcNcKey(l), fact = (l.precio || 0) * (l.cant || 1), prev = _pcNcAcreditado(p, key), disp = Math.max(0, fact - prev);
+      const key = _pcNcKey(l), precio = _ncPrecio(kind, l), fact = precio * (l.cant || 1), prev = _pcNcAcreditado(p, key), disp = Math.max(0, fact - prev);
       return `<div style="display:flex;gap:8px;align-items:center;font-size:12px;padding:5px 0;border-bottom:1px solid var(--border)">
-        <span style="flex:1">${pmEsc(pvNombreProd('com', l.pid))}<span style="color:var(--cream2);font-size:10px"> · ${l.cant} × ${pmMoney(l.precio || 0)}</span></span>
+        <span style="flex:1">${pmEsc(pvNombreProd(kind, l.pid))}<span style="color:var(--cream2);font-size:10px"> · ${l.cant || 1} × ${pmMoney(precio)}</span></span>
         <span style="width:78px;text-align:right;font-family:'DM Mono',monospace">${pmMoney(fact)}</span>
         <span style="width:78px;text-align:right;font-family:'DM Mono',monospace;color:var(--cream2)">${prev ? '−' + pmMoney(prev) : '—'}</span>
         <span style="width:120px;display:flex;gap:4px;justify-content:flex-end">
@@ -720,16 +734,16 @@ function pcNcTodo(key) {
 
 // Lee lo digitado: líneas con monto, total y errores.
 function _pcNcLeer(p) {
-  const items = [], errores = [];
+  const items = [], errores = [], kind = _pcNcKind;
   document.querySelectorAll('#nc-lineas .nc-in').forEach(i => {
     const txt = String(i.value).trim().replace(',', '.');
     if (txt === '') return;
     const m = Number(txt), disp = Number(i.dataset.disp) || 0;
     const l = (p.lineas || []).find(x => _pcNcKey(x) === i.dataset.key);
     if (!l) return;
-    if (!isFinite(m) || m < 0) { errores.push('Monto inválido en ' + pvNombreProd('com', l.pid)); return; }
+    if (!isFinite(m) || m < 0) { errores.push('Monto inválido en ' + pvNombreProd(kind, l.pid)); return; }
     if (m === 0) return;
-    if (m > disp + 0.001) { errores.push('Lo acreditado en ' + pvNombreProd('com', l.pid) + ' supera lo disponible (' + pmMoney(disp) + ')'); return; }
+    if (m > disp + 0.001) { errores.push('Lo acreditado en ' + pvNombreProd(kind, l.pid) + ' supera lo disponible (' + pmMoney(disp) + ')'); return; }
     items.push({ l, monto: Math.round(m * 100) / 100 });
   });
   const total = Math.round(items.reduce((s, it) => s + it.monto, 0) * 100) / 100;
@@ -737,11 +751,11 @@ function _pcNcLeer(p) {
 }
 
 function pcNcResumen() {
-  const p = G.pedidosCom.find(x => String(x.id) === String(document.getElementById('nc-ped').value));
+  const p = _ncBuscar(_pcNcKind, document.getElementById('nc-ped').value);
   const el = document.getElementById('nc-resumen');
   if (!p || !el) return;
   const { total, errores } = _pcNcLeer(p);
-  const bruto = pmTotalComBruto(p), ya = pmNcMonto(p), nuevo = Math.max(0, bruto - ya - total);
+  const bruto = pmTotalBrutoDe(_pcNcKind, p), ya = pmNcMonto(p), nuevo = Math.max(0, bruto - ya - total);
   let html = `Total facturado: ${pmMoney(bruto)}${ya ? ` · Notas anteriores: −${pmMoney(ya)}` : ''}<br>Esta nota: <b>−${pmMoney(total)}</b> → Total a cobrar: <b>${pmMoney(nuevo)}</b>`;
   if (_pcNcCobrado != null && _pcNcCobrado > 0) {
     html += `<br>Abonado: ${pmMoney(_pcNcCobrado)} · Saldo por cobrar: <b>${pmMoney(Math.max(0, nuevo - _pcNcCobrado))}</b>`;
@@ -753,7 +767,8 @@ function pcNcResumen() {
 
 async function pcNcEmitir() {
   if (_pcNcOcupado) return;
-  const p = G.pedidosCom.find(x => String(x.id) === String(document.getElementById('nc-ped').value));
+  const kind = _pcNcKind;
+  const p = _ncBuscar(kind, document.getElementById('nc-ped').value);
   if (!p) return;
   if (pmEstaPagado(p.status)) { pvAvisoPagado(); return; }   // la nota de crédito de un pedido ENTREGADO por pagar sí se emite; la de uno pagado va por «Reversar venta»
   const { items, total, errores } = _pcNcLeer(p);
@@ -769,9 +784,9 @@ async function pcNcEmitir() {
     const num = _corrFmt(n, 'NC-');
     const fila = {
       numero: num, fecha: pmHoy(), tipo: 'financiera', pedido_id: p._sbId, pedido_ref: p.numPed || null, factura: p.numFac,
-      cliente_id: p.cliId ? String(p.cliId) : null, cliente_nom: p.cliNom || null,
+      cliente_id: p.cliId ? String(p.cliId) : null, cliente_nom: p.cliNom || p.cli || null,
       monto: total, motivo, nota: nota || null,
-      detalle: items.map(it => ({ linea_id: it.l._sbId || null, lid: it.l.lid, pid: it.l.pid, nombre: pvNombreProd('com', it.l.pid), cant: it.l.cant, precio: it.l.precio || 0, monto: it.monto }))
+      detalle: items.map(it => ({ linea_id: it.l._sbId || null, lid: it.l.lid, pid: it.l.pid, nombre: pvNombreProd(kind, it.l.pid), cant: it.l.cant || 1, precio: _ncPrecio(kind, it.l), monto: it.monto }))
     };
     let res;
     try { res = await pmDB.insert('nota_credito_pedido', fila); }
@@ -782,19 +797,19 @@ async function pcNcEmitir() {
     const row = (Array.isArray(res) ? res[0] : res) || null;
     p.ncs = (p.ncs || []).concat(row ? [row] : []);
     if (!row) await pcCargarNcs([p._sbId]);   // el servidor no devolvió la fila: se vuelve a leer
-    pvLog('com', p, 'Nota de crédito', num + ' sobre factura ' + p.numFac + ': −₡' + total + ' · Motivo: ' + motivo + (nota ? ' — ' + nota : '') + ' · ' + items.map(it => pvNombreProd('com', it.l.pid) + ' ₡' + it.monto).join(', '));
-    try { await pmDB.update('pedidos', p._sbId, { total: pmTotalCom(p) }); } catch (e) { console.warn('[nc] total del pedido:', e.message); }
-    pmSave('comercial'); mClose('m-nc'); pcRender();
-    setTimeout(() => { const b = document.getElementById('pb-sb-' + p.id); if (b) b.classList.add('open'); }, 20);
+    pvLog(kind, p, 'Nota de crédito', num + ' sobre factura ' + p.numFac + ': −₡' + total + ' · Motivo: ' + motivo + (nota ? ' — ' + nota : '') + ' · ' + items.map(it => pvNombreProd(kind, it.l.pid) + ' ₡' + it.monto).join(', '));
+    try { await pmDB.update('pedidos', p._sbId, { total: _ncTotal(kind, p) }); } catch (e) { console.warn('[nc] total del pedido:', e.message); }
+    pmSave('comercial'); mClose('m-nc'); _ncRepintar(kind, p);
     let saldoTxt = '';
-    if (_pcNcCobrado != null && _pcNcCobrado >= pmTotalCom(p) - 0.001) saldoTxt = ' · El saldo quedó en ₡0: ya puedes marcar el pedido como Pagado';
+    if (_pcNcCobrado != null && _pcNcCobrado >= _ncTotal(kind, p) - 0.001) saldoTxt = ' · El saldo quedó en ₡0: ya puedes marcar el pedido como Pagado';
     pmToast('Nota de crédito ' + num + ' emitida ✓' + saldoTxt, 'ok', 6000);
-    pcNcImprimir(p.id, row && row.id);
+    if (typeof pvDocVer === 'function') pvDocVer(kind, p.id, row && row.id);   // primero en pantalla; imprimir es opcional
   } finally { _pcNcOcupado = false; }
 }
 
-async function pcNcAnular(pedId, ncId) {
-  const p = G.pedidosCom.find(x => String(x.id) === String(pedId));
+async function pcNcAnular(pedId, ncId, kind = 'com') {
+  const p = _ncBuscar(kind, pedId);
+  if (p && p._sbId) await pcCargarNcs([p._sbId]);
   const n = p && (p.ncs || []).find(x => String(x.id) === String(ncId));
   if (!p || !n || n.estado === 'anulada') return;
   if (typeof _pmEstaPagado === 'function' && _pmEstaPagado(p.status)) { pmToast('El pedido ya está pagado: no se anulan sus notas de crédito desde aquí', 'err', 5000); return; }
@@ -803,10 +818,10 @@ async function pcNcAnular(pedId, ncId) {
   try {
     await pmDB.update('nota_credito_pedido', n.id, { estado: 'anulada', anulada_at: new Date().toISOString(), anulada_motivo: String(motivo).trim() });
     n.estado = 'anulada'; n.anulada_motivo = String(motivo).trim();
-    pvLog('com', p, 'Nota de crédito anulada', n.numero + ' (−₡' + n.monto + ') · ' + String(motivo).trim());
-    try { await pmDB.update('pedidos', p._sbId, { total: pmTotalCom(p) }); } catch (e) { console.warn('[nc] total del pedido:', e.message); }
-    pmSave('comercial'); pcRender();
-    setTimeout(() => { const b = document.getElementById('pb-sb-' + p.id); if (b) b.classList.add('open'); }, 20);
+    pvLog(kind, p, 'Nota de crédito anulada', n.numero + ' (−₡' + n.monto + ') · ' + String(motivo).trim());
+    try { await pmDB.update('pedidos', p._sbId, { total: _ncTotal(kind, p) }); } catch (e) { console.warn('[nc] total del pedido:', e.message); }
+    pmSave('comercial'); _ncRepintar(kind, p);
+    if (document.getElementById('pvtj')) pvTarjeta(kind, p.id);
     pmToast('Nota de crédito ' + n.numero + ' anulada (conserva su número)', 'ok');
   } catch (e) { pmToast('No se pudo anular: ' + e.message, 'err', 5000); }
 }
