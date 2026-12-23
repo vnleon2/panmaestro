@@ -32,6 +32,9 @@ function rgoBarra(tab) {
   const lbl = document.getElementById('r-fecha-lbl');
   const rango = !!RGO_TABS[tab];
   if (col) col.style.display = rango ? '' : 'none';
+  // «No pagados» trae su propio filtro: la barra general de Fecha / Mes no aplica
+  const barra = document.getElementById('rep-barra-fechas');
+  if (barra) barra.style.display = tab === 'nopagados' ? 'none' : '';
   if (lbl) lbl.textContent = rango ? 'Desde' : 'Fecha';
   // Pestañas por mes: «Desde / Hasta (afina)» recortan dentro del mes (o mandan solas si el mes se deja vacío)
   const porMes = ['gastos', 'ventas', 'mensual', 'contable', 'facxcli'].includes(tab);
