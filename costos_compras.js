@@ -66,7 +66,7 @@ function cstComIngredientesPieza(p, cache) {
   const c = pmCostoReceta(r, undefined, undefined, cache);
   if (!c || !(c.mass > 0)) return { motivo: 'la receta no tiene masa' };
   const out = new Map();
-  _cstComExplotar(r, undefined, out, peso / c.mass);
+  _cstComExplotar(r, undefined, out, peso / pmMasaVendida(r, c.mass));
   return { mapa: out };
 }
 
