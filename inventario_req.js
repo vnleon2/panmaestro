@@ -9,7 +9,7 @@
 //   que el costo de materiales). Ese requerimiento se compara con el saldo de la bodega a hoy, menos lo reservado en OP abiertas.
 // Solo LEE: no escribe nada. La consulta sale primero en pantalla; Imprimir es un botón opcional.
 
-let _invr = { cargado: false, error: '', bodega: '', desde: '', hasta: '', soloFalta: false, orden: 'codigo', datos: null, R: null, req: 0 };
+let _invr = { modo: 'pedidos', cargado: false, error: '', bodega: '', desde: '', hasta: '', soloFalta: false, orden: 'codigo', datos: null, R: null, req: 0 };
 
 const INVR_HASTA_DEF = '2026-12-25';
 
@@ -68,6 +68,7 @@ async function invrCargar() {
     const nom = {}; (clientes || []).forEach(c => { nom[c.id] = c.nombre; });
     _invr.datos = { pedidos: pedidos || [], promos: promos || [], prods: prods || [], clientes: nom, cob: lppCobertura(enlaces) };
     _invr.cargado = true; _invr.error = '';
+    if (typeof restCargarSb === 'function' && !(G.tiposRestaurante || []).length) { try { await restCargarSb(); } catch (e) { console.warn('[invrCargar] restaurante', e.message); } }
     invrCalcular(); invrRender();
   } catch (e) {
     if (req !== _invr.req) return;
@@ -117,9 +118,12 @@ function invrRender() {
   const root = document.getElementById('invreq-root'); if (!root) return;
   if (_invr.error) { root.innerHTML = '<div class="ph">⚠️ ' + pmEsc(_invr.error) + '</div>'; return; }
   if (!_invr.cargado || !_invr.R) { root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>'; return; }
+  const pill = (m, t) => `<button class="pill ${_invr.modo === m ? 'on' : ''}" onclick="invrCampo('modo','${m}')">${t}</button> `;
+  const pills = `<div class="card">${pill('pedidos', '📋 Por pedidos')}${pill('productos', '🧮 Por productos que escojo')}</div>`;
+  if (_invr.modo === 'productos') { root.innerHTML = pills + invsHtml(); return; }
   const R = _invr.R, L = R.L, filas = _invrOrdenadas(R.filas), nFalta = R.filas.filter(x => x.falta).length;
   const bods = _inv.bodegas.filter(b => b.activo && _invTipo(b).comportamiento !== 'terminados');
-  let h = `<div class="card"><div class="row">` +
+  let h = pills + `<div class="card"><div class="row">` +
     `<div class="col"><label>Bodega</label><select onchange="invrCampo('bodega',this.value)">${bods.map(b => `<option value="${b.id}" ${b.id === _invr.bodega ? 'selected' : ''}>${pmEsc(b.codigo ? b.codigo + ' · ' : '')}${pmEsc(b.nombre)}</option>`).join('')}</select></div>` +
     `<div class="col"><label>Entrega desde</label><input type="date" value="${_invr.desde}" onchange="invrCampo('desde',this.value)"></div>` +
     `<div class="col"><label>Entrega hasta</label><input type="date" value="${_invr.hasta}" onchange="invrCampo('hasta',this.value)"></div>` +
