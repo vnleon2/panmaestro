@@ -1860,6 +1860,7 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
       error = e.message;
       todos = [];
     }
+    (todos||[]).forEach(p => vistos.add(p.id));
     const filtrados = (todos||[]).filter(p => !_pmEstaPagado(p.status));
     // Notas de crédito y recibos (abonos) vigentes por pedido: lo que falta por cobrar es factura − NC − abonos
     const ncPor = {}, abPor = {};
@@ -1876,8 +1877,7 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
         total = pmTotalDesde(total, Number(sb.envio_monto) > 0 ? Number(sb.envio_monto) : 0);
       } catch(e) { console.warn('[pmDB] lineas de pedido', sb.id, e.message); }
       const nc = Math.round((ncPor[sb.id] || 0) * 100) / 100, abonos = Math.round((abPor[sb.id] || 0) * 100) / 100;
-      out.push({ _sbId: sb.id, date: sb.fecha, cli: sb.cliente_nom, status: sb.status, bruto: total, nc, abonos, total: Math.max(0, Math.round((total - nc - abonos) * 100) / 100), numPed: sb.numero_pedido||null });
-      vistos.add(sb.id);
+      out.push({ _sbId: sb.id, date: sb.fecha, entrega: sb.fecha_entrega||'', cli: sb.cliente_nom, status: sb.status, bruto: total, nc, abonos, total: Math.max(0, Math.round((total - nc - abonos) * 100) / 100), numPed: sb.numero_pedido||null });
     }
   }
 
@@ -1887,11 +1887,16 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
   const totalFn  = tipo === 'pan' ? pmTotalPan   : tipo === 'galleta' ? pmTotalGall   : pmTotalCom;
   (arrLocal||[]).filter(p => !_pmEstaPagado(p.status) && (!p._sbId || !vistos.has(p._sbId)))
     .forEach(p => {
-      const t = totalFn(p); out.push({ _sbId: p._sbId||null, date: p.date, cli: p.cliNom||p.cli, status: p.status, bruto: t, nc: 0, abonos: 0, total: t, numPed: p.numPed||null });
+      const t = totalFn(p); out.push({ _sbId: p._sbId||null, date: p.date, entrega: p.fechaEntrega||'', cli: p.cliNom||p.cli, status: p.status, bruto: t, nc: 0, abonos: 0, total: t, numPed: p.numPed||null });
     });
 
   return { peds: out.sort((a,b) => (a.date||'').localeCompare(b.date||'')), error };
 }
+
+// Filtro propio del reporte: por fecha de emisión o de entrega (Desde / Hasta) y por
+// regulares (Pan + Galletas) o comerciales. Sin fechas, salen todos los no pagados.
+const _npFiltro = { base: 'emision', desde: '', hasta: '', tipo: 'todos' };
+let _npDatos = null;   // lo traído de la base: al cambiar el filtro solo se repinta
 
 async function repNoPagados() {
   if (!pmDB.disponible()) return '<div class="ph"><span class="ph-icon">⚠️</span>Sin conexión a Supabase — este reporte necesita traer todos los pedidos, no solo lo cacheado localmente</div>';
@@ -1901,63 +1906,114 @@ async function repNoPagados() {
     _pmPedidosNoPagadosGlobal('galleta'),
     _pmPedidosNoPagadosGlobal('comercial')
   ]);
+  _npDatos = { pan, gall, com };
 
-  const grupos = [
-    { label: '🍞 Pan',       ...pan  },
-    { label: '🍪 Galletas',  ...gall },
-    { label: '🏪 Comercial', ...com  },
-  ];
+  const f = _npFiltro;
+  const op = (v, actual, t) => `<option value="${v}" ${v === actual ? 'selected' : ''}>${t}</option>`;
+  const campo = (t, control) => `<div><label style="font-size:11px;color:var(--cream2);display:block;margin-bottom:2px">${t}</label>${control}</div>`;
+  return `<div class="card no-print">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+      ${campo('Buscar por fecha de', `<select id="np-base" onchange="repNpFiltrar()">${op('emision', f.base, 'Emisión')}${op('entrega', f.base, 'Entrega')}</select>`)}
+      ${campo('Desde', `<input type="date" id="np-desde" value="${f.desde}" onchange="repNpFiltrar()">`)}
+      ${campo('Hasta', `<input type="date" id="np-hasta" value="${f.hasta}" onchange="repNpFiltrar()">`)}
+      ${campo('Pedidos', `<select id="np-tipo" onchange="repNpFiltrar()">${op('todos', f.tipo, 'Todos')}${op('regulares', f.tipo, 'Regulares (pan y galletas)')}${op('comerciales', f.tipo, 'Comerciales')}</select>`)}
+      <button class="btn btn-out btn-sm" onclick="repNpLimpiar()">Quitar filtros</button>
+    </div>
+  </div>
+  <div id="np-cuerpo">${_repNpCuerpo()}</div>`;
+}
+
+function repNpFiltrar() {
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const desde = v('np-desde'), hasta = v('np-hasta');
+  if ((desde && !pmFechaCompleta(desde)) || (hasta && !pmFechaCompleta(hasta))) return;   // fecha a medias al escribir
+  Object.assign(_npFiltro, { base: v('np-base'), desde, hasta, tipo: v('np-tipo') });
+  const el = document.getElementById('np-cuerpo');
+  if (el) el.innerHTML = _repNpCuerpo();
+}
+
+function repNpLimpiar() {
+  Object.assign(_npFiltro, { base: 'emision', desde: '', hasta: '', tipo: 'todos' });
+  [['np-base', 'emision'], ['np-desde', ''], ['np-hasta', ''], ['np-tipo', 'todos']].forEach(([id, val]) => { const e = document.getElementById(id); if (e) e.value = val; });
+  repNpFiltrar();
+}
+
+// Fecha que manda según el filtro. Un pedido sin fecha de entrega cuenta por su emisión
+// (así se produce), para que no desaparezca de una consulta por entrega.
+function _repNpFecha(p) {
+  return String((_npFiltro.base === 'entrega' && p.entrega) || p.date || '').slice(0, 10);
+}
+
+function _repNpCuerpo() {
+  const f = _npFiltro;
+  const dmy = iso => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—';
+  const cuantos = n => n + ' pedido' + (n !== 1 ? 's' : '');
+  if (f.desde && f.hasta && f.desde > f.hasta) return '<div class="ph"><span class="ph-icon">⚠️</span>«Desde» es posterior a «Hasta»: revisa las fechas</div>';
+
+  const filtrar = g => g.peds
+    .filter(p => { const d = _repNpFecha(p); return (!f.desde || d >= f.desde) && (!f.hasta || d <= f.hasta); })
+    .sort((a, b) => _repNpFecha(a).localeCompare(_repNpFecha(b)) || String(a.cli || '').localeCompare(String(b.cli || ''), 'es'));
+
+  const bloques = [
+    { clave: 'regulares',   titulo: 'PEDIDOS REGULARES',   grupos: [{ label: '🍞 Pan', ..._npDatos.pan }, { label: '🍪 Galletas', ..._npDatos.gall }] },
+    { clave: 'comerciales', titulo: 'PEDIDOS COMERCIALES', grupos: [{ label: '🏪 Comercial', ..._npDatos.com }] },
+  ].filter(b => f.tipo === 'todos' || f.tipo === b.clave);
+
+  const fila = p => {
+    const det = ['Facturado ' + pmMoney(p.bruto)].concat(p.nc ? ['NC −' + pmMoney(p.nc)] : [], p.abonos ? ['Abonos −' + pmMoney(p.abonos)] : []).join(' · ');
+    const num = p.numPed ? pmEsc(p.numPed) + ' · ' : '';
+    return `<div style="padding:10px 4px;border-bottom:1px solid var(--border,rgba(255,255,255,.12))">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
+        <div style="font-weight:600;min-width:0;overflow-wrap:anywhere">${pmEsc(p.cli||'')}</div>
+        <div style="font-family:'DM Mono',monospace;font-weight:700;color:var(--gold);white-space:nowrap;font-size:15px">${pmMoney(p.total)}</div>
+      </div>
+      <div style="font-size:12px;color:var(--cream2);margin-top:4px">${num}Emisión ${dmy(p.date)} · Entrega ${p.entrega ? dmy(p.entrega) : 'sin fecha'} · ${pmBadge(p.status)}</div>
+      <div style="font-size:11px;color:var(--cream2);margin-top:3px;font-family:'DM Mono',monospace">${det}</div>
+    </div>`;
+  };
 
   let totalGeneral = 0, cantGeneral = 0;
-  const secciones = grupos.map(g => {
-    const subtotal = g.peds.reduce((s,p) => s + p.total, 0);
-    totalGeneral += subtotal;
-    cantGeneral  += g.peds.length;
-
-    if (g.error) {
-      return `<div style="margin-bottom:18px">
-        <div class="rep-ph">${g.label} <span style="font-size:11px;color:var(--red);font-weight:400">— error al consultar</span></div>
-        <div class="ph" style="padding:14px;color:var(--red)"><span class="ph-icon">⚠️</span>${pmEsc(g.error)}</div>
-      </div>`;
-    }
-
-    if (!g.peds.length) {
-      return `<div style="margin-bottom:18px">
-        <div class="rep-ph">${g.label} <span style="font-size:11px;color:var(--cream2);font-weight:400">— 0 pedidos</span></div>
-        <div class="ph" style="padding:14px"><span class="ph-icon">✅</span>Sin pedidos pendientes de pago</div>
-      </div>`;
-    }
-
-    const filas = g.peds.map(p => {
-      const det = ['Facturado ' + pmMoney(p.bruto)].concat(p.nc ? ['NC −' + pmMoney(p.nc)] : [], p.abonos ? ['Abonos −' + pmMoney(p.abonos)] : []).join(' · ');
-      return `<div style="padding:10px 4px;border-bottom:1px solid var(--border,rgba(255,255,255,.12))">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
-          <div style="font-weight:600;min-width:0;overflow-wrap:anywhere">${pmEsc(p.cli||'')}</div>
-          <div style="font-family:'DM Mono',monospace;font-weight:700;color:var(--gold);white-space:nowrap;font-size:15px">${pmMoney(p.total)}</div>
+  const resumen = [];
+  const secciones = bloques.map(b => {
+    let totalB = 0, cantB = 0;
+    const cuerpo = b.grupos.map(g => {
+      if (g.error) return `<div class="ph" style="padding:14px;color:var(--red)"><span class="ph-icon">⚠️</span>${g.label}: error al consultar — ${pmEsc(g.error)}</div>`;
+      const peds = filtrar(g);
+      const sub = peds.reduce((s, p) => s + p.total, 0);
+      totalB += sub; cantB += peds.length;
+      if (!peds.length) return `<div class="ph" style="padding:14px"><span class="ph-icon">✅</span>${g.label}: sin pedidos pendientes de pago</div>`;
+      return `<div style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;font-weight:600;margin-top:8px">
+          <span>${g.label}</span>
+          <span style="font-size:12px;color:var(--cream2);font-weight:400">${cuantos(peds.length)} · ${pmMoney(sub)}</span>
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">
-          <span style="font-size:12px;color:var(--cream2)">${pmFmtDate(p.date)} · ${pmBadge(p.status)}</span>
-        </div>
-        <div style="font-size:11px;color:var(--cream2);margin-top:3px;font-family:'DM Mono',monospace">${det}</div>
+        ${peds.map(fila).join('')}
       </div>`;
     }).join('');
-
-    return `<div style="margin-bottom:18px">
-      <div class="rep-ph" style="display:flex;justify-content:space-between;align-items:baseline">
-        <span>${g.label}</span>
-        <span style="font-size:11px;color:var(--cream2);font-weight:400">${g.peds.length} pedido${g.peds.length!==1?'s':''} · ${pmMoney(subtotal)}</span>
+    totalGeneral += totalB; cantGeneral += cantB;
+    resumen.push({ titulo: b.titulo, cant: cantB, total: totalB });
+    return `<div style="margin-bottom:22px">
+      <div class="rep-ph" style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--gold);padding-bottom:4px">
+        <span>${b.titulo}</span>
+        <span style="font-size:12px">${cuantos(cantB)} · ${pmMoney(totalB)}</span>
       </div>
-      <div>${filas}</div>
+      ${cuerpo}
     </div>`;
   }).join('');
+
+  const nombreBase = f.base === 'entrega' ? 'entrega' : 'emisión';
+  const periodo = !f.desde && !f.hasta ? 'Todas las fechas'
+    : 'Por fecha de ' + nombreBase + ': ' + (f.desde && f.hasta ? 'del ' + dmy(f.desde) + ' al ' + dmy(f.hasta) : f.desde ? 'desde el ' + dmy(f.desde) : 'hasta el ' + dmy(f.hasta));
+  const avisoSinEntrega = f.base === 'entrega' ? ' · Los pedidos sin fecha de entrega cuentan por su emisión' : '';
 
   return `<div class="card" id="rep-nopagados-inner">
     <div class="rep-header" style="margin-bottom:14px">
       <div>
         <div class="rep-ph">🔴 Pedidos No Pagados</div>
-        <div style="font-size:11px;color:var(--cream2);margin-top:2px">Agrupado por Pan / Galletas / Comercial · todas las fechas, según estatus</div>
+        <div style="font-size:11px;color:var(--cream2);margin-top:2px">${periodo}${avisoSinEntrega}</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        ${resumen.length > 1 ? resumen.map(r => repStatBox(r.titulo === 'PEDIDOS REGULARES' ? 'Regulares' : 'Comerciales', pmMoney(r.total))).join('') : ''}
         ${repStatBox('Pedidos', cantGeneral)}
         ${repStatBox('Total pendiente', pmMoney(totalGeneral), 'var(--red)')}
         <button class="btn btn-out btn-sm no-print" onclick="repPrintSection('rep-nopagados-inner')">🖨 Imprimir</button>
