@@ -55,7 +55,7 @@ function _prsCostoPieza(recCod, peso) {
   if (!c || !(c.totalMerma > 0) || !(c.mass > 0)) return null;
   const modPct = r.modPct !== undefined && r.modPct !== null ? Number(r.modPct) : 80;
   const ggPct = r.ggPct !== undefined && r.ggPct !== null ? Number(r.ggPct) : 45;
-  const mat = c.totalMerma / c.mass * w;
+  const mat = c.totalMerma / pmMasaVendida(r, c.mass) * w;
   return { mat, modPct, ggPct, total: mat * (1 + modPct / 100 + ggPct / 100) };
 }
 

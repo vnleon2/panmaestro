@@ -208,7 +208,7 @@ function _exCalcularBase(item, pesoU, unidades) {
   const addBase = _exAddBase(r);
   const gramos = pesoU * unidades;                        // peso terminado que se vende (masa + rellenos)
   const merma = r.merma || 0;
-  const k = gramos * pmFactorMerma(merma) / (masaBase + addBase);   // masa, subrecetas y rellenos
+  const k = gramos * pmFactorMerma(merma) / pmMasaVendida(r, masaBase + addBase);   // masa, subrecetas y rellenos
   const kAdd = k;
   const gMezcla = masaBase * k;                           // masa a mezclar (sin los rellenos)
   const arbol = exProcesar(exExpandir(r), k, kAdd);

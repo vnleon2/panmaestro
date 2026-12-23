@@ -97,7 +97,7 @@ function _pvCalcular(r, item, s) {
   if (!c || !c.totalMerma || !c.mass) return null;
 
   const peso   = item.peso || (r.totalMass / (r.units || 1));
-  const cpgMat = c.totalMerma / c.mass;               // ₡/g de materiales, con merma, sobre peso final (con relleno)
+  const cpgMat = c.totalMerma / pmMasaVendida(r, c.mass); // ₡/g de materiales, con merma, sobre peso final (con relleno)
   const matPz  = cpgMat * peso;                       // materiales por pieza
 
   // Desglose de ingredientes: se reparte matPz según el peso de cada línea en el costo

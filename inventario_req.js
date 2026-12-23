@@ -90,7 +90,7 @@ function invrCalcular() {
     const r = (_sbRecLista() || []).find(x => x.code === rc.recCode);
     const c = r ? pmCostoReceta(r, undefined, undefined, cache) : null;
     if (!r || !c || !(c.mass > 0)) { sinReceta.push(rc.recNombre || rc.recCode); return; }
-    _cstComExplotar(r, undefined, out, rc.gr / c.mass);
+    _cstComExplotar(r, undefined, out, rc.gr / pmMasaVendida(r, c.mass));
   });
   const mapa = {}; _inv.ings.forEach(i => { mapa[_invcNorm(i.nombre)] = i; });
   const resolver = nombre => _invcResolver(nombre, _inv.ings, mapa).ing || null;

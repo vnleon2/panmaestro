@@ -625,6 +625,14 @@ function pmGetRest(id) { return (G.tiposRestaurante||[]).find(p => p.id === id);
 // Todos los productos vendibles (pan + galleta + restaurante). Úsalo donde antes se armaba [...tiposPan, ...tiposGalleta].
 function pmTodosProductos() { return [...(G.tiposPan||[]), ...(G.tiposGalleta||[]), ...(G.tiposRestaurante||[])]; }
 
+// Comida por porción (23 dic 2026): en un producto de restaurante la receta va en CRUDO y el peso del producto es el
+// cocido. Para repartir ingredientes y costo se divide entre el peso vendido de la receta (peso × unidades), así
+// cada unidad consume exactamente 1 porción. En pan y galletas devuelve la masa de la receta, como siempre.
+function pmMasaVendida(r, masa) {
+  const p = r && r.code && (G.tiposRestaurante || []).find(x => x.recetaCod === r.code && Number(x.peso) > 0);
+  return p && Number(r.units) > 0 ? Number(p.peso) * Number(r.units) : masa;
+}
+
 // ── NOMBRE DE PRODUCTO = nombre base + peso ─────────────────
 // Regla: el peso es un CAMPO (peso_g). El nombre que se guarda en la base es
 // solo el nombre base ("Pan Piñita Anisado") y el nombre que se MUESTRA se
@@ -1082,7 +1090,8 @@ function pmCostoPorGramo(r, _cache) {
   const modPct = r.modPct !== undefined ? r.modPct : 80;
   const ggPct  = r.ggPct  !== undefined ? r.ggPct  : 45;
   const costTotal = c.totalMerma * (1 + (modPct + ggPct) / 100);
-  return { c, mass: c.mass, costTotal, cpgMat: c.totalMerma / c.mass, cpg: costTotal / c.mass };
+  const vendida = pmMasaVendida(r, c.mass);
+  return { c, mass: c.mass, costTotal, cpgMat: c.totalMerma / vendida, cpg: costTotal / vendida };
 }
 
 function pmToast(msg, type='ok', ms=2600) {

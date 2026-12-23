@@ -18,7 +18,7 @@ function invsRequerido(filas, items) {
     const r = item.recCode ? _exRecPorCodigo(item.recCode) : null, peso = _exPesoDefecto(item);
     const base = r ? _exMasaBase(r) + _exAddBase(r) : 0;
     if (!r || !(base > 0) || !(peso > 0)) { problemas.push(item.nombre + (r ? ' (sin peso o sin masa)' : ' (sin receta)')); return; }
-    const k = peso * u * pmFactorMerma(r.merma || 0) / base;
+    const k = peso * u * pmFactorMerma(r.merma || 0) / pmMasaVendida(r, base);
     n++; uds += u;
     (function hojas(nodos) {
       nodos.forEach(nd => {
