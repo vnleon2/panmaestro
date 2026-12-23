@@ -198,9 +198,22 @@ function lppInfo(cod) {
   return { nombre: item.nombre, peso: _exPesoDefecto(item), recCode: r ? r.code : '', recNombre: r ? r.name : '' };
 }
 
-function lppArmar(soloIds) {
+function lppArmar(soloIds, cob) {
   if (!_lppDatos) return null;
-  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null, _lppDatos.cob);
+  return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null, cob || _lppDatos.cob);
+}
+
+// Una línea de pedido, una sola OP: para generar la hoja, lo que ya está en una OP (emitida, en proceso o terminada) no vuelve a pasar.
+// Devuelve { R: lo que falta de los pedidos marcados, fuera: ['P045 de PAN-0000154 (OP-0109)'] }.
+function lppSinOP(soloIds) {
+  const todo = {};
+  Object.keys(_lppDatos.cob || {}).forEach(k => { const c = _lppDatos.cob[k]; todo[k] = { term: (c.term || 0) + (c.act || 0), act: 0, ops: [] }; });
+  const R = lppArmar(soloIds, todo), fuera = [];
+  lppArmar(soloIds).panes.forEach(g => g.pedidos.forEach(p => {
+    const q = ((R.panes.find(x => x.cod === g.cod) || {}).pedidos || []).find(x => x.id === p.id);
+    if (p.uds - (q ? q.uds : 0) > 0.001) fuera.push(`${g.cod} de ${p.num} (${p.enOP.join(', ') || 'con OP'})`);
+  }));
+  return { R, fuera };
 }
 
 // Pedidos únicos (un pedido puede pedir varios panes) con sus unidades totales, por fecha de entrega y número
@@ -291,7 +304,7 @@ function _lppSelHTML(R) {
   return `<div class="card" id="lpp-sel" style="margin-bottom:10px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between">
       <div><div style="font-weight:700">Marca los pedidos para la hoja del panadero</div>
-        <div style="font-size:11px;color:var(--cream2)">Se suman los panes y unidades de lo marcado y se emite una hoja nueva ya llena, lista para terminarla.</div></div>
+        <div style="font-size:11px;color:var(--cream2)">Se suman los panes y unidades de lo marcado y se emite una hoja nueva ya llena. Lo que ya tiene OP no vuelve a pasar.</div></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn btn-out btn-sm" onclick="lppMarcarTodos(${todos ? 'false' : 'true'})">${todos ? 'Desmarcar todos' : 'Marcar todos'}</button>
         <button class="btn btn-gold" id="lpp-btn-hoja" onclick="lppGenerarHoja()" ${_lppSel.size ? '' : 'disabled'}>📋 Generar hoja del panadero${_lppSel.size ? ' (' + _lppSel.size + ')' : ''}</button>
@@ -309,8 +322,17 @@ function lppMarcarTodos(on) {
 }
 async function lppGenerarHoja() {
   if (!_lppSel.size) { pmToast('Marca al menos un pedido', 'err'); return; }
-  const R = lppArmar(new Set(_lppSel));
-  if (!R || !R.panes.length) { pmToast('Los pedidos marcados no tienen panes', 'err'); return; }
+  // Las OP se vuelven a leer ahora: pudieron emitirse después de cargar la lista.
+  try {
+    _lppDatos.cob = lppCobertura(await pmDB.get('op_pedidos', {}, 'pedido_tipo,pedido_id,producto_cod,unidades,op_ordenes(numero,estado)&limit=5000'));
+  } catch (e) {
+    if (!/PGRST205|PGRST200|Could not find|42P01|404/.test(e.message)) { pmToast('No pude revisar las OP ya emitidas, no genero la hoja: ' + e.message, 'err', 8000); return; }
+  }
+  const { R, fuera } = lppSinOP(new Set(_lppSel));
+  if (!R.panes.length) {
+    pmToast(fuera.length ? 'Todo lo marcado ya tiene OP, no hay nada nuevo que producir: ' + fuera.join(' · ') : 'Los pedidos marcados no tienen panes', 'err', 9000);
+    return;
+  }
   const items = _exItems();
   // La Comida (restaurante) no va en la hoja del panadero: sale en su propia hoja, la del cocinero.
   const filas = [], comida = [], sinItem = [], sinRec = [];
@@ -333,8 +355,9 @@ async function lppGenerarHoja() {
     const falta = comida.length && !res.cocinero;
     pmToast('✓ ' + partes.join(' y ') +
       (falta ? ' — no se pudo emitir la del cocinero: marca de nuevo los pedidos con comida' : '') +
+      (fuera.length ? ` — no pasó porque ya tiene OP: ${fuera.join(' · ')}` : '') +
       (sinRec.length ? ` — sin receta ligada: ${sinRec.join(', ')}` : '') + (sinItem.length ? ` — no se pasaron (no están en el catálogo): ${sinItem.join(', ')}` : ''),
-      sinRec.length || sinItem.length || falta ? 'err' : 'ok', sinRec.length || sinItem.length || falta ? 9000 : 6000);
+      sinRec.length || sinItem.length || falta ? 'err' : 'ok', fuera.length || sinRec.length || sinItem.length || falta ? 10000 : 6000);
   }
 }
 
