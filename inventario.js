@@ -33,8 +33,8 @@ let _inv = {
   tipos: [], bodegas: [], docs: [], lineas: [], ubis: [],
   ings: [], prods: [], cats: [], prodCat: {},
   f: { desde: '', hasta: '', tipo: '', bodega: '', q: '' },          // filtros de transacciones
-  ex: { bodega: '', corte: '', q: '', soloSaldo: true },             // existencias
-  kx: { bodega: '', desde: '', hasta: '', q: '', item: '' },         // kardex
+  ex: { bodega: '', corte: '', q: '', soloSaldo: true, soloMov: true },   // existencias
+  kx: { bodega: '', desde: '', hasta: '', q: '', item: '', soloMov: true },   // kardex
   cm: { desde: '', hasta: '', q: '', anul: false, vista: 'doc' },    // consulta de compras (orden cronológico)
   form: null,                                                         // documento en edición
   modo: 'full',                                                       // full = pantalla completa · pt = consulta de Ventas · prod = consulta de Producción · toma = toma de inventario físico
@@ -543,7 +543,19 @@ async function invAnular(id) {
 }
 
 // ── Existencias ─────────────────────────────────────────────
-function invEx(k, v) { if (_invFechaAMedias(k, v)) return; _inv.ex[k] = v; invRender(); }
+// Todo el maestro que corresponde a la bodega (terminados → productos; las demás → materiales), para ver también lo que no se ha movido
+function _invMaestro(esPT) {
+  const lista = esPT ? _inv.prods.filter(p => (p.peso || 0) > 5) : _inv.ings;   // ≤ 5 g = línea de cobro (envío)
+  return lista.filter(x => x.activo !== false).map(x => ({ key: (esPT ? 'producto:' : 'ingrediente:') + x.id, itemTipo: esPT ? 'producto' : 'ingrediente', item: x.id }));
+}
+
+// Ver todos implica ver también los que están en cero; pedir «con existencia» vuelve a limitar a los que tienen movimiento
+function invEx(k, v) {
+  if (_invFechaAMedias(k, v)) return; _inv.ex[k] = v;
+  if (k === 'soloMov' && !v) _inv.ex.soloSaldo = false;
+  if (k === 'soloSaldo' && v) _inv.ex.soloMov = true;
+  invRender();
+}
 function _invBodSel(id, val, on) { return _invSel(id, _inv.bodegas.filter(b => _inv.modo !== 'pt' || _invTipo(b).comportamiento === 'terminados').map(b => ({ v: b.id, t: b.codigo + ' ' + b.nombre + (b.activo ? '' : ' (inactiva)') })), val, on); }
 function _invHtmlEx() {
   const e = _inv.ex, esPT = _invEsPT(e.bodega);
@@ -551,13 +563,14 @@ function _invHtmlEx() {
   const sal = {}; movs.forEach(m => { sal[m.key] = sal[m.key] || { itemTipo: m.itemTipo, item: m.item, g: 0 }; sal[m.key].g += m.g; });
   const matRes = _invMatRes(e.bodega), resMat = _inv.resMat || {};
   if (matRes) Object.keys(resMat).forEach(id => { if (resMat[id] > 0 && !sal['ingrediente:' + id]) sal['ingrediente:' + id] = { itemTipo: 'ingrediente', item: id, g: 0 }; });
+  if (!e.soloMov) _invMaestro(esPT).forEach(m => { if (!sal[m.key]) sal[m.key] = { itemTipo: m.itemTipo, item: m.item, g: 0 }; });
   const q = _invNorm(e.q);
   let filas = Object.values(sal).map(s => Object.assign({}, s, _invNombreItem(s.itemTipo, s.item, e.corte))).filter(s => (!e.soloSaldo || Math.abs(s.g) > 0.0001 || (matRes && (resMat[s.item] || 0) > 0)) && (!q || _invNorm(s.cod + ' ' + s.nombre).includes(q)));
   let h = `<div class="card"><div class="ctitle">Existencias al corte</div><div class="row">` +
     `<div class="col"><label>Bodega</label>${_invBodSel('inv-e-b', e.bodega, "invEx('bodega',this.value)")}</div>` +
     `<div class="col"><label>Corte (hasta)</label><input type="date" value="${e.corte}" onchange="invEx('corte',this.value)"></div>` +
     `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(e.q)}" placeholder="Nombre o código…" onchange="invEx('q',this.value)"></div>${_invOrdenBtns()}` +
-    `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${e.soloSaldo ? 'checked' : ''} onchange="invEx('soloSaldo',this.checked)"> Solo con existencia</label></div></div></div>`;
+    `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${e.soloMov ? 'checked' : ''} onchange="invEx('soloMov',this.checked)"> Solo con movimiento</label><label style="font-weight:400"><input type="checkbox" ${e.soloSaldo ? 'checked' : ''} onchange="invEx('soloSaldo',this.checked)"> Solo con existencia</label></div></div></div>`;
   const conCosto = _inv.modo !== 'pt';   // la consulta de Ventas no muestra costos
   const nCol = (conCosto ? 5 : 3) + (matRes ? 2 : 0);
   let total = 0;
@@ -596,8 +609,10 @@ function _invHtmlKx() {
   });
   const matRes = _invMatRes(k.bodega), resMat = _inv.resMat || {};
   if (matRes) Object.keys(resMat).forEach(id => { if (resMat[id] > 0 && !r['ingrediente:' + id]) r['ingrediente:' + id] = { itemTipo: 'ingrediente', item: id, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, devventa: 0, ajuste: 0, transf: 0, fin: 0 }; });
+  if (!k.soloMov) _invMaestro(esPT).forEach(m => { if (!r[m.key]) r[m.key] = { itemTipo: m.itemTipo, item: m.item, ini: 0, compra: 0, devolucion: 0, consumo: 0, produccion: 0, venta: 0, devventa: 0, ajuste: 0, transf: 0, fin: 0 }; });
+  const conMov = new Set(todos.filter(m => m.fecha >= k.desde).map(m => m.key));   // movimiento DENTRO del período
   const q = _invNorm(k.q);
-  const filas = Object.entries(r).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item, k.hasta))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
+  const filas = Object.entries(r).filter(([key]) => !k.soloMov || conMov.has(key)).map(([key, x]) => Object.assign({ key }, x, _invNombreItem(x.itemTipo, x.item, k.hasta))).filter(x => !q || _invNorm(x.cod + ' ' + x.nombre).includes(q)).sort(_invCmp);
   const col = esPT ? [['produccion', 'OP cerradas'], ['venta', 'Pedidos vendidos'], ['devventa', 'Devoluciones de venta'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']] :
     [['compra', 'Compras'], ['devolucion', 'Devoluciones'], ['consumo', 'Consumo OP'], ['ajuste', 'Ajustes'], ['transf', 'Transferencias']];
   const c = (v, neg) => `<td class="${neg && v < -0.0001 ? 'inv-neg' : ''}">${Math.abs(v) < 0.0001 ? '—' : _invN(v)}</td>`;
@@ -605,9 +620,10 @@ function _invHtmlKx() {
     `<div class="col"><label>Bodega</label>${_invBodSel('inv-k-b', k.bodega, "invKx('bodega',this.value)")}</div>` +
     `<div class="col"><label>Desde</label><input type="date" value="${k.desde}" min="${INV_ARRANQUE}" onchange="invKx('desde',this.value)"></div>` +
     `<div class="col"><label>Hasta</label><input type="date" value="${k.hasta}" onchange="invKx('hasta',this.value)"></div>` +
-    `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(k.q)}" placeholder="Nombre o código…" onchange="invKx('q',this.value)"></div>${_invOrdenBtns()}</div></div>`;
+    `<div class="col"><label>Buscar</label><input type="text" value="${pmEsc(k.q)}" placeholder="Nombre o código…" onchange="invKx('q',this.value)"></div>${_invOrdenBtns()}` +
+    `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${k.soloMov ? 'checked' : ''} onchange="invKx('soloMov',this.checked)"> Solo con movimiento</label></div></div></div>`;
   h += `<div class="card"><div class="ctitle">Inicial ${esPT ? '+ OP cerradas − vendidos + devoluciones' : '+ compras − devoluciones − consumo'} ± ajustes ± transferencias = final</div><div style="overflow-x:auto"><table class="inv-t"><thead><tr><th class="l">Código</th><th class="l">${esPT ? 'Producto' : 'Material'}</th><th>Inicial</th>${col.map(x => `<th>${x[1]}</th>`).join('')}<th>Final</th>${matRes ? '<th>Reservado en OP</th><th>Disponible</th>' : ''}</tr></thead><tbody>`;
-  if (!filas.length) h += `<tr><td colspan="${col.length + 4 + (matRes ? 2 : 0)}" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en esta bodega hasta ${pmEsc(k.hasta)}</td></tr>`;
+  if (!filas.length) h += `<tr><td colspan="${col.length + 4 + (matRes ? 2 : 0)}" style="text-align:center;opacity:.6;padding:14px">Sin movimientos en esta bodega entre ${pmEsc(k.desde)} y ${pmEsc(k.hasta)}</td></tr>`;
   filas.forEach(x => {
     h += `<tr style="cursor:pointer" onclick="invKx('item','${x.key}')"><td class="l">${pmEsc(x.cod)}</td><td class="l">${pmEsc(x.nombre)}</td>${c(x.ini)}${col.map(cc => c(x[cc[0]])).join('')}${c(x.fin, true)}${matRes ? `<td>${(resMat[x.item] || 0) > 0 ? _invN(resMat[x.item]) : '—'}</td>${c(x.fin - (resMat[x.item] || 0), true)}` : ''}</tr>`;
   });
