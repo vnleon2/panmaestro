@@ -209,6 +209,16 @@ function lppArmar(soloIds, soloPendiente) {
   return lppConstruir(_lppDatos.pedidos, _lppDatos.promos, _lppDatos.prods, lppInfo, _lppDatos.clientes, _lppDesde, _lppHasta, soloIds || null, soloPendiente ? lppSoloPendiente(_lppDatos.cob) : _lppDatos.cob);
 }
 
+// Lo marcado que no vuelve a pasar porque ya tiene OP: ['P045 de PAN-0000154 (OP-0109)']
+function lppYaConOP(soloIds) {
+  const R = lppArmar(soloIds, true), fuera = [];
+  lppArmar(soloIds).panes.forEach(g => g.pedidos.forEach(p => {
+    const q = ((R.panes.find(x => x.cod === g.cod) || {}).pedidos || []).find(x => x.id === p.id);
+    if (p.uds - (q ? q.uds : 0) > 0.001) fuera.push(`${g.cod} de ${p.num} (${p.enOP.join(', ') || 'con OP'})`);
+  }));
+  return fuera;
+}
+
 // Pedidos únicos (un pedido puede pedir varios panes) con sus unidades totales, por fecha de entrega y número
 function lppPedidosUnicos(R) {
   const m = new Map();
@@ -315,8 +325,17 @@ function lppMarcarTodos(on) {
 }
 async function lppGenerarHoja() {
   if (!_lppSel.size) { pmToast('Marca al menos un pedido', 'err'); return; }
-  const R = lppArmar(new Set(_lppSel), true);
-  if (!R || !R.panes.length) { pmToast('Los pedidos marcados no tienen nada pendiente: ya está todo en órdenes de producción', 'err', 7000); return; }
+  // Las OP se vuelven a leer ahora: pudieron emitirse después de cargar la lista.
+  try {
+    _lppDatos.cob = lppCobertura(await pmDB.get('op_pedidos', {}, 'pedido_tipo,pedido_id,producto_cod,unidades,op_ordenes(numero,estado)&limit=5000'));
+  } catch (e) {
+    if (!/PGRST205|PGRST200|Could not find|42P01|404/.test(e.message)) { pmToast('No pude revisar las OP ya emitidas, no genero la hoja: ' + e.message, 'err', 8000); return; }
+  }
+  const R = lppArmar(new Set(_lppSel), true), fuera = lppYaConOP(new Set(_lppSel));
+  if (!R.panes.length) {
+    pmToast(fuera.length ? 'Todo lo marcado ya tiene OP, no hay nada nuevo que producir: ' + fuera.join(' · ') : 'Los pedidos marcados no tienen panes', 'err', 9000);
+    return;
+  }
   const items = _exItems();
   // La Comida (restaurante) no va en la hoja del panadero: sale en su propia hoja, la del cocinero.
   const filas = [], comida = [], sinItem = [], sinRec = [];
@@ -339,8 +358,9 @@ async function lppGenerarHoja() {
     const falta = comida.length && !res.cocinero;
     pmToast('✓ ' + partes.join(' y ') +
       (falta ? ' — no se pudo emitir la del cocinero: marca de nuevo los pedidos con comida' : '') +
+      (fuera.length ? ` — no pasó porque ya tiene OP: ${fuera.join(' · ')}` : '') +
       (sinRec.length ? ` — sin receta ligada: ${sinRec.join(', ')}` : '') + (sinItem.length ? ` — no se pasaron (no están en el catálogo): ${sinItem.join(', ')}` : ''),
-      sinRec.length || sinItem.length || falta ? 'err' : 'ok', sinRec.length || sinItem.length || falta ? 9000 : 6000);
+      sinRec.length || sinItem.length || falta ? 'err' : 'ok', fuera.length || sinRec.length || sinItem.length || falta ? 10000 : 6000);
   }
 }
 

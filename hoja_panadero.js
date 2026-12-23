@@ -524,7 +524,7 @@ function _hjpBloq(rc) {
 // Reparte las unidades de cada OP entre los pedidos de origen de ese pan (en el orden en que vinieron del listado: por fecha de
 // entrega). Lo que no alcanza a ningún pedido queda «a inventario» (se calcula como unidades producidas − unidades ligadas).
 // → Map: key de la OP → [{ id:'P123'|'R45', num, uds }]
-function hjpAsignarPedidos(drafts) {
+function hjpAsignarPedidos(drafts, libre) {
   const items = typeof _exItems === 'function' ? _exItems() : [];
   const cola = new Map();   // COD → [{ id, num, falta }]
   _hjpFilas.forEach(f => {
@@ -532,7 +532,10 @@ function hjpAsignarPedidos(drafts) {
     const it = items.find(i => i.key === f.key); if (!it) return;
     const c = String(it.cod).toUpperCase();
     const q = cola.get(c) || []; cola.set(c, q);
-    f.ped.forEach(p => q.push({ id: p.id, num: p.num, falta: Number(p.uds) || 0 }));
+    f.ped.forEach(p => {
+      const l = libre && libre.get(p.id + '|' + c);
+      q.push({ id: p.id, num: p.num, falta: l == null ? Number(p.uds) || 0 : Math.min(Number(p.uds) || 0, l) });
+    });
   });
   const out = new Map();
   drafts.forEach(d => {
@@ -547,6 +550,48 @@ function hjpAsignarPedidos(drafts) {
     out.set(d.key, filas);
   });
   return out;
+}
+// Una línea de pedido, una sola OP. Antes de emitir se mira en la base cuánto de cada línea ya está en otra OP vigente.
+// propias: números de las OP que esta misma receta ya emitió desde esta hoja. cods: códigos que se van a emitir.
+// → { libre: Map 'P123|P007' → unidades sin OP, choques: ['P045 de PAN-0000154 ya está en OP-0109'] }
+async function _hjpRevisarOPPrevias(cods, propias) {
+  const items = _exItems();
+  const porCod = new Map();   // COD → { uds de la hoja, peds: [{ id, num, uds }] }
+  _hjpFilas.forEach(f => {
+    const it = f.key && items.find(i => i.key === f.key); if (!it) return;
+    const c = String(it.cod).toUpperCase(); if (!cods.has(c)) return;
+    const x = porCod.get(c) || { uds: 0, peds: [] }; porCod.set(c, x);
+    x.uds += Number(f.uds) || 0;
+    (f.ped || []).forEach(p => x.peds.push(p));
+  });
+  const libre = new Map(), choques = [];
+  const ids = [...new Set([].concat(...[...porCod.values()].map(x => x.peds.map(p => String(p.id)))))];
+  if (!ids.length) return { libre, choques };
+  await _sbProdEnsureMap();
+  const lineas = [];
+  for (const [tipo, tabla] of [['P', 'pedido_lineas'], ['R', 'pedido_promo_det']]) {
+    const sb = ids.filter(i => i.charAt(0) === tipo).map(i => i.slice(1));
+    if (!sb.length) continue;
+    (await pmDB.get(tabla, {}, `pedido_id,producto_id,cantidad&pedido_id=in.(${sb.join(',')})`) || [])
+      .forEach(l => lineas.push({ k: tipo + l.pedido_id + '|' + String((_sbProdMapInv || {})[l.producto_id] || '').toUpperCase(), u: Number(l.cantidad) || 0 }));
+  }
+  const enlaces = (await pmDB.get('op_pedidos', {}, 'pedido_tipo,pedido_id,producto_cod,unidades,op_ordenes(numero,estado)&limit=5000')) || [];
+  porCod.forEach((x, c) => {
+    let claim = 0, repetido = 0; const donde = [];
+    x.peds.forEach(p => {
+      const k = p.id + '|' + c;
+      const pedido = lineas.filter(l => l.k === k).reduce((a, l) => a + l.u, 0);
+      const otras = enlaces.filter(e => e.pedido_tipo + e.pedido_id + '|' + String(e.producto_cod).toUpperCase() === k &&
+        e.op_ordenes && e.op_ordenes.estado !== 'anulada' && !propias.has(e.op_ordenes.numero));
+      const l = Math.max(0, pedido - otras.reduce((a, e) => a + (Number(e.unidades) || 0), 0));
+      libre.set(k, l);
+      const u = Number(p.uds) || 0, r = Math.max(0, u - l);
+      claim += u;
+      if (r > 0 && otras.length) { repetido += r; donde.push(`${p.num} ya está en ${[...new Set(otras.map(e => e.op_ordenes.numero))].join(', ')}`); }
+    });
+    if (repetido > 0 && x.uds > claim - repetido + 0.001) choques.push(c + ': ' + donde.join(' · '));
+  });
+  return { libre, choques };
 }
 async function _hjpGrabarEnlaces(ordenId, cod, filas) {
   if (!ordenId || !filas || !filas.length) return;
@@ -576,12 +621,20 @@ async function hjpEmitirOPs(rc) {
   const hechas = st.ops ? st.ops.slice() : [];
   const pend = drafts.filter(d => !hechas.some(h => h.key === d.key));
   if (!pend.length) { pmToast('Esas OP ya estaban emitidas: quedaron enlazadas a la hoja'); hjpPintarRes(); return; }
+  let previas;
+  try { previas = await _hjpRevisarOPPrevias(new Set(pend.map(d => String(d.cod).toUpperCase())), new Set(hechas.map(h => h.numero))); }
+  catch (err) { pmToast('No pude revisar si esos pedidos ya tienen OP, no emito: ' + err.message, 'err', 8000); return; }
+  if (previas.choques.length) {
+    alert('No se emite: una línea de pedido no puede tener dos OP.\n\n' + previas.choques.join('\n') +
+      '\n\nQuita esas unidades de la hoja y vuelve a dar el visto bueno. Para hacer de más para inventario, agrega una fila nueva.');
+    return;
+  }
   if (!confirm('Se van a emitir ' + pend.length + ' orden' + (pend.length > 1 ? 'es' : '') + ' de producción de la receta ' + g.recCode +
     ' (' + e.lotes.length + ' lote' + (e.lotes.length > 1 ? 's' : '') + '). ¿Emitir?')) return;
   _hjpOcupado = true;
   hjpPintarRes();
   const fecha = _hjpFecha || pmHoy();
-  const asig = hjpAsignarPedidos(drafts);
+  const asig = hjpAsignarPedidos(drafts, previas.libre);
   let fallo = null, sinEnlace = false;
   for (const d of pend) {
     try {
@@ -1885,6 +1938,10 @@ function hjpImprimir() {
 // guarda el costo estándar de cada producto). No emite nada: solo precarga la
 // lista y la fecha para que se revise y se pulse "Generar".
 function hjpAOrdenes() {
+  if (_hjpFilas.some(x => (x.ped || []).length)) {
+    alert('Esta hoja viene de pedidos: emite las órdenes desde la misma hoja (visto bueno y «Emitir orden de producción»), así quedan ligadas y no se repiten.');
+    return;
+  }
   if (_hjpSim) { pmToast('Es una simulación: no se pasa nada a Órdenes de producción', 'err'); return; }
   const items = _exItems();
   const filas = [];
