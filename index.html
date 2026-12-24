@@ -73,8 +73,8 @@
         <button class="ntab" data-tab="pg-promo" onclick="showTab('pg-promo');pmCloseNav()">🎁 Promocional</button>
         <button class="ntab" data-tab="pg-toma-rapida" onclick="showTab('pg-toma-rapida');pmCloseNav()">⚡ Toma rápida</button>
         <button class="ntab" onclick="window.open('pedidos_wa.html','_blank','noopener');pmCloseNav()">💬 Pedidos por WhatsApp</button>
+        <button class="ntab" onclick="pedDevolucion();pmCloseNav()">↩️ Devolución / nota de crédito</button>
         <button class="ntab" data-tab="pg-reversos" onclick="showTab('pg-reversos');pmCloseNav()">↩️ Reversar venta</button>
-        <button class="ntab" data-tab="pg-inv-pt" onclick="showTab('pg-inv-pt');pmCloseNav()">📦 Producto terminado disponible</button>
         <div class="drop-h">Consultas y reportes</div>
         <button class="ntab" onclick="pcqAbrir('cxc');pmCloseNav()">💼 Estado de cuenta</button>
         <button class="ntab" onclick="pcqAbrir('prod');pmCloseNav()">🛍 Pedidos por producto</button>
@@ -84,8 +84,9 @@
     </div>
 
     <div class="nav-group">
-      <button class="nav-toggle" onclick="pmToggleGroup(this)">🔥 Producción ▾</button>
+      <button class="nav-toggle" onclick="pmToggleGroup(this)">🔥 Planta ▾</button>
       <div class="group-drop">
+        <div class="drop-h">Producción</div>
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
         <button class="ntab" data-tab="pg-listado-prod" onclick="showTab('pg-listado-prod');pmCloseNav()">📝 Pedidos por producir</button>
@@ -99,6 +100,11 @@
         <button class="ntab" data-tab="pg-hoja-control" onclick="showTab('pg-hoja-control');pmCloseNav()">🌡️ Hoja de control de proceso</button>
         <button class="ntab" data-tab="pg-prod" onclick="showTab('pg-prod');pmCloseNav()">🔥 Producción</button>
         <button class="ntab" data-tab="pg-inv-prod" onclick="showTab('pg-inv-prod');pmCloseNav()">🏬 Consulta de bodegas</button>
+        <div class="drop-h">Logística</div>
+        <button class="ntab" data-tab="pg-despacho" onclick="showTab('pg-despacho');pmCloseNav()">🛵 Pedidos por despachar</button>
+        <button class="ntab" data-tab="pg-zonas" onclick="showTab('pg-zonas');pmCloseNav()">🗺️ Zonas y rutas</button>
+        <button class="ntab" data-tab="pg-inv-pt" onclick="showTab('pg-inv-pt');pmCloseNav()">📦 Producto terminado disponible</button>
+        <button class="ntab" onclick="showTab('pg-rep');repTab('otif');pmCloseNav()">🎯 OTIF (entregas a tiempo)</button>
       </div>
     </div>
 
@@ -434,7 +440,12 @@
     <div class="modal-title">↩️ Nota de crédito</div>
     <div id="nc-titulo" style="font-size:12px;color:var(--cream2);margin-bottom:8px"></div>
     <input type="hidden" id="nc-ped">
-    <div style="font-size:11px;color:var(--cream2);margin-bottom:10px;line-height:1.5">Nota de crédito <b>financiera</b>: corrige el monto facturado. No mueve inventario ni reversa costo (el producto se horneó y se entregó). La factura y las líneas quedan intactas.</div>
+    <div style="margin-bottom:10px"><label style="font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--cream2)">Tipo</label>
+      <select id="nc-tipo" onchange="pcNcTipo()" style="width:100%;padding:8px 10px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px;margin-top:4px">
+        <option value="financiera">Solo monto (no regresa producto)</option>
+        <option value="devolucion">Devolución: el producto regresa a la bodega 03</option>
+      </select></div>
+    <div style="font-size:11px;color:var(--cream2);margin-bottom:10px;line-height:1.5">La factura y las líneas quedan intactas. En <b>devolución</b> escribes las <b>unidades</b> que regresan; si lo abonado supera el nuevo total, la diferencia se devuelve por SINPE.</div>
     <div id="nc-lineas" style="margin-bottom:10px"></div>
     <div style="margin-bottom:10px">
       <label style="font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;color:var(--cream2)">Motivo (obligatorio)</label>
@@ -2497,7 +2508,7 @@
 
 <div class="page" id="pg-ventas-reales">
   <div class="pg-title">💰 Ventas reales</div>
-  <div class="pg-sub">Lo que realmente se vendió: pedidos <b>pagados</b>, por producto y por mes del año. Los reversos restan en el mes en que se hacen.</div>
+  <div class="pg-sub">Venta por producto y por mes del año: <b>cobrada</b> (los reversos restan en el mes en que se hacen) y <b>por pagar</b> (entregada sin cobrar, en el mes de entrega).</div>
   <div class="card">
     <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
       <div class="col sm" style="min-width:150px"><label>Año</label>
@@ -2506,6 +2517,8 @@
           <input type="number" id="vrl-anio" min="2000" max="2100" step="1" style="text-align:center;width:84px" onchange="vrlSetAnio(this.value)">
           <button class="btn btn-out" onclick="vrlAnioNav(1)" aria-label="Año siguiente">▶</button>
         </div></div>
+      <div class="col" style="flex:none"><label>Venta</label>
+        <div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn btn-out" id="vrl-b-total" onclick="vrlSetVenta('total')">Total</button><button class="btn btn-out" id="vrl-b-cob" onclick="vrlSetVenta('cob')">Cobrada</button><button class="btn btn-out" id="vrl-b-pp" onclick="vrlSetVenta('pp')">Por pagar</button></div></div>
       <div class="col" style="flex:none"><label>Orden</label>
         <div style="display:flex;gap:4px"><button class="btn btn-out" id="vrl-b-cod" onclick="vrlSetOrden('cod')">Por código</button><button class="btn btn-out" id="vrl-b-alfa" onclick="vrlSetOrden('alfa')">A→Z</button></div></div>
       <div class="col" style="flex:none"><label>Cifras</label>
@@ -2563,6 +2576,51 @@
     <div id="cck-lista" style="margin-top:12px"></div>
   </div>
   <div id="cck-hojas"></div>
+</div>
+
+<!-- ═══ 🛵 Logística ═══ -->
+<div class="page" id="pg-despacho">
+  <div class="pg-title">🛵 Pedidos por despachar</div>
+  <div class="pg-sub">Filtra por fecha de entrega, marca los pedidos, asígnales zona y fecha prometida, e imprime la hoja de ruta.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="dsp-desde" onchange="dspRender()"></div>
+      <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="dsp-hasta" onchange="dspRender()"></div>
+      <div class="col sm" style="min-width:150px"><label>Zona / ruta</label><select id="dsp-zona" onchange="dspRender()"><option value="">Todas</option></select></div>
+      <div class="col" style="flex:none"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dsp-todos" onchange="dspCargar()" style="width:auto"> Incluir los que aún están en producción</label></div>
+      <div class="col" style="flex:none"><button class="btn btn-out" onclick="dspCargar()">🔄 Actualizar</button></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col" style="flex:none"><button class="btn btn-out btn-sm" onclick="dspMarcarTodos(true)">Marcar todos</button> <button class="btn btn-out btn-sm" onclick="dspMarcarTodos(false)">Desmarcar</button></div>
+      <div class="col" style="flex:none;font-size:13px" id="dsp-n"></div>
+    </div>
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <div class="col sm" style="min-width:160px"><label>Zona para lo marcado</label><select id="dsp-asig"></select></div>
+      <div class="col" style="flex:none"><button class="btn btn-gold" onclick="dspAsignarZona()">Asignar zona</button></div>
+      <div class="col sm" style="min-width:150px"><label>Fecha prometida</label><input type="date" id="dsp-prom"></div>
+      <div class="col" style="flex:none"><button class="btn btn-out" onclick="dspAsignarPrometida()">Guardar fecha</button></div>
+      <div class="col" style="flex:none"><button class="btn btn-gold" onclick="dspImprimir()">🖨 Hoja de ruta</button></div>
+    </div>
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <div class="col sm" style="min-width:150px"><label>Fecha real de entrega</label><input type="date" id="dsp-real"></div>
+      <div class="col" style="flex:none"><button class="btn btn-gold" onclick="dspEntregar()">✅ Marcar entregados</button></div>
+    </div>
+  </div>
+  <div id="dsp-lista"></div>
+</div>
+
+<div class="page" id="pg-zonas">
+  <div class="pg-title">🗺️ Zonas y rutas</div>
+  <div class="pg-sub">Maestro de zonas de entrega. El código define el orden en la hoja de ruta. Las zonas no se borran: se desactivan.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col" style="flex:none"><button class="btn btn-gold" onclick="zonEditar()">➕ Nueva zona</button></div>
+      <div class="col sm" style="min-width:140px"><label>Ordenar por</label><select onchange="zonOrden(this.value)"><option value="codigo">Código</option><option value="nombre">Nombre</option></select></div>
+    </div>
+  </div>
+  <div id="zon-lista"></div>
 </div>
 
 <!-- ═══ 📝 Pedidos por producir: listado para planear la producción (por pan, pedidos, kilos netos y total por receta) ═══ -->
@@ -3031,13 +3089,13 @@
 <script src="dashboard_kilos.js?v=20261205b"></script>
 
 <script src="otif.js?v=20261223d"></script>
-<script src="pan.js?v=20261223d"></script>
+<script src="pan.js?v=20261224e"></script>
 
-<script src="galletas.js?v=20261220b"></script>
+<script src="galletas.js?v=20261224e"></script>
 <script src="pedidos_vista.js?v=20261223d"></script>
 <script src="toma_rapida.js?v=20261220b"></script>
 
-<script src="comercial.js?v=20261222b"></script>
+<script src="comercial.js?v=20261224e"></script>
 
 <script src="produccion.js?v=20261206a"></script>
 
@@ -3099,7 +3157,7 @@
 <script src="costos_reportes.js?v=20261223b"></script>
 <script src="costos_equilibrio.js?v=20261129a"></script>
 <script src="costos_budget.js?v=20261209b"></script>
-<script src="ventas_reales.js?v=20261129a"></script>
+<script src="ventas_reales.js?v=20261224e"></script>
 <script src="reporte_ventas.js?v=20261129a"></script>
 <script src="portafolio_clientes.js?v=20261209a"></script>
 <script src="rentabilidad_cliente.js?v=20261209a"></script>
@@ -3108,7 +3166,7 @@
 <script src="listado_produccion.js?v=20261222f"></script>
 <script src="costos_compras.js?v=20261223b"></script>
 <script src="caja.js?v=20261216b"></script>
-<script src="contabilidad.js?v=20261216k"></script>
+<script src="contabilidad.js?v=20261224e"></script>
 <script src="contab_nomina.js?v=20261216h"></script>
 <script src="throughput.js?v=20261213k"></script>
 <script src="costos_gasbud.js?v=20261209a"></script>
@@ -3140,10 +3198,10 @@
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="inventario.js?v=20261223a"></script>
 <script src="inventario_consumo.js?v=20261218a"></script>
-<script src="inventario_pt.js?v=20261216b"></script>
+<script src="inventario_pt.js?v=20261224e"></script>
 <script src="inventario_toma.js?v=20261221a"></script>
 <script src="inventario_req.js?v=20261223d"></script>
-<script src="op_ligar.js?v=20261223d"></script>
+<script src="op_ligar.js?v=20261224e"></script>
 <script src="inventario_sim.js?v=20261223b"></script>
 <script src="ing_subpasos.js?v=20261205a"></script>
 <script src="costos_hoja.js?v=20261205a"></script>
@@ -3153,23 +3211,25 @@
 <script src="precio_venta.js?v=20261223b"></script>
 <script src="precio_venta_std.js?v=20261215d"></script>
 <script src="explosion.js?v=20261223b"></script>
-<script src="ordenes_prod.js?v=20261222a"></script>
-<script src="hoja_panadero.js?v=20261223g"></script>
+<script src="ordenes_prod.js?v=20261224e"></script>
+<script src="hoja_panadero.js?v=20261224e"></script>
 <script src="hoja_control.js?v=20261208a"></script>
 <script src="reporte_control.js?v=20261215h"></script>
 <script src="simulador.js?v=20261207q"></script>
 <script src="molde.js?v=20261031a"></script>
 <script src="consulta_receta.js?v=20261130b"></script>
 <script src="promo.js?v=20261210g"></script>
-<script src="reversos.js?v=20261210b"></script>
-<script src="recibos.js?v=20261222b"></script>
+<script src="reversos.js?v=20261224e"></script>
+<script src="recibos.js?v=20261224e"></script>
 <script src="consultas_pedidos.js?v=20261210a"></script>
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 <script src="cocinero.js?v=20261222f"></script>
 <script src="planificar_hornada.js?v=20261224c"></script>
 
-<script src="pm_app.js?v=20261224a"></script>
+<script src="pedidos_reglas.js?v=20261224f"></script>
+<script src="logistica.js?v=20261224f"></script>
+<script src="pm_app.js?v=20261224d"></script>
 <script src="pm_mobile.js?v=20261216a"></script>
 <script src="pm_menu.js?v=20261210b"></script>
 

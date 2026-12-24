@@ -402,16 +402,18 @@ async function pgChgSt(id, st) {
   if (!p) return;
   if (pvPagadoBloqueaCambio(p.status, st)) { pgRender(); return; }
   const prevSt = p.status;
+  st = await pedValidarCambio(p, prevSt, st);   // reglas de estado (pedidos_reglas.js)
+  if (!st || st === prevSt) { pgRender(); return; }
   pvLog('galleta', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('pedidos'); pgRender();
   pvSincDonacion('galleta', p);
   if (pmDB.disponible()) {
     // Si el pedido aún se está guardando en el servidor, se espera (ver pan.js).
     if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
-    if (p._sbId) pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] pgChgSt:', e.message));
+    if (p._sbId) await pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] pgChgSt:', e.message));
     if (typeof pmFacturarAlEstado === 'function') await pmFacturarAlEstado('galleta', p, st);
     // Crear venta al pagar
-    if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
+    if ((st === 'Pagado' || st === 'En recepción pagado') && prevSt !== st) {
       // Recibo (recibos.js): emite el recibo por el saldo; si ya estaba cubierto por abonos no emite nada.
       if (typeof rcbAlPagar === 'function') await rcbAlPagar('galleta', p);
       const refId = 'GALL-' + id;

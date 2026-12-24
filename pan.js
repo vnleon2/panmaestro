@@ -570,6 +570,8 @@ async function ppChgStatus(id, st) {
   if (!p) return;
   if (pvPagadoBloqueaCambio(p.status, st)) { ppRender(); return; }
   const prevSt = p.status;
+  st = await pedValidarCambio(p, prevSt, st);   // reglas de estado (pedidos_reglas.js)
+  if (!st || st === prevSt) { ppRender(); return; }
   pvLog('pan', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('pedidos'); ppRender();
   pvSincDonacion('pan', p);
@@ -579,10 +581,10 @@ async function ppChgStatus(id, st) {
     // Si el pedido aún se está guardando en el servidor, se espera: sin eso la venta
     // quedaba sin pedido_id (y el estado sin guardar) — «venta sin pedido de origen».
     if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
-    if (p._sbId) pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] ppChgStatus:', e.message));
+    if (p._sbId) await pmDB.pedidos.cambiarStatus(p._sbId, st).catch(e => console.warn('[pmDB] ppChgStatus:', e.message));
     if (typeof pmFacturarAlEstado === 'function') await pmFacturarAlEstado('pan', p, st);
     // Crear venta al pagar
-    if ((st === 'Pagado' || st === 'en recepción pagado') && prevSt !== st) {
+    if ((st === 'Pagado' || st === 'En recepción pagado') && prevSt !== st) {
       // Recibo (recibos.js): emite el recibo por el saldo; si ya estaba cubierto por abonos no emite nada.
       if (typeof rcbAlPagar === 'function') await rcbAlPagar('pan', p);
       const refId = 'PAN-' + id;

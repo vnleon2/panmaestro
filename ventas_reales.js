@@ -22,6 +22,8 @@ let _vrlProds = [];        // productos de productos_terminados (peso > 5 g)
 let _vrlOrden = 'cod';     // 'cod' | 'alfa'
 let _vrlSoloVenta = false; // true → esconde filas sin venta
 let _vrlModo = 'un';       // 'un' unidades | 'col' colones
+let _vrlVenta = 'total';      // 'total' | 'cob' cobrada | 'pp' por pagar
+let _vrlPP = [];            // entregado sin cobrar, mismo formato que la función
 let _vrlReq = 0;           // descarta respuestas viejas si se cambia de año rápido
 
 const VRL_MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -65,6 +67,26 @@ function vrlFmt(v, modo) {
     : v.toLocaleString('es-CR', { maximumFractionDigits: 1 });
 }
 
+// Entregado y sin cobrar: cuenta en el mes de la entrega, por cantidad × precio de línea (menos lo devuelto)
+function vrlPorPagar(peds, lins, ncs, anio) {
+  const mes = {};
+  (peds || []).forEach(p => {
+    const f = String(p.fecha_real || p.fecha_entrega || p.fecha || '');
+    if (!p.anulado && pmEstaEntregado(p.status) && !pmEstaPagado(p.status) && f.slice(0, 4) === String(anio)) mes[p.id] = f.slice(0, 7) + '-01';
+  });
+  const filas = [], porLinea = {};
+  (lins || []).forEach(l => {
+    porLinea[l.id] = l;
+    if (mes[l.pedido_id] && !l.donacion) filas.push({ mes: mes[l.pedido_id], producto_id: l.producto_id, unidades: Number(l.cantidad) || 0, monto: (Number(l.precio_applied) || 0) * (Number(l.cantidad) || 0) });
+  });
+  (ncs || []).filter(n => n.estado !== 'anulada' && n.tipo === 'devolucion' && mes[n.pedido_id]).forEach(n => (n.detalle || []).forEach(d => {
+    const l = porLinea[d.linea_id];
+    if (l) filas.push({ mes: mes[n.pedido_id], producto_id: l.producto_id, unidades: -(Number(d.cant_dev) || 0), monto: -(Number(d.monto) || 0) });
+  }));
+  return filas;
+}
+function vrlSetVenta(v) { _vrlVenta = v; vrlRender(); }
+
 // ═══════════════════════════════════════════════════════════
 // CARGA
 // ═══════════════════════════════════════════════════════════
@@ -84,7 +106,9 @@ async function vrlCargar() {
       pmDB.rpc('ventas_reales_matriz', { p_anio: _vrlAnio }),
       pmDB.get('productos_terminados', {})
     ]);
+    const [peds, lins, ncs] = await Promise.all([_invTodo('pedidos', 'id'), _invTodo('pedido_lineas', 'id'), pmDB.get('nota_credito_pedido').catch(() => [])]);
     if (req !== _vrlReq) return;   // llegó tarde: ya se pidió otro año
+    _vrlPP = vrlPorPagar(peds, lins, ncs, _vrlAnio);
     _vrlDatos = Array.isArray(filas) ? filas : [];
     _vrlProds = (prods || [])
       .filter(p => Number(p.peso_g || 0) > 5)
@@ -119,7 +143,8 @@ function vrlRender() {
   const out = document.getElementById('vrl-tabla');
   if (!out) return;
   const modo = _vrlModo;
-  const mapa = vrlArmarMapa(_vrlDatos, modo);
+  const mapa = vrlArmarMapa(_vrlVenta === 'cob' ? _vrlDatos : _vrlVenta === 'pp' ? _vrlPP : _vrlDatos.concat(_vrlPP), modo);
+  ['total', 'cob', 'pp'].forEach(v => { const b = document.getElementById('vrl-b-' + v); if (b) b.classList.toggle('on', _vrlVenta === v); });
 
   // Productos del maestro + cualquiera con venta que ya no esté activo/listado
   let filas = vrlOrdenar(_vrlProds.filter(p => p.activo !== false || vrlTieneVenta(mapa[p.id])), _vrlOrden);

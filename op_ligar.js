@@ -107,6 +107,7 @@ async function ligGrabar() {
     }
     await pmDB.insert('op_pedidos', marcadas.map(f => ({ orden_id: f.ordenId, pedido_tipo: f.tipo, pedido_id: f.id, pedido_num: f.num, producto_cod: f.cod, unidades: f.uds })));
     pmToast('✓ ' + marcadas.length + ' enlace(s) grabado(s)');
+    await pedSincronizarOP(marcadas.filter(f => f.tipo === 'P').map(f => f.id));
     _invr.lig = null; _invr.ligOcupado = false;
     await invrCargar();
   } catch (e) {

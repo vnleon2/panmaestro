@@ -353,7 +353,7 @@ async function _rvsGuardar(monto, motivo, detalle) {
     const creada = await pmDB.ventas.crear({
       fecha_pago: pmHoy(),
       total: -monto,
-      metodo_pago: v.metodo_pago || 'sinpe',
+      metodo_pago: 'sinpe',   // la devolución de plata sale por SINPE (regla 24 dic 2026)
       cliente_nom: v.cliente_nom,
       tipo: v.tipo,
       notas: 'REV-' + String(v.id).slice(0, 8) + '-' + Date.now(),

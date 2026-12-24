@@ -368,6 +368,8 @@ async function pcChgSt(pedId, st) {
   if (!p) return;
   if (pvPagadoBloqueaCambio(p.status, st)) { pcRender(); return; }
   const prevSt = p.status;
+  st = await pedValidarCambio(p, prevSt, st);   // reglas de estado (pedidos_reglas.js)
+  if (!st || st === prevSt) { pcRender(); return; }
   pvLog('com', p, 'Estado', prevSt + ' → ' + st);
   p.status = st; pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
@@ -704,6 +706,7 @@ async function pcNcAbrir(pedId, kind = 'com') {
   await pcCargarNcs([p._sbId]);   // lo ya acreditado, al día
   _pcNcKind = kind;
   document.getElementById('nc-ped').value = pedId;
+  document.getElementById('nc-tipo').value = 'financiera';
   document.getElementById('nc-titulo').textContent = (p.cliNom || p.cli || '') + ' · Factura ' + p.numFac + (p.numPed ? ' · ' + p.numPed : '');
   document.getElementById('nc-lineas').innerHTML =
     `<div style="display:flex;gap:8px;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--cream2);padding-bottom:4px;border-bottom:1px solid var(--border)">
@@ -727,9 +730,31 @@ async function pcNcAbrir(pedId, kind = 'com') {
   mOpen('m-nc');
 }
 
+// Cambiar entre «solo monto» y «devolución» (en devolución se escriben unidades)
+function pcNcTipo() {
+  const p = _ncBuscar(_pcNcKind, document.getElementById('nc-ped').value);
+  if (!p) return;
+  const dev = document.getElementById('nc-tipo').value === 'devolucion';
+  document.querySelectorAll('#nc-lineas .nc-in').forEach(i => {
+    const l = (p.lineas || []).find(x => _pcNcKey(x) === i.dataset.key);
+    if (!l) return;
+    const uds = Math.max(0, (Number(l.cant) || 1) - _pcNcDevuelto(p, i.dataset.key));
+    i.value = ''; i.dataset.uds = uds; i.step = dev ? '1' : 'any';
+    i.max = dev ? uds : i.dataset.disp;
+    i.placeholder = dev ? 'uds' : '0';
+  });
+  pcNcResumen();
+}
+function _pcNcDevuelto(p, key) {
+  let t = 0;
+  (p.ncs || []).filter(n => n.estado !== 'anulada' && n.tipo === 'devolucion').forEach(n =>
+    (Array.isArray(n.detalle) ? n.detalle : []).forEach(d => { if (String(d.linea_id || d.lid) === String(key)) t += Number(d.cant_dev) || 0; }));
+  return t;
+}
+
 function pcNcTodo(key) {
   const el = [...document.querySelectorAll('#nc-lineas .nc-in')].find(i => i.dataset.key === String(key));
-  if (el) { el.value = el.dataset.disp; pcNcResumen(); }
+  if (el) { el.value = document.getElementById('nc-tipo').value === 'devolucion' ? el.dataset.uds : el.dataset.disp; pcNcResumen(); }
 }
 
 // Lee lo digitado: líneas con monto, total y errores.
@@ -743,6 +768,13 @@ function _pcNcLeer(p) {
     if (!l) return;
     if (!isFinite(m) || m < 0) { errores.push('Monto inválido en ' + pvNombreProd(kind, l.pid)); return; }
     if (m === 0) return;
+    if (document.getElementById('nc-tipo').value === 'devolucion') {
+      const uds = Number(i.dataset.uds) || 0;
+      if (!Number.isInteger(m) || m > uds) { errores.push('Devuelve entre 1 y ' + uds + ' unidades de ' + pvNombreProd(kind, l.pid)); return; }
+      const monto = Math.min(disp, Math.round(m * _ncPrecio(kind, l) * 100) / 100);
+      items.push({ l, monto, cant_dev: m });
+      return;
+    }
     if (m > disp + 0.001) { errores.push('Lo acreditado en ' + pvNombreProd(kind, l.pid) + ' supera lo disponible (' + pmMoney(disp) + ')'); return; }
     items.push({ l, monto: Math.round(m * 100) / 100 });
   });
@@ -777,17 +809,25 @@ async function pcNcEmitir() {
   const motivo = document.getElementById('nc-motivo').value;
   if (!motivo) { pmToast('Elige el motivo de la nota de crédito', 'err'); return; }
   const nota = document.getElementById('nc-nota').value.trim();
+  const tipo = document.getElementById('nc-tipo').value;
+  if (tipo === 'devolucion' && items.some(it => !it.l._sbId)) { pmToast('Recarga la app antes de devolver: falta sincronizar las líneas del pedido', 'err', 5000); return; }
+  // Con abonos: primero se rebaja la deuda y solo se devuelve lo pagado de más
+  const nuevoTotal = Math.max(0, pmTotalBrutoDe(kind, p) - pmNcMonto(p) - total);
+  const antes = Math.max(0, pmTotalBrutoDe(kind, p) - pmNcMonto(p));
+  const reembolso = Math.max(0, Math.round((Math.min(_pcNcCobrado || 0, antes) - nuevoTotal) * 100) / 100);
+  if (reembolso > 0 && !await pmConfirmar('El cliente abonó más que el nuevo total. Hay que devolverle ' + pmMoney(reembolso) + ' por SINPE.\n¿Emitir la nota y registrar esa devolución?', { ok: 'Sí, emitir' })) return;
   _pcNcOcupado = true;
   try {
     const n = await _corrSiguiente('nota_credito');
     if (!n) { pmToast('Sin conexión: no se puede asignar el número de la nota de crédito. Prueba de nuevo con internet.', 'err', 6000); return; }
     const num = _corrFmt(n, 'NC-');
     const fila = {
-      numero: num, fecha: pmHoy(), tipo: 'financiera', pedido_id: p._sbId, pedido_ref: p.numPed || null, factura: p.numFac,
+      numero: num, fecha: pmHoy(), tipo, pedido_id: p._sbId, pedido_ref: p.numPed || null, factura: p.numFac,
       cliente_id: p.cliId ? String(p.cliId) : null, cliente_nom: p.cliNom || p.cli || null,
       monto: total, motivo, nota: nota || null,
-      detalle: items.map(it => ({ linea_id: it.l._sbId || null, lid: it.l.lid, pid: it.l.pid, nombre: pvNombreProd(kind, it.l.pid), cant: it.l.cant || 1, precio: _ncPrecio(kind, it.l), monto: it.monto }))
+      detalle: items.map(it => ({ cant_dev: it.cant_dev || 0, linea_id: it.l._sbId || null, lid: it.l.lid, pid: it.l.pid, nombre: pvNombreProd(kind, it.l.pid), cant: it.l.cant || 1, precio: _ncPrecio(kind, it.l), monto: it.monto }))
     };
+    if (reembolso > 0) { fila.reembolso = reembolso; fila.reembolso_metodo = 'sinpe'; }
     let res;
     try { res = await pmDB.insert('nota_credito_pedido', fila); }
     catch (e) {

@@ -166,7 +166,7 @@ async function rcbAbonar(tipo, id, prepago) {   // prepago=true: registra la pla
     const { total, cobrado, saldo } = await rcbSaldoDe(tipo, p);
     if (saldo <= 0) { pmToast('Este pedido no tiene saldo pendiente', 'err', 3500); return; }
     const d = await pmDialogo({
-      titulo: prepago ? 'Prepago (el pedido NO cambia de estado)' : 'Abono al pedido',
+      titulo: prepago ? 'Prepago (si cubre el total, pasa a prepagado)' : 'Abono al pedido',
       info: 'Total <b>' + _rcbMon(total) + '</b> · abonado <b>' + _rcbMon(cobrado) + '</b> · saldo <b>' + _rcbMon(saldo) + '</b>',
       ok: 'Emitir recibo',
       campos: [
@@ -180,12 +180,16 @@ async function rcbAbonar(tipo, id, prepago) {   // prepago=true: registra la pla
     const monto = d.monto;
     const metodo = ['sinpe', 'efectivo', 'transferencia', 'otro'].includes(d.metodo) ? d.metodo : 'sinpe';
     const ref = d.ref;
-    const cierra = !prepago && monto >= saldo - 0.009;
+    const cubre = monto >= saldo - 0.009;
+    const cierra = !prepago && cubre && pmEstaEntregado(p.status);   // sin entrega no hay «Pagado» (regla 24 dic 2026)
     const rec = await _rcbCrear(tipo, p, { monto, metodo, referencia: ref, esAbono: true, notas: prepago ? 'Prepago (anticipo)' : null });
     pmToast('Recibo ' + rec.numero + ' emitido ✓', 'ok');
     if (cierra) {
       pmToast('Saldo en 0 — el pedido pasa a Pagado', 'ok', 3500);
-      await t.cambiarEstado(id, 'Pagado');
+      await t.cambiarEstado(id, /recepci/i.test(p.status) ? 'En recepción pagado' : 'Pagado');
+    } else if (cubre && !pmEstaEntregado(p.status)) {
+      const camino = { 'pedido': 'Por producir prepagado', 'en proceso': 'En proceso prepagado', 'por entregar': 'Por entregar prepagado' }[String(p.status || 'Pedido').toLowerCase()];
+      if (camino) { await t.cambiarEstado(id, camino); pmToast('Pagado por adelantado: el pedido pasa a «' + camino + '»', 'ok', 5000); }
     }
     rcbImprimir(rec.id, rec);
     if (typeof pvAbonosRefrescar === 'function') pvAbonosRefrescar();
