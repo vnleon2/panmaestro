@@ -1102,11 +1102,17 @@ function hjpAgruparMateriales(docs) {
     return { nombre, mats, total: mats.reduce((a, x) => a + x.g, 0) };
   }).filter(x => x.mats.length);
 }
+// masas: un resumen por mezcla (receta). unicos: cada ingrediente una sola vez, sumando toda la hoja.
 function hjpMaterialesHoja(plan) {
-  const docs = [];
-  ((plan && plan.grupos) || []).forEach(g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).forEach(d => { if (!d.compartido) docs.push(d); }));
-  const grupos = hjpAgruparMateriales(docs);
-  return { grupos, total: grupos.reduce((a, x) => a + x.total, 0) };
+  const todos = [], masas = [];
+  ((plan && plan.grupos) || []).forEach(g => {
+    const docs = hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).filter(d => !d.compartido);
+    todos.push(...docs);
+    const grupos = hjpAgruparMateriales(docs);
+    if (grupos.length) masas.push({ titulo: g.recCode + ' · ' + g.recNombre, grupos, total: grupos.reduce((a, x) => a + x.total, 0) });
+  });
+  const unicos = opgConsolidado(todos);
+  return { masas, unicos, total: unicos.reduce((a, x) => a + x.g, 0) };
 }
 function _hjpMaterialesFilas(grupos, fila) {
   return grupos.map(gr => `<tr class="sub"><td colspan="3"><b>${pmEsc(gr.nombre.toUpperCase())}</b></td></tr>` +
@@ -1115,17 +1121,21 @@ function _hjpMaterialesFilas(grupos, fila) {
 }
 
 function _hjpMaterialesHTML(plan, encabezado, fecha) {
-  const { grupos, total } = hjpMaterialesHoja(plan);
-  if (!grupos.length) return '';
-  return `<section class="hjp-rec">
+  const { masas, unicos, total } = hjpMaterialesHoja(plan);
+  if (!masas.length) return '';
+  const fila = x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`;
+  const pagina = (titulo, nota, cuerpo, suma, rotulo) => `<section class="hjp-rec">
     ${encabezado(_hjpNombreHoja().toUpperCase() + ' · MATERIALES', 'Pedido al almacén', fecha)}
-    <div class="hjp-h3">MATERIALES PARA TODA ESTA HOJA · POR PREPARACIÓN</div>
-    <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla está en las páginas siguientes y la de cada lote, en su tarjeta de producción de lote.</div>
+    <div class="hjp-h3">${pmEsc(titulo)}</div>
+    <div class="hjp-mu" style="margin-bottom:4px">${nota}</div>
     <table class="hjp-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
-      ${_hjpMaterialesFilas(grupos, x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`)}
-      <tr class="tot"><td>TOTAL DE MATERIALES</td><td class="n">${opgF(total)}</td><td></td></tr>
+      ${cuerpo}
+      <tr class="tot"><td>${rotulo}</td><td class="n">${opgF(suma)}</td><td></td></tr>
     </tbody></table>
   </section>`;
+  const varias = masas.length > 1;
+  return masas.map(m => pagina('MATERIALES DE LA MASA · ' + m.titulo, 'Separados por preparación, para pesar.', _hjpMaterialesFilas(m.grupos, fila), m.total, varias ? 'TOTAL DE ESTA MASA' : 'TOTAL DE MATERIALES')).join('') +
+    (varias ? pagina('TOTAL PARA EL ALMACÉN · CADA INGREDIENTE UNA SOLA VEZ', 'Suma de las ' + masas.length + ' masas. Pida esto al almacén.', unicos.map(fila).join(''), total, 'TOTAL DE MATERIALES') : '');
 }
 
 // Aviso en pantalla, antes de emitir: cuánto levain hay que dejar listo.
@@ -2022,13 +2032,14 @@ const _hjpHdPiso = (titulo, fecha) => `<div class="pz-hd"><div><div class="a">Pa
 
 function hjpImprimirSolicitud() {
   const plan = _hjpPlanPiso(); if (!plan) return;
-  const { grupos, total } = hjpMaterialesHoja(plan);
-  if (!grupos.length) { pmToast('La hoja no tiene materiales que pedir', 'err'); return; }
+  const { masas, unicos, total } = hjpMaterialesHoja(plan);
+  if (!masas.length) { pmToast('La hoja no tiene materiales que pedir', 'err'); return; }
+  const fila = x => `<tr><td>${pmEsc(x.n)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`;
   const fecha = opgFechaTxt(_hjpFecha || pmHoy());
   const cuerpo = `<section class="pz-tj">${_hjpHdPiso('SOLICITUD A BODEGA', fecha)}
     <div class="pz-nota">${_hjpNombreHoja()} <b>${pmEsc(_hjpNube.numero || '—')}</b> · ${pmEsc(fecha)} · Producción: ${plan.grupos.map(g => pmEsc(g.recCode + ' ' + g.recNombre)).join(' · ')}</div>
     <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
-      ${_hjpMaterialesFilas(grupos, x => `<tr><td>${pmEsc(x.n)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`)}
+      ${masas.length > 1 ? unicos.map(fila).join('') : _hjpMaterialesFilas(masas[0].grupos, fila)}
       <tr class="tot"><td>Total de materiales</td><td class="n">${opgF(total)}</td><td></td></tr>
     </tbody></table>
     <div class="pz-firma"><div>Solicita (panadero)</div><div>Entrega (bodega)</div><div>Recibe</div></div></section>`;
