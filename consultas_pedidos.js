@@ -16,7 +16,7 @@ const _pcq = {
 };
 
 const _PCQ_TIPOS = [['pan', '🍞 Pan'], ['galleta', '🍪 Galletas'], ['comercial', '🏪 Comercial']];
-const _PCQ_ESTADOS = [['todos', 'Todos'], ['pendientes', '🟡 Pendientes'], ['cerrados', '✅ Cerrados'], ['pagados', '💰 Pagados'], ['cobrar', '🔴 Por cobrar']];
+const _PCQ_ESTADOS = [['todos', 'Todos'], ['producir', '🥖 Por producir'], ['entregar', '🛵 Por entregar'], ['entregado_sin_pagar', '🔴 Por cobrar (entregados)'], ['pendientes', '🟡 Todo lo no cerrado'], ['cerrados', '✅ Cerrados'], ['pagados', '💰 Pagados']];
 
 const _PCQ_CSS = `
 .pcq-stats{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
