@@ -131,6 +131,10 @@ function pvEnRango(p, st, r) {
 function pvPasaEstado(p, estado) {
   switch (estado) {
     case 'pendientes': return !pmEstaCerrado(p);
+    // Cada pedido abierto cae en una sola de estas tres (24 dic 2026)
+    case 'producir':   return pmFaltaProducir(p);
+    case 'entregar':   return pmFaltaEntregar(p) && !pmFaltaProducir(p);
+    case 'entregado_sin_pagar': return pmEstaEntregado(p.status) && !pmEstaPagado(p.status);
     case 'cerrados':   return pmEstaCerrado(p);
     case 'pagados':    return pmEstaPagado(p.status);
     case 'cobrar':     return !pmEstaPagado(p.status);
