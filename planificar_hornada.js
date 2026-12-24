@@ -72,11 +72,11 @@ async function phnInit() {
   phnCargarTiempos();
 }
 
-// masa neta por pan según su receta (sin rellenos ni merma)
+// masa a mezclar por pan según su receta: CON merma, sin rellenos
 function phnMasaReceta(i) {
   if (_phnMasaRec[i.cod] === undefined) {
     let m = 0;
-    try { const r = exCalcular(i.item, i.peso, 1); if (r) m = Math.round(r.gMezcla / pmFactorMerma(r.merma)); } catch (e) { console.warn('[phn]', i.cod, e.message); }
+    try { const r = exCalcular(i.item, i.peso, 1); if (r) m = Math.round(r.gMezcla); } catch (e) { console.warn('[phn]', i.cod, e.message); }
     _phnMasaRec[i.cod] = m;
   }
   return _phnMasaRec[i.cod];
@@ -92,7 +92,7 @@ async function phnCargarTiempos() {
   try {
     const [prods, rutas] = await Promise.all([
       pmDB.get('productos_terminados', {}),
-      pmDB.get('cost_rutas', {}, 'producto_id,cost_ruta_etapas(unidad,t_tanda_min,t_unidad_min)')
+      pmDB.get('cost_rutas', {}, 'producto_id,cost_ruta_etapas(unidad,t_tanda_min,t_unidad_min,cost_etapas(nombre))')
     ]);
     const cod = {}; (prods || []).forEach(p => { cod[p.id] = p.codigo; });
     _phnTiempos = {};
@@ -100,10 +100,11 @@ async function phnCargarTiempos() {
       const et = r.cost_ruta_etapas || [];
       _phnTiempos[cod[r.producto_id]] = {
         lote: et.filter(x => x.unidad === 'kg').reduce((a, x) => a + Number(x.t_tanda_min || 0), 0),
-        pieza: et.reduce((a, x) => a + Number(x.t_unidad_min || 0), 0)
+        pieza: et.reduce((a, x) => a + Number(x.t_unidad_min || 0), 0),
+        horno: Number((et.find(x => /hornead/i.test((x.cost_etapas || {}).nombre || '')) || {}).t_tanda_min || 0)
       };
     });
-    phnResultado();
+    phnRender();
   } catch (e) { console.warn('[phn] tiempos', e.message); }
 }
 
@@ -140,7 +141,7 @@ function _phnFilas() {
     cod: i.cod, nombre: i.nombre, receta: i.receta, cant: Number(_phnCant[i.cod]) || 0,
     porBandeja: _phnCfg.bandeja[i.cod] ?? phnBandejaDefecto(i.nombre, i.peso),
     masa: _phnCfg.masa[i.cod] ?? phnMasaReceta(i),
-    min: _phnCfg.min[i.cod] ?? phnMinDefecto(i.nombre)
+    min: _phnCfg.min[i.cod] ?? ((_phnTiempos[i.cod] || {}).horno || phnMinDefecto(i.nombre))
   }));
 }
 
@@ -171,7 +172,7 @@ function phnRender() {
           <button class="btn btn-out btn-sm" onclick="phnQuitar('${pmEsc(f.cod)}')">✕</button></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${campo('Cantidad', f.cant, `phnCant('${pmEsc(f.cod)}',this.value)`)}
-          ${campo('Masa por pan (g)', f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`)}
+          ${campo('Masa por pan con merma (g)', f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Por bandeja', f.porBandeja, `phnAjuste('bandeja',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Minutos horno', f.min, `phnAjuste('min',this.value,'${pmEsc(f.cod)}')`)}
         </div></div>`).join('')}
@@ -202,7 +203,7 @@ function phnResultado() {
       <div style="font-weight:700;font-size:15px">${P.panes} panes · ${P.nLotes} lote${P.nLotes === 1 ? '' : 's'} · ${P.hornadas.length} hornada${P.hornadas.length === 1 ? '' : 's'}</div>
       ${avisos.map(a => `<div style="color:var(--red);font-size:12px;margin-top:4px">${pmEsc(a)}</div>`).join('')}
       <div style="margin-top:8px"><b>Lotes de batidora de ${lppGr(_phnCfg.lote)}</b>
-      ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)} · sobra ${lppGr(r.sobra)}${r.masa > 0 && r.sobra < r.masa * 0.03 ? ' <span style="color:var(--red)">⚠ va justa</span>' : ''}</div>`).join('')}</div>
+      ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)} · sobra ${lppGr(r.sobra)}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
         const libres = _phnCfg.bandejas - h.trays.length;
         return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min</b>
