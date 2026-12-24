@@ -211,7 +211,7 @@ async function _rcCalcular(desde, hasta) {
       venta:    parseFloat(v.total) || 0,
       pedAnulado: !!(ped && ped.anulado),
       sinPedido: !v.es_reverso && !ped,
-      sinLineas: !v.es_reverso && !lins.length,
+      sinLineas: !v.es_reverso && !lins.length && !conDonacion.has(v.pedido_id),
       mat, mo, gg, sinCosto
     };
   }).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.pedido).localeCompare(String(b.pedido)));
