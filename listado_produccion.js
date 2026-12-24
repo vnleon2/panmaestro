@@ -170,6 +170,7 @@ async function lppCargar() {
     const nom = {}; (clientes || []).forEach(c => { nom[c.id] = c.nombre; });
     _lppDatos = { pedidos: pedidos || [], promos: promos || [], prods: prods || [], clientes: nom, cob: lppCobertura(enlaces) };
     lppRender();
+    pvCargarAvisosOP().then(pvBannerOP);
   } catch (e) {
     if (req !== _lppReq) return;
     if (out) out.innerHTML = `<div class="card" style="color:var(--red);font-size:13px">No se pudo cargar el listado: ${pmEsc(e.message)}</div>`;

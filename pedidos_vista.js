@@ -214,8 +214,65 @@ function pvChips(p) {
   if (dias > 0) h += _pvChip(`⚠️ Atrasado ${dias} d`, 'var(--red)', '220,38,38', 'La fecha de entrega ya pasó y el pedido sigue sin entregar');
   if (p.horaEntrega) h += _pvChip('🕐 ' + pmEsc(p.horaEntrega), 'var(--cream2)', '120,120,120', 'Hora de entrega');
   if (p.nota) h += _pvChip('📝 nota', 'var(--gold)', '200,146,42', pmEsc(p.nota));
+  const kind = G.pedidosPan.includes(p) ? 'pan' : G.pedidosGalletas.includes(p) ? 'galleta' : 'com';
+  const favor = p._sbId ? Math.round((_pvAbonos[p._sbId] || 0) - PV_CFG[kind].total(p)) : 0;
+  if (favor > 0) h += _pvChip('💸 Por pagar al cliente ' + pmMoney(favor), 'var(--red)', '220,38,38', 'Lo abonado supera el total del pedido');
+  if (p._sbId && _pvAvisoOP[p._sbId]) h += _pvChip('🔴 Cambió después de la OP', 'var(--red)', '220,38,38', pmEsc(_pvAvisoOP[p._sbId].cambios.join(' | '))) + `<button class="btn btn-out btn-xs" onclick="event.stopPropagation();pvEnterado('${p._sbId}')">✔ Producción enterada</button>`;
   return h;
 }
+
+// ── Semáforo rojo: el pedido cambió después de emitir su OP (24 dic 2026) ─────
+// Rojo mientras el último cambio sea posterior a la última OP ligada y al último «Producción enterada».
+const PV_CAMBIOS_OP = ['Línea agregada', 'Línea editada', 'Línea quitada', 'Cantidad editada', 'Línea ajustada', 'Fecha de entrega', 'Anulado'];
+let _pvAvisoOP = {};   // pedido_id → { num, cli, cambios: [texto] }
+let _pvAvisoOPTs = 0;
+function pvCambiosOP(enlaces, peds, hist) {
+  const t = v => new Date(v).getTime() || 0, desde = {}, res = {};
+  enlaces.forEach(e => { if (e.pedido_tipo === 'P' && e.op_ordenes && e.op_ordenes.estado !== 'anulada') desde[e.pedido_id] = Math.max(desde[e.pedido_id] || 0, t(e.created_at)); });
+  hist.forEach(h => { if (h.accion === 'Producción enterada' && desde[h.pedido_id]) desde[h.pedido_id] = Math.max(desde[h.pedido_id], t(h.created_at)); });
+  peds.forEach(p => {
+    if (!desde[p.id] || (!p.anulado && !pmFaltaEntregar(p))) return;
+    const c = hist.filter(h => h.pedido_id === p.id && PV_CAMBIOS_OP.includes(h.accion) && t(h.created_at) > desde[p.id]);
+    if (c.length) res[p.id] = { num: p.numero_pedido, cli: p.cliente_nom, cambios: c.map(h => h.accion + (h.detalle ? ': ' + h.detalle : '')) };
+  });
+  return res;
+}
+async function pvCargarAvisosOP() {
+  _pvAvisoOPTs = Date.now();
+  if (!pmDB.disponible()) return _pvAvisoOP;
+  try {
+    const enlaces = (await pmDB.get('op_pedidos', {}, 'pedido_tipo,pedido_id,created_at,op_ordenes(estado)&pedido_tipo=eq.P&limit=5000')) || [];
+    const ids = [...new Set(enlaces.map(e => e.pedido_id))];
+    const peds = [], hist = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const lista = ids.slice(i, i + 100).join(',');
+      peds.push(...((await pmDB.get('pedidos', {}, 'id,numero_pedido,cliente_nom,status,anulado&id=in.(' + lista + ')')) || []));
+      hist.push(...((await pmDB.get('pedido_historial', {}, 'pedido_id,accion,detalle,created_at&pedido_id=in.(' + lista + ')&order=created_at.asc&limit=5000')) || []));
+    }
+    const antes = JSON.stringify(_pvAvisoOP);
+    _pvAvisoOP = pvCambiosOP(enlaces, peds, hist);
+    if (JSON.stringify(_pvAvisoOP) !== antes) ['pan', 'galleta', 'com'].forEach(k => { if (document.getElementById(PV_CFG[k].ids.barra)) pvRender(k); });
+  } catch (e) { console.warn('[avisoOP]', e.message); }
+  return _pvAvisoOP;
+}
+async function pvEnterado(sbId) {
+  try {
+    await pmDB.insert('pedido_historial', { pedido_id: sbId, accion: 'Producción enterada', usuario: (await pvUsuario()) || null }, false);
+    pmToast('Anotado: producción enterada ✓');
+    await pvCargarAvisosOP();
+    pvBannerOP();
+  } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
+}
+// Cartel en «Pedidos por producir»
+function pvBannerOP() {
+  const out = document.getElementById(_pvBannerDe);
+  if (!out) return;
+  let el = document.getElementById('pv-op-aviso');
+  if (!el) { el = document.createElement('div'); el.id = 'pv-op-aviso'; out.parentNode.insertBefore(el, out); }
+  const l = Object.entries(_pvAvisoOP);
+  el.innerHTML = l.length ? `<div class="card" style="border:2px solid var(--red);font-size:13px"><b style="color:var(--red)">🔴 ${l.length} pedido(s) cambiaron después de su OP</b>${l.map(([id, a]) => `<div style="margin-top:8px"><b>${pmEsc(a.num || '')} · ${pmEsc(a.cli || '')}</b><br>${a.cambios.map(pmEsc).join('<br>')}<br><button class="btn btn-out btn-sm" onclick="pvEnterado('${id}')">✔ Producción enterada</button></div>`).join('')}</div>` : '';
+}
+const _pvBannerDe = 'lpp-hoja';
 
 function pvChipFechas(p) {
   let h = '';
@@ -383,6 +440,7 @@ function pvSaldo(kind, p) {
 function pvRenderBarra(kind, lista, sinRecargar) {
   const cfg = PV_CFG[kind], st = _pvEstado[kind];
   if (!sinRecargar && Date.now() - _pvAbonosTs > 3000) _pvCargarAbonos();
+  if (!sinRecargar && Date.now() - _pvAvisoOPTs > 3000) pvCargarAvisosOP();
   const el = document.getElementById(cfg.ids.barra);
   if (!el) return;
   const hoy = pmHoy();

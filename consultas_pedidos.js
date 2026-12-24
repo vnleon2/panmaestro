@@ -232,15 +232,19 @@ function pcqCalcCxc() {
     if (x.dias <= 7) tr.t0 += x.saldo; else if (x.dias <= 15) tr.t8 += x.saldo; else if (x.dias <= 30) tr.t16 += x.saldo; else tr.t31 += x.saldo;
   }));
   const tot = lista.reduce((a, g) => ({ n: a.n + g.peds.length, fac: a.fac + g.facturado, ab: a.ab + g.abonado, sal: a.sal + g.saldo }), { n: 0, fac: 0, ab: 0, sal: 0 });
-  return { lista, tr, tot };
+  // Por pagar a clientes: lo abonado supera el total (incluye pedidos ya pagados)
+  const favor = c.peds.filter(p => s.tipos[p.tipo]).map(p => ({ p, monto: Math.round((recPor[p.id] || []).reduce((a, r) => a + (Number(r.monto) || 0), 0) - _pcqTotalPed(p, c.lineas[p.id])) }))
+    .filter(x => x.monto > 0 && (!q || String(x.p.cliente_nom || '').toLowerCase().includes(q)));
+  return { lista, tr, tot, favor };
 }
 
 function _pcqStat(l, v) { return `<div class="pcq-stat"><div class="l">${l}</div><div class="v">${v}</div></div>`; }
 const _pcqTipoIc = { pan: '🍞', galleta: '🍪', comercial: '🏪' };
 
 function pcqHtmlCxc(imprimir) {
-  const { lista, tr, tot } = pcqCalcCxc();
-  const stats = `<div class="pcq-stats">${_pcqStat('Clientes', lista.length)}${_pcqStat('Pedidos', tot.n)}${_pcqStat('Facturado', pmMoney(tot.fac))}${_pcqStat('Abonado', pmMoney(tot.ab))}${_pcqStat('Por cobrar', pmMoney(tot.sal))}</div>
+  const { lista, tr, tot, favor } = pcqCalcCxc();
+  const porPagar = favor.length ? `<div class="pcq-rojo" style="margin:6px 0">💸 Por pagar a clientes ${pmMoney(favor.reduce((a, x) => a + x.monto, 0))}: ${favor.map(x => `${pmEsc(x.p.cliente_nom || '')} (${pmEsc(x.p.numero_pedido || '')}) ${pmMoney(x.monto)}`).join(' · ')}</div>` : '';
+  const stats = porPagar + `<div class="pcq-stats">${_pcqStat('Clientes', lista.length)}${_pcqStat('Pedidos', tot.n)}${_pcqStat('Facturado', pmMoney(tot.fac))}${_pcqStat('Abonado', pmMoney(tot.ab))}${_pcqStat('Por cobrar', pmMoney(tot.sal))}</div>
     <div class="pcq-stats">${_pcqStat('0–7 días', pmMoney(tr.t0))}${_pcqStat('8–15 días', pmMoney(tr.t8))}${_pcqStat('16–30 días', pmMoney(tr.t16))}${_pcqStat('Más de 30', pmMoney(tr.t31))}</div>`;
   if (!lista.length) return stats + '<div class="ph"><span class="ph-icon">✅</span>Sin cuentas por cobrar con estos filtros</div>';
   const filas = lista.map(g => {

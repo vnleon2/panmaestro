@@ -321,7 +321,8 @@ async function rcbVer(tipo, id) {
     '<div class="rcb-cards">' +
       '<div class="rcb-card">Total del pedido<b>' + _rcbMon(total) + '</b></div>' +
       '<div class="rcb-card">Abonado / cobrado<b>' + _rcbMon(cobrado) + '</b></div>' +
-      '<div class="rcb-card">Saldo<b>' + _rcbMon(saldo) + '</b></div></div>' +
+      '<div class="rcb-card">Saldo<b>' + _rcbMon(saldo) + '</b></div>' +
+      (cobrado > total ? '<div class="rcb-card" style="color:var(--red)">Por pagar al cliente<b>' + _rcbMon(cobrado - total) + '</b></div>' : '') + '</div>' +
     (saldo > 0 && !pagado ? '<button class="btn btn-gold" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ')">➕ Abonar</button> <button class="btn btn-out" title="Registra la plata recibida sin cerrar el pedido" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ',true)">💵 Recibir prepago</button>' : '') +
     (recibos.length
       ? '<table class="rcb-t"><thead><tr><th>Recibo</th><th>Fecha</th><th>Pago</th><th>Tipo</th><th class="n">Monto</th><th></th></tr></thead><tbody>' + filas + '</tbody></table>'
