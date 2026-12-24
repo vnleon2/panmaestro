@@ -43,6 +43,8 @@ let _prgCtx = [];          // por día 0..5: {per, n, dia} del cost_plan que lo 
 let _prgCostRows = {};     // periodo_id → filas de cost_plan
 let _prgHecho = {};        // cod → {fecha: unidades} de OP terminadas (por fecha de terminación)
 let _prgApr = null;        // última versión aprobada de esta semana (o null)
+let _prgAprPed = {};        // 'cod|fecha' → unidades de pedidos que tenía la versión aprobada
+let _prgVistos = null;      // 'cod|fecha' → unidades de pedidos cuando se guardó el borrador de este equipo
 let _prgTablaOk = true;    // false si falta correr sql_programacion_semana.sql
 
 // ── Fechas ──────────────────────────────────────────────────
@@ -72,16 +74,17 @@ function prgDiaDefecto(entrega) {
 function prgGuardar() {
   try {
     const t = JSON.parse(localStorage.getItem(PRG_LS) || '{}');
-    t[_prgLunes] = { asig: _prgAsig, extras: _prgExtras, ajuste: _prgAjuste, filas: _prgFilas };
+    _prgVistos = prgPedidoCeldas(_prgLineas);
+    t[_prgLunes] = { asig: _prgAsig, extras: _prgExtras, ajuste: _prgAjuste, filas: _prgFilas, vistos: _prgVistos };
     if (_prgDomExplicito) t[_prgLunes].dom = _prgDom;
     localStorage.setItem(PRG_LS, JSON.stringify(t));
   } catch (e) { /* sin almacenamiento: queda en memoria */ }
 }
 function prgRestaurar() {
-  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; _prgDom = false; _prgDomExplicito = false; _prgHayBorrador = false;
+  _prgAsig = {}; _prgExtras = []; _prgAjuste = {}; _prgFilas = []; _prgDom = false; _prgDomExplicito = false; _prgHayBorrador = false; _prgVistos = null;
   try {
     const b = (JSON.parse(localStorage.getItem(PRG_LS) || '{}'))[_prgLunes];
-    if (b) { _prgHayBorrador = true; _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; if (typeof b.dom === 'boolean') { _prgDom = b.dom; _prgDomExplicito = true; } }
+    if (b) { _prgHayBorrador = true; _prgAsig = b.asig || {}; _prgExtras = b.extras || []; _prgAjuste = b.ajuste || {}; _prgFilas = b.filas || []; _prgVistos = b.vistos || null; if (typeof b.dom === 'boolean') { _prgDom = b.dom; _prgDomExplicito = true; } }
   } catch (e) { /* borrador dañado: se ignora */ }
 }
 
@@ -136,6 +139,39 @@ function prgCalcular(lineas, asigDe, extras, ajuste, plan, fechas, nd) {
   return R;
 }
 function prgSuma(a) { return (a || []).reduce((x, y) => x + y, 0); }
+
+// ── El pedido CONSUME lo previsto (regla 24 dic 2026) ──
+// Lo escrito a mano o traído del forecast no se suma a un pedido que entra después: queda el mayor de los dos.
+// Puro: ajuste, nuevas y tope son {'cod|fecha': n}; devuelve el ajuste ya descontado.
+function prgAbsorber(ajuste, nuevas, tope) {
+  const r = Object.assign({}, ajuste);
+  Object.keys(r).forEach(k => {
+    const q = Math.min(r[k], nuevas[k] || 0, tope ? (tope[k] || 0) : Infinity);
+    if (q > 0) { r[k] -= q; if (!r[k]) delete r[k]; }
+  });
+  return r;
+}
+function prgPedidoCeldas(lineas) {
+  const R = prgCalcular(lineas, prgDiaDe, [], {}, {}, _prgFechas, 7), o = {};
+  Object.keys(R.pedido).forEach(c => R.pedido[c].forEach((n, i) => { if (n) o[c + '|' + _prgFechas[i]] = n; }));
+  return o;
+}
+// Compara los pedidos de ahora con los que se conocían (borrador de este equipo o versión aprobada)
+function prgConsumirNuevos() {
+  const visto = _prgVistos || (_prgApr ? _prgAprPed : null);
+  if (!visto) return;
+  const ahora = prgPedidoCeldas(_prgLineas), nuevas = {};
+  Object.keys(ahora).forEach(k => { nuevas[k] = Math.max(0, ahora[k] - (visto[k] || 0)); });
+  let tope = null;
+  if (!_prgVistos) {   // contra la aprobada solo se consume lo que no venía de pedidos
+    tope = {};
+    Object.keys(_prgApr.resumen || {}).forEach(c => _prgFechas.forEach((f, i) => {
+      const k = c + '|' + f;
+      tope[k] = Math.max(0, (Number(_prgApr.resumen[c][i]) || 0) - (visto[k] || 0));
+    }));
+  }
+  _prgAjuste = prgAbsorber(_prgAjuste, nuevas, tope);
+}
 
 // ── Producido: OP terminadas por fecha de terminación ──
 // Devuelve {cod: {AAAA-MM-DD: unidades}}. Usa las unidades realmente producidas; si no se anotaron, las de la OP.
@@ -210,6 +246,8 @@ async function prgCargarSemana() {
   await prgCargarMes();
   _prgLineas = prgRecogerLineas();
   prgPartirDeAprobado();
+  prgConsumirNuevos();
+  if (_prgHayBorrador) prgGuardar();
   _prgCargando = false; prgRender();
 }
 // Sin cambios propios en este aparato y con una versión aprobada, la pantalla arranca mostrando TODO el programa aprobado
@@ -261,13 +299,17 @@ async function prgCargarDomAnterior() {
   } catch (e) { console.warn('[prgCargarDomAnterior]', e.message); }
 }
 async function prgCargarAprobado() {
-  _prgApr = null; _prgTablaOk = true;
+  _prgApr = null; _prgTablaOk = true; _prgAprPed = {};
   if (!pmDB.disponible()) return;
   try {
     const r = (await pmDB.get('prg_programas', { lunes: _prgLunes, estado: 'aprobado' })) || [];
     _prgApr = r.sort((a, b) => b.version - a.version)[0] || null;
     _prgAprRefs = new Set();
-    if (_prgApr) { const det = (await pmDB.get('prg_detalle', { programa_id: _prgApr.id, origen: 'pedido' })) || []; det.forEach(d => { if (d.ref_pedido) _prgAprRefs.add(d.ref_pedido); }); }
+    if (_prgApr) { const det = (await pmDB.get('prg_detalle', { programa_id: _prgApr.id, origen: 'pedido' })) || []; det.forEach(d => { if (d.ref_pedido) _prgAprRefs.add(d.ref_pedido); });
+      await _sbProdEnsureMap();
+      const inv = {}; Object.keys(_sbProdMap || {}).forEach(c => { inv[_sbProdMap[c]] = c; });
+      det.forEach(d => { const c = inv[d.producto_id]; if (!c) return; const k = c + '|' + String(d.fecha_prod).slice(0, 10); _prgAprPed[k] = (_prgAprPed[k] || 0) + (Number(d.cantidad) || 0); });
+    }
   } catch (e) { _prgTablaOk = false; console.warn('[prgCargarAprobado]', e.message); }
 }
 // ¿El programa que se ve es igual al aprobado?
@@ -347,6 +389,7 @@ function prgSemana(n) { _prgLunes = n === 0 ? prgLunesDe(pmHoy()) : pmSumarDias(
 function prgSetDom(v) {
   _prgDom = !!v; _prgDomExplicito = true;
   _prgLineas = prgRecogerLineas();   // con el domingo marcado entran los pedidos del lunes siguiente
+  prgConsumirNuevos();
   prgGuardar(); prgRender();
 }
 function prgSetDia(key, iso) { _prgAsig[key] = iso; prgGuardar(); prgRender(); }
