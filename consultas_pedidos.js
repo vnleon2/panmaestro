@@ -172,7 +172,7 @@ async function pcqCargar() {
       ]);
       const lineas = await pvTraerLineas(peds.map(p => p.id));
       if (mi !== _pcq.cargando) return;
-      _pcq.cache = { tab, peds, lineas, recs: (recs || []).filter(r => r.estado !== 'anulado'), clis: clis || [] };
+      _pcq.cache = { tab, peds, lineas, recs: (recs || []).filter(r => r.estado !== 'anulado').concat(typeof dvlComoRecibos === 'function' ? await dvlComoRecibos() : []), clis: clis || [] };
     } else {
       const [peds, prods, cats, rel] = await Promise.all([
         _pcqPedidos(s.desde, s.hasta, s.modo),

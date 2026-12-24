@@ -49,6 +49,7 @@ function contAsientos(movs, manuales) {
   (movs || []).forEach(m => {
     if (m.f < CONT_ARRANQUE || m.manual) return;   // los manuales entran por cont_asientos (no duplicar)
     if (m.tipo === 'directo') { const mt = Math.abs(Number(m.monto) || 0); if (mt > 0) out.push({ f: m.f, det: m.det, tipo: 'directo', debe: m.debe, haber: m.haber, monto: mt, moStd: m.moStd, varCod: m.varCod }); return; }   // asiento ya armado (inventarios)
+    if (m.dev) { out.push({ f: m.f, det: m.det, tipo: 'devolucion', debe: m.dev, haber: String(m.met || '').toLowerCase() === 'efectivo' ? '1101' : '1102', monto: Math.abs(m.monto) }); return; }   // devolución al cliente
     // recibo posterior a la entrega (pos): baja la 1201 directo; prepago: anticipo 2101
     const mp = CONT_MAP[(m.rec && !m.pos) ? 'cobro' : m.tipo]; const monto = Math.abs(Number(m.monto) || 0);
     if (!mp || !(monto > 0)) return;
@@ -120,7 +121,7 @@ async function contCargarIva() {
   try { const m = {}; ((await pmDB.get('cont_config')) || []).forEach(r => { m[r.clave] = r.valor; }); _cont.iva = { declara: m.iva_declara === 'true', tasa: Number(m.iva_tasa) || 13, desde: m.iva_desde || '' }; _cont.cierre = m.cierre_hasta || ''; _cont.snaps = {}; Object.keys(m).forEach(k => { if (k.startsWith('cierre_snap_') && m[k]) { try { _cont.snaps[k.slice(12)] = JSON.parse(m[k]); } catch (e) { /* snapshot ilegible: se ignora */ } } }); }
   catch (e) { _cont.iva = { declara: false, tasa: 13, desde: '' }; }
   // Cuentas por cobrar (antigüedad): pedidos y recibos vigentes
-  try { _cont.cxc = { peds: (await pmDB.pedidos.listar()) || [], recs: ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado') }; } catch (e) { _cont.cxc = null; }
+  try { _cont.cxc = { peds: (await pmDB.pedidos.listar()) || [], recs: ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado').concat(typeof dvlComoRecibos === 'function' ? await dvlComoRecibos() : []) }; } catch (e) { _cont.cxc = null; }
   // Control de facturación: pedidos que ya son venta (entregado / colocado en recepción / pagado) y no tienen factura.
   // Solo cuenta desde que arrancó la numeración (17 dic 2026): lo anterior no se toca.
   try {

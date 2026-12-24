@@ -65,7 +65,7 @@ function _rcbEsPagado(st) {
 async function rcbDePedido(sbId) {
   if (!sbId) return [];
   const r = await pmDB.get('recibo', { pedido_id: sbId });
-  return (r || []).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.numero).localeCompare(String(b.numero)));
+  return (r || []).concat(typeof dvlComoRecibos === 'function' ? await dvlComoRecibos({ pedido_id: sbId }) : []).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.numero).localeCompare(String(b.numero)));
 }
 
 function rcbCobrado(recibos) {
@@ -268,7 +268,7 @@ function _rcbEstilo() {
   const st = document.createElement('style');
   st.textContent =
     '#rcb-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto}' +
-    '#rcb-modal .rcb-box{background:var(--bg,#fff);color:var(--cream,#222);border:1px solid var(--border,#ccc);border-radius:12px;max-width:760px;width:100%;padding:18px 20px}' +
+    '#rcb-modal .rcb-box,#dvl-modal .rcb-box{background:var(--bg,#fff);color:var(--cream,#222);border:1px solid var(--border,#ccc);border-radius:12px;max-width:760px;width:100%;padding:18px 20px}' +
     '.rcb-t{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}' +
     '.rcb-t th{text-align:left;padding:5px 8px;background:rgba(200,146,42,.1)}' +
     '.rcb-t td{padding:5px 8px;border-top:1px solid var(--border,#ddd)}' +
@@ -299,10 +299,12 @@ async function rcbVer(tipo, id) {
   const total = Math.round(t.total(p));
   const cobrado = rcbCobrado(recibos);
   const saldo = Math.max(0, total - cobrado);
+  const porPagar = typeof dvlPorPagar === 'function' ? dvlPorPagar(total, cobrado, p.anulado || /anulad/i.test(p.status || '')) : 0;
   const pagado = _rcbEsPagado(p.status);
   const estado = pagado ? 'Cancelado (pagado)' : cobrado > 0 ? 'Abonado' : 'Por pagar';
   const filas = recibos.map(r => {
     const anu = r.estado === 'anulado';
+    if (r.es_devolucion) return '<tr><td>' + pmEsc(r.numero) + '</td><td>' + pmEsc(String(r.fecha).slice(0, 10)) + '</td><td>' + pmEsc(r.metodo_pago) + (r.referencia ? ' · ' + pmEsc(r.referencia) : '') + '</td><td>Devolución</td><td class="n">−' + _rcbMon(-r.monto) + '</td><td class="acc" style="white-space:nowrap"><button class="btn btn-out btn-sm" title="Modificar" onclick="dvlModificar(\'' + r.id + '\')">✏️</button> <button class="btn btn-red btn-sm" title="Anular" onclick="dvlAnular(\'' + r.id + '\')">🚫</button></td></tr>';
     return '<tr class="' + (anu ? 'anu' : '') + '">' +
       '<td>' + pmEsc(r.numero) + '</td><td>' + pmEsc(String(r.fecha).slice(0, 10)) + '</td>' +
       '<td>' + pmEsc(r.metodo_pago) + (r.referencia ? ' · ' + pmEsc(r.referencia) : '') + '</td>' +
@@ -322,7 +324,8 @@ async function rcbVer(tipo, id) {
       '<div class="rcb-card">Total del pedido<b>' + _rcbMon(total) + '</b></div>' +
       '<div class="rcb-card">Abonado / cobrado<b>' + _rcbMon(cobrado) + '</b></div>' +
       '<div class="rcb-card">Saldo<b>' + _rcbMon(saldo) + '</b></div>' +
-      (cobrado > total ? '<div class="rcb-card" style="color:var(--red)">Por pagar al cliente<b>' + _rcbMon(cobrado - total) + '</b></div>' : '') + '</div>' +
+      (porPagar > 0 ? '<div class="rcb-card" style="color:var(--red)">Por pagar al cliente<b>' + _rcbMon(porPagar) + '</b></div>' : '') + '</div>' +
+    (porPagar > 0 ? '<button class="btn btn-gold" onclick="dvlNueva(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ')">💸 Devolver</button> ' : '') +
     (saldo > 0 && !pagado ? '<button class="btn btn-gold" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ')">➕ Abonar</button> <button class="btn btn-out" title="Registra la plata recibida sin cerrar el pedido" onclick="rcbAbonar(\'' + tipo + '\',' + RCB_TIPOS[tipo].idJs(id) + ',true)">💵 Recibir prepago</button>' : '') +
     (recibos.length
       ? '<table class="rcb-t"><thead><tr><th>Recibo</th><th>Fecha</th><th>Pago</th><th>Tipo</th><th class="n">Monto</th><th></th></tr></thead><tbody>' + filas + '</tbody></table>'

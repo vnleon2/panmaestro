@@ -31,7 +31,7 @@ async function cajCargarTodo() {
   const [vtas, gas, docs, lins, recs, asis, ctas, peds] = await Promise.all([
     _cajTodo('ventas', 'created_at'), _cajTodo('gastos', 'created_at'), _cajTodo('inv_docs', 'created_at'), _cajTodo('inv_lineas', 'created_at'), _cajTodo('recibo', 'created_at'), _cajTodo('cont_asientos', 'created_at'), _cajTodo('cont_cuentas', 'created_at'), _cajTodo('pedidos', 'created_at'),
   ]);
-  const m = [], aplic = [], rem = {}, remPre = {};
+  const m = [], aplic = [], rem = {}, remPre = {}, remPos = {};
   const pedPor = {}; peds.forEach(p => { pedPor[p.id] = p; });
   // Un recibo cobrado DESPUÉS de entregado el pedido ya es cobro de una cuenta por cobrar: baja la 1201 directo (pos).
   // Un recibo cobrado ANTES de la entrega es un prepago (anticipo de cliente, 2101) y pasa a la 1201 al cerrarse la venta.
@@ -39,8 +39,19 @@ async function cajCargarTodo() {
   recs.filter(r => r.estado !== 'anulado').forEach(r => {
     const f = String(r.fecha || '').slice(0, 10), mt = Number(r.monto) || 0; if (!f || !(mt > 0)) return;
     const pos = !!r.pedido_id && entregadoAl(pedPor[r.pedido_id], f);
-    if (r.pedido_id) { rem[r.pedido_id] = (rem[r.pedido_id] || 0) + mt; if (!pos) remPre[r.pedido_id] = (remPre[r.pedido_id] || 0) + mt; }
+    if (r.pedido_id) { rem[r.pedido_id] = (rem[r.pedido_id] || 0) + mt; if (!pos) remPre[r.pedido_id] = (remPre[r.pedido_id] || 0) + mt; else remPos[r.pedido_id] = (remPos[r.pedido_id] || 0) + mt; }
     m.push({ f, tipo: 'venta', rec: true, pos, det: 'Cobro ' + r.numero + ' · ' + (r.cliente_nom || '') + (r.pedido_ref ? ' · ' + r.pedido_ref : '') + (r.notas === 'Prepago (anticipo)' ? ' (prepago)' : r.es_abono ? ' (abono)' : ''), monto: mt, met: r.metodo_pago });
+  });
+  // Devoluciones al cliente: salen de Caja. Primero contra lo cobrado después de entregar (1201), el resto contra el anticipo (2101)
+  let devs = [];
+  try { devs = (await _cajTodo('devolucion_cliente', 'created_at')).filter(d => d.estado === 'vigente'); } catch (e) { console.warn('[cajDevoluciones]', e.message); }
+  devs.forEach(d => {
+    const f = String(d.fecha || '').slice(0, 10), mt = Number(d.monto) || 0; if (!f || !(mt > 0)) return;
+    const post = Math.min(mt, remPos[d.pedido_id] || 0), pre = mt - post;
+    remPos[d.pedido_id] = (remPos[d.pedido_id] || 0) - post; remPre[d.pedido_id] = (remPre[d.pedido_id] || 0) - pre; rem[d.pedido_id] = (rem[d.pedido_id] || 0) - mt;
+    [[post, '1201', '1201 Cuentas por cobrar'], [pre, '2101', '2101 Anticipos de clientes']].forEach(([x, dev, cta]) => {
+      if (x > 0) m.push({ f, tipo: 'venta', dev, cta, det: 'Devolución ' + d.numero + ' · ' + (d.cliente_nom || '') + (d.pedido_ref ? ' · ' + d.pedido_ref : ''), monto: -x, met: d.metodo_pago });
+    });
   });
   vtas.forEach(v => {
     const f = String(v.fecha_pago || '').slice(0, 10); if (!f) return;
