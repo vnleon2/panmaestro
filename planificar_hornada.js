@@ -1,34 +1,51 @@
-// planificar_hornada.js — PLANIFICAR HORNADA del pan de jamón (prefijo phn). Opción aparte y voluntaria.
+// planificar_hornada.js — PLANIFICAR HORNADA de cualquier pan (prefijo phn). Opción aparte y voluntaria.
 //
 // PARA QUÉ: con las cantidades a hornear, decir cuántos lotes de batidora hacen falta, qué va en cada bandeja de
 //   cada hornada y cuánto tiempo toma. NO escribe en la base, no emite órdenes y ningún otro módulo depende de él.
 // Las cantidades se escriben a mano o se traen de los pedidos por producir (mismas reglas que ese listado).
-// Cada bandeja lleva un solo tamaño. Los ajustes quedan guardados en este equipo.
+// El usuario arma la lista de panes y da cantidad, masa por pan, panes por bandeja y minutos de horno.
+// Cada bandeja lleva un solo pan; en una hornada solo se juntan panes con los mismos minutos.
+// Los lotes de batidora se calculan por receta. Los ajustes quedan guardados en este equipo.
 
 const PHN_LS = 'pm_planhornada';
-let _phnCfg = null;      // { bandejas, lote, horno, bandeja:{cod:n}, masa:{cod:g} }
+let _phnCfg = null;      // { bandejas, lote, bandeja:{cod:n}, masa:{cod:g}, min:{cod:min} }
+let _phnLista = [];      // códigos de los panes a hornear
 let _phnCant = {};       // { cod: unidades }
 let _phnTiempos = {};    // { cod: { lote: min por lote, pieza: min por pan } } (de las rutas de Costos)
-let _phnItems = [];
+let _phnItems = [];      // todos los panes
+let _phnMasaRec = {};    // { cod: masa por pan según receta }
 
 // ── Puras ─────────────────────────────────────────────────────
-function phnBandejaDefecto(peso) { return peso >= 1200 ? 2 : peso >= 600 ? 3 : 0; }
+function phnBandejaDefecto(nombre, peso) { return /jam[oó]n/i.test(nombre) ? (peso >= 1200 ? 2 : peso >= 600 ? 3 : 0) : 0; }
+function phnMinDefecto(nombre) { return /jam[oó]n/i.test(nombre) ? 33 : 0; }
 
-// filas: [{ cod, nombre, cant, porBandeja, masa }] → lotes, sobrante y hornadas por bandeja
+// filas: [{ cod, nombre, receta, cant, porBandeja, masa, min }] → lotes por receta y hornadas por bandejas
 function phnPlanear(filas, bandejas, lote) {
   const usadas = (filas || []).filter(f => f.cant > 0);
-  const masa = usadas.reduce((a, f) => a + f.cant * (f.masa || 0), 0);
-  const nLotes = lote > 0 ? Math.ceil(masa / lote) : 0;
-  const tray = [];
-  usadas.filter(f => f.porBandeja > 0).forEach(f => {
-    for (let q = f.cant; q > 0; q -= f.porBandeja) tray.push({ cod: f.cod, nombre: f.nombre, n: Math.min(q, f.porBandeja), cap: f.porBandeja });
+  const recs = new Map();
+  usadas.forEach(f => {
+    const k = f.receta || f.cod;
+    const r = recs.get(k) || { receta: k, masa: 0, cods: [] };
+    r.masa += f.cant * (f.masa || 0); r.cods.push(f.cod); recs.set(k, r);
+  });
+  const recetas = [...recs.values()].map(r => {
+    const nLotes = lote > 0 ? Math.ceil(r.masa / lote) : 0;
+    return Object.assign(r, { nLotes, sobra: nLotes * lote - r.masa });
+  });
+  const grupos = new Map();
+  usadas.filter(f => f.porBandeja > 0 && f.min > 0).forEach(f => {
+    const t = grupos.get(f.min) || [];
+    for (let q = f.cant; q > 0; q -= f.porBandeja) t.push({ cod: f.cod, nombre: f.nombre, n: Math.min(q, f.porBandeja), cap: f.porBandeja });
+    grupos.set(f.min, t);
   });
   const hornadas = [];
-  if (bandejas > 0) for (let i = 0; i < tray.length; i += bandejas) hornadas.push(tray.slice(i, i + bandejas));
+  if (bandejas > 0) grupos.forEach((t, min) => { for (let i = 0; i < t.length; i += bandejas) hornadas.push({ min, trays: t.slice(i, i + bandejas) }); });
   return {
-    masa, nLotes, sobra: nLotes * lote - masa, hornadas,
+    recetas, hornadas,
+    nLotes: recetas.reduce((a, r) => a + r.nLotes, 0),
+    horno: hornadas.reduce((a, h) => a + h.min, 0),
     panes: usadas.reduce((a, f) => a + f.cant, 0),
-    sinBandeja: usadas.filter(f => !(f.porBandeja > 0)),
+    sinDatos: usadas.filter(f => !(f.porBandeja > 0 && f.min > 0)),
     sinMasa: usadas.filter(f => !(f.masa > 0))
   };
 }
@@ -37,7 +54,7 @@ function phnPlanear(filas, bandejas, lote) {
 function _phnLeerCfg() {
   let c = {};
   try { c = JSON.parse(localStorage.getItem(PHN_LS) || '{}') || {}; } catch (e) { /* sin almacenamiento */ }
-  return { bandejas: c.bandejas || 4, lote: c.lote || 4000, horno: c.horno || 33, bandeja: c.bandeja || {}, masa: c.masa || {} };
+  return { bandejas: c.bandejas || 4, lote: c.lote || 4000, bandeja: c.bandeja || {}, masa: c.masa || {}, min: c.min || {} };
 }
 function _phnGuardar() { try { localStorage.setItem(PHN_LS, JSON.stringify(_phnCfg)); } catch (e) { /* sin almacenamiento */ } }
 
@@ -49,15 +66,27 @@ async function phnInit() {
   try {
     if (pmDB.disponible() && typeof _sbRecCache !== 'undefined' && !_sbRecCache && typeof _sbCosteoCargar === 'function') await _sbCosteoCargar();
   } catch (e) { console.warn('[phn] recetas', e.message); }
-  _phnItems = _exItems().filter(i => i.tipo === 'pan' && /jam[oó]n/i.test(i.nombre)).map(i => {
-    const peso = _exPesoDefecto(i);
-    let masa = 0;
-    try { const r = exCalcular(i, peso, 1); if (r) masa = Math.round(r.gMezcla / pmFactorMerma(r.merma)); } catch (e) { console.warn('[phn]', i.cod, e.message); }
-    return { cod: i.cod, nombre: i.nombre, peso, masa };
-  });
+  _phnItems = _exItems().filter(i => i.tipo === 'pan').map(i => ({ cod: i.cod, nombre: i.nombre, peso: _exPesoDefecto(i), receta: i.recCode, item: i }));
+  _phnMasaRec = {};
   phnRender();
   phnCargarTiempos();
 }
+
+// masa neta por pan según su receta (sin rellenos ni merma)
+function phnMasaReceta(i) {
+  if (_phnMasaRec[i.cod] === undefined) {
+    let m = 0;
+    try { const r = exCalcular(i.item, i.peso, 1); if (r) m = Math.round(r.gMezcla / pmFactorMerma(r.merma)); } catch (e) { console.warn('[phn]', i.cod, e.message); }
+    _phnMasaRec[i.cod] = m;
+  }
+  return _phnMasaRec[i.cod];
+}
+function phnAgregar() {
+  const cod = (document.getElementById('phn-nuevo') || {}).value;
+  if (cod && !_phnLista.includes(cod)) _phnLista.push(cod);
+  phnRender();
+}
+function phnQuitar(cod) { _phnLista = _phnLista.filter(c => c !== cod); delete _phnCant[cod]; phnRender(); }
 
 async function phnCargarTiempos() {
   try {
@@ -94,23 +123,24 @@ async function phnTraerPedidos() {
       })
     ]);
     const R = lppConstruir(pedidos || [], promos || [], prods || [], null, {}, desde, hasta, null, lppCobertura(enlaces));
-    _phnCant = {};
+    _phnLista = []; _phnCant = {};
     _phnItems.forEach(i => {
       const g = R.panes.find(x => String(x.cod).toUpperCase() === String(i.cod).toUpperCase());
-      if (g) _phnCant[i.cod] = g.uds;
+      if (g) { _phnLista.push(i.cod); _phnCant[i.cod] = g.uds; }
     });
     phnRender();
     const n = Object.keys(_phnCant).length;
-    pmToast(n ? 'Cantidades traídas de los pedidos' : 'No hay pan de jamón pendiente en esos pedidos', n ? 'ok' : 'err');
+    pmToast(n ? 'Cantidades traídas de los pedidos' : 'No hay pan pendiente en esos pedidos', n ? 'ok' : 'err');
   } catch (e) { pmToast('No pude leer los pedidos: ' + e.message, 'err', 8000); }
 }
 
 // ── Pantalla ──────────────────────────────────────────────────
 function _phnFilas() {
-  return _phnItems.map(i => ({
-    cod: i.cod, nombre: i.nombre, cant: Number(_phnCant[i.cod]) || 0,
-    porBandeja: _phnCfg.bandeja[i.cod] ?? phnBandejaDefecto(i.peso),
-    masa: _phnCfg.masa[i.cod] ?? i.masa
+  return _phnItems.filter(i => _phnLista.includes(i.cod)).map(i => ({
+    cod: i.cod, nombre: i.nombre, receta: i.receta, cant: Number(_phnCant[i.cod]) || 0,
+    porBandeja: _phnCfg.bandeja[i.cod] ?? phnBandejaDefecto(i.nombre, i.peso),
+    masa: _phnCfg.masa[i.cod] ?? phnMasaReceta(i),
+    min: _phnCfg.min[i.cod] ?? phnMinDefecto(i.nombre)
   }));
 }
 
@@ -120,27 +150,35 @@ function phnAjuste(campo, v, cod) {
   if (cod) _phnCfg[campo][cod] = n; else _phnCfg[campo] = n;
   _phnGuardar(); phnResultado();
 }
-function phnLimpiar() { _phnCant = {}; phnRender(); }
+function phnLimpiar() { _phnLista = []; _phnCant = {}; phnRender(); }
 function phnOrden(v) { pmOrdenSet('planhornada', v); phnRender(); }
 
 function phnRender() {
   const out = document.getElementById('phn-cuerpo');
   if (!out) return;
   const so = document.getElementById('phn-orden'); if (so) so.value = pmOrdenGet('planhornada', 'codigo');
-  const filas = pmOrdenarProds(_phnFilas(), pmOrdenGet('planhornada', 'codigo'), f => f.cod, f => f.nombre);
-  const num = (val, on, ancho) => `<input type="number" min="0" step="1" inputmode="numeric" value="${val || ''}" onchange="${on}" style="width:${ancho}px">`;
+  const ordenar = l => pmOrdenarProds(l, pmOrdenGet('planhornada', 'codigo'), f => f.cod, f => f.nombre);
+  const filas = ordenar(_phnFilas());
+  const num = (val, on) => `<input type="number" min="0" step="1" inputmode="numeric" value="${val || ''}" onchange="${on}" style="width:100%">`;
+  const campo = (rot, val, on) => `<div style="flex:1;min-width:70px"><label>${rot}</label>${num(val, on)}</div>`;
   out.innerHTML = `
-    <div class="card"><div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:12px">
-      <thead><tr><th>Pan</th><th>Cantidad</th><th>Por bandeja</th><th>Masa por pan (g)</th></tr></thead>
-      <tbody>${filas.map(f => `<tr><td>${pmEsc(f.cod)} · ${pmEsc(f.nombre)}</td>
-        <td>${num(f.cant, `phnCant('${pmEsc(f.cod)}',this.value)`, 70)}</td>
-        <td>${num(f.porBandeja, `phnAjuste('bandeja',this.value,'${pmEsc(f.cod)}')`, 60)}</td>
-        <td>${num(f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`, 80)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap;align-items:flex-end">
-        <div class="col sm"><label>Lote de batidora (g)</label>${num(_phnCfg.lote, "phnAjuste('lote',this.value)", 100)}</div>
-        <div class="col sm"><label>Bandejas del horno</label>${num(_phnCfg.bandejas, "phnAjuste('bandejas',this.value)", 70)}</div>
-        <div class="col sm"><label>Minutos por hornada</label>${num(_phnCfg.horno, "phnAjuste('horno',this.value)", 70)}</div>
-        <div class="col" style="flex:none"><button class="btn btn-out" onclick="phnLimpiar()">Borrar cantidades</button></div>
+    <div class="card">
+      <label>Agregar pan a la lista</label>
+      <div style="display:flex;gap:8px"><select id="phn-nuevo" style="flex:1;min-width:0">${ordenar(_phnItems.filter(i => !_phnLista.includes(i.cod))).map(i => `<option value="${pmEsc(i.cod)}">${pmEsc(i.cod)} · ${pmEsc(i.nombre)}</option>`).join('')}</select>
+        <button class="btn btn-gold" onclick="phnAgregar()">➕ Agregar</button></div>
+      ${filas.map(f => `<div style="border-top:1px solid rgba(128,128,128,.3);margin-top:10px;padding-top:8px">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:13px">${pmEsc(f.cod)} · ${pmEsc(f.nombre)}</b>
+          <button class="btn btn-out btn-sm" onclick="phnQuitar('${pmEsc(f.cod)}')">✕</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${campo('Cantidad', f.cant, `phnCant('${pmEsc(f.cod)}',this.value)`)}
+          ${campo('Masa por pan (g)', f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`)}
+          ${campo('Por bandeja', f.porBandeja, `phnAjuste('bandeja',this.value,'${pmEsc(f.cod)}')`)}
+          ${campo('Minutos horno', f.min, `phnAjuste('min',this.value,'${pmEsc(f.cod)}')`)}
+        </div></div>`).join('')}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:flex-end">
+        ${campo('Número de bandejas del horno', _phnCfg.bandejas, "phnAjuste('bandejas',this.value)")}
+        ${campo('Lote de batidora (g)', _phnCfg.lote, "phnAjuste('lote',this.value)")}
+        <button class="btn btn-out" onclick="phnLimpiar()">Vaciar lista</button>
       </div></div>
     <div id="phn-res"></div>`;
   phnResultado();
@@ -150,30 +188,32 @@ function phnResultado() {
   const out = document.getElementById('phn-res');
   if (!out) return;
   const filas = _phnFilas(), P = phnPlanear(filas, _phnCfg.bandejas, _phnCfg.lote);
-  if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Escribe las cantidades o tráelas de los pedidos.</div>'; return; }
+  if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Agrega los panes y escribe las cantidades, o tráelos de los pedidos.</div>'; return; }
   const usadas = filas.filter(f => f.cant > 0);
-  const t = f => _phnTiempos[f.cod] || {};
-  const hayTiempos = usadas.every(f => _phnTiempos[f.cod]);
+  const t = c => _phnTiempos[c] || {};
+  const sinRuta = usadas.filter(f => !_phnTiempos[f.cod]).map(f => f.cod);
   const hm = m => `${Math.floor(Math.round(m) / 60)} h ${Math.round(m) % 60} min`;
   const avisos = [];
-  if (P.sinBandeja.length) avisos.push('Falta "por bandeja" (no entran en las hornadas): ' + P.sinBandeja.map(f => f.cod).join(', '));
+  if (P.sinDatos.length) avisos.push('Faltan "por bandeja" o "minutos" (no entran en las hornadas): ' + P.sinDatos.map(f => f.cod).join(', '));
   if (P.sinMasa.length) avisos.push('Falta la masa por pan (los lotes salen cortos): ' + P.sinMasa.map(f => f.cod).join(', '));
-  if (P.masa > 0 && P.sobra < P.masa * 0.03) avisos.push('La masa va justa: sobra menos del 3 % para la merma.');
+  if (!(_phnCfg.bandejas > 0)) avisos.push('Falta el número de bandejas.');
   out.innerHTML = `
     <div class="card" id="phn-hoja">
-      <div style="font-weight:700;font-size:15px">${P.panes} panes · ${P.nLotes} lote${P.nLotes === 1 ? '' : 's'} de ${lppGr(_phnCfg.lote)} · ${P.hornadas.length} hornada${P.hornadas.length === 1 ? '' : 's'}</div>
-      <div style="font-size:12px;margin-top:4px">Masa necesaria ${lppGr(P.masa)} · sobra ${lppGr(P.sobra)}</div>
+      <div style="font-weight:700;font-size:15px">${P.panes} panes · ${P.nLotes} lote${P.nLotes === 1 ? '' : 's'} · ${P.hornadas.length} hornada${P.hornadas.length === 1 ? '' : 's'}</div>
       ${avisos.map(a => `<div style="color:var(--red);font-size:12px;margin-top:4px">${pmEsc(a)}</div>`).join('')}
+      <div style="margin-top:8px"><b>Lotes de batidora de ${lppGr(_phnCfg.lote)}</b>
+      ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)} · sobra ${lppGr(r.sobra)}${r.masa > 0 && r.sobra < r.masa * 0.03 ? ' <span style="color:var(--red)">⚠ va justa</span>' : ''}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
-        const libres = _phnCfg.bandejas - h.length;
-        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1}</b>
-        ${h.map((b, j) => `<div style="font-size:12px">Bandeja ${j + 1}: <b>${b.n}</b> × ${pmEsc(b.cod)} · ${pmEsc(b.nombre)}${b.n < b.cap ? ` <i>(caben ${b.cap - b.n} más)</i>` : ''}</div>`).join('')}
+        const libres = _phnCfg.bandejas - h.trays.length;
+        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min</b>
+        ${h.trays.map((b, j) => `<div style="font-size:12px">Bandeja ${j + 1}: <b>${b.n}</b> × ${pmEsc(b.cod)} · ${pmEsc(b.nombre)}${b.n < b.cap ? ` <i>(caben ${b.cap - b.n} más)</i>` : ''}</div>`).join('')}
         ${libres > 0 ? `<div style="font-size:12px"><i>${libres} bandeja${libres === 1 ? '' : 's'} libre${libres === 1 ? '' : 's'}</i></div>` : ''}</div>`;
       }).join('')}
-      ${hayTiempos ? `<div style="margin-top:10px;font-size:12px"><b>Tiempos aproximados</b><br>
-        Trabajo de lotes hasta la nevera (sin la espera del reposo): ${hm(P.nLotes * Math.max(0, ...usadas.map(f => t(f).lote || 0)))}<br>
-        Formado y empaque (sin el mise en place): ${hm(usadas.reduce((a, f) => a + f.cant * (t(f).pieza || 0), 0))}<br>
-        Horno: ${hm(P.hornadas.length * _phnCfg.horno)}</div>` : ''}
+      <div style="margin-top:10px;font-size:12px"><b>Tiempos aproximados</b><br>
+        Horno: ${hm(P.horno)}
+        ${sinRuta.length ? `<br><i>Sin ruta de tiempos: ${pmEsc(sinRuta.join(', '))}</i>` : `<br>
+        Trabajo de lotes (sin esperas de reposo): ${hm(P.recetas.reduce((a, r) => a + r.nLotes * Math.max(0, ...r.cods.map(c => t(c).lote || 0)), 0))}<br>
+        Trabajo por pieza (formado y empaque): ${hm(usadas.reduce((a, f) => a + f.cant * (t(f.cod).pieza || 0), 0))}`}</div>
     </div>
     <button class="btn btn-gold" onclick="phnImprimir()">🖨 Imprimir</button>`;
 }
