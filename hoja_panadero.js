@@ -599,6 +599,7 @@ async function _hjpGrabarEnlaces(ordenId, cod, filas) {
     orden_id: ordenId, pedido_tipo: String(f.id).charAt(0), pedido_id: String(f.id).slice(1), pedido_num: f.num || null,
     producto_cod: cod, unidades: f.uds
   })));
+  await pedSincronizarOP(filas.filter(f => String(f.id).charAt(0) === 'P').map(f => String(f.id).slice(1)));
 }
 
 async function hjpEmitirOPs(rc) {

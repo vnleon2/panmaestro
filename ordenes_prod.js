@@ -840,6 +840,10 @@ async function opgCambiarEstado(id, nuevo) {
       if (nuevo === 'terminada' && typeof invConsumoOP === 'function') await invConsumoOP(o);
       else if (estAntes === 'terminada' && typeof invConsumoReversar === 'function') await invConsumoReversar(o);
     } catch (ei) { pmToast('⚠️ ' + o.numero + ' cambió de estatus, pero el inventario no se actualizó: ' + ei.message, 'err', 9000); }
+    if (nuevo === 'terminada') {
+      const enl = await pmDB.get('op_pedidos', {}, 'pedido_id&orden_id=eq.' + id + '&pedido_tipo=eq.P').catch(() => []);
+      await pedSincronizarOP((enl || []).map(e => e.pedido_id));
+    }
     if (typeof hjpOPCambio === 'function') { try { hjpOPCambio(o); } catch (_) { /* la hoja se pone al día sola al abrirla */ } }
     opgPintarTabla();
     pmToast(o.numero + ' → ' + OPG_ESTADOS[nuevo]);

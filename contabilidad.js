@@ -542,7 +542,7 @@ async function contApeGuardar() {
 // antes del arranque de la contabilidad no se reconoce; si se entregó antes pero se cobró después, se reconoce el día del arranque.
 async function contDevengar() {
   const [peds, lins, vtas, ncsAll] = await Promise.all([_cajTodo('pedidos', 'created_at'), _cajTodo('pedido_lineas', 'id'), _cajTodo('ventas', 'created_at'), _cajTodo('nota_credito_pedido', 'created_at').catch(() => [])]);
-  _cont.pd = { peds, lins, vtas };
+  _cont.pd = { peds, lins, vtas, ncs: ncsAll || [] };
   const anul = new Set(peds.filter(p => p.anulado).map(p => p.id));
   const vAnul = new Set(vtas.filter(v => v.pedido_id && anul.has(v.pedido_id)).map(v => String(v.id).slice(0, 8)));
   _cont.movs = _cont.movs.filter(m => {
@@ -569,6 +569,7 @@ async function contDevengar() {
     const f = String(p.fecha_entrega || p.fecha || '').slice(0, 10);
     _cont.movs.push({ f: f < CONT_ARRANQUE ? CONT_ARRANQUE : f, tipo: 'entrega', det: 'Entrega ' + (p.numero_pedido || '') + ' · ' + (p.cliente_nom || ''), monto: -monto });
     // Nota de crédito financiera sobre el pedido facturado: Debe 4901 Devoluciones y rebajas / Haber 1201 Cuentas por cobrar (no toca inventario ni costo de ventas)
+    ncP.forEach(n => { const rb = Number(n.reembolso) || 0; if (rb > 0) _cont.movs.push({ f: String(n.fecha).slice(0, 10), tipo: 'directo', det: 'Devolución de dinero ' + n.numero + ' · ' + (p.cliente_nom || ''), debe: '1201', haber: n.reembolso_metodo === 'efectivo' ? '1101' : '1102', monto: rb }); });
     ncP.forEach(n => { const nf = String(n.fecha || '').slice(0, 10), mt = Number(n.monto) || 0; if (mt > 0) _cont.movs.push({ f: nf < CONT_ARRANQUE ? CONT_ARRANQUE : nf, tipo: 'directo', det: 'Nota de crédito ' + n.numero + (n.factura ? ' · factura ' + n.factura : '') + ' · ' + (p.cliente_nom || ''), debe: '4901', haber: '1201', monto: mt }); });
   });
 }
@@ -688,6 +689,29 @@ function contInvAsientos(d, arranque) {
     if (cd > 0) out.push({ f, tipo: 'directo', det: 'Donación' + det, debe: '6103', haber: '1303', monto: R(cd) });
     if (kd > 0) out.push({ f, tipo: 'directo', det: 'Donación · conversión estándar' + det, debe: '5108', haber: '1303', monto: R(kd) });
   });
+  // Producto devuelto: regresa a la bodega al costo estándar del día en que se vendió (rebaja el costo de ventas)
+  const lineaPor = {}; (d.lins || []).forEach(l => { lineaPor[String(l.id)] = l; });
+  const pedPor = {}; (d.peds || []).forEach(p => { pedPor[p.id] = p; });
+  const devolver = (lid, uds, f, det) => {
+    const l = lineaPor[String(lid)], pr = l && prod[l.producto_id], p = l && pedPor[l.pedido_id];
+    if (!pr || !p || !(uds > 0) || f < arranque || l.donacion) return;
+    const fv = String(p.fecha_entrega || p.fecha || '').slice(0, 10), v = costoUn(pr.codigo, fv) * uds, k = costoUn(pr.codigo, fv, 'k') * uds;
+    if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución (materiales) ' + det, debe: '1303', haber: '5103', monto: R(v) });
+    if (k > 0) out.push({ f, tipo: 'directo', det: 'Devolución (conversión estándar) ' + det, debe: '1303', haber: '5108', monto: R(k) });
+  };
+  const cont = typeof _cont !== 'undefined' && _cont.pd ? _cont.pd : {};
+  (cont.ncs || []).filter(n => n.estado !== 'anulada' && n.tipo === 'devolucion').forEach(n => (n.detalle || []).forEach(x => devolver(x.linea_id, Number(x.cant_dev) || 0, String(n.fecha).slice(0, 10), n.numero)));
+  (cont.vtas || []).filter(v => v.es_reverso && v.revierte_costo && !v.anulado).forEach(v => (Array.isArray(v.detalle) ? v.detalle : []).forEach(x => {
+    const f = String(v.fecha_pago).slice(0, 10);
+    if (/^L/.test(x.k)) devolver(x.k.slice(1), Number(x.cant) || 0, f, v.cliente_nom || '');
+    else if (x.k === 'total') {   // reverso total: lo que no se había devuelto antes por línea
+      const o = (cont.vtas || []).find(y => String(y.id) === String(v.venta_origen_id));
+      (d.lins || []).filter(l => o && o.pedido_id && l.pedido_id === o.pedido_id).forEach(l => {
+        const ya = (cont.vtas || []).filter(y => y.es_reverso && !y.anulado && String(y.venta_origen_id) === String(o.id)).reduce((t, y) => t + (Array.isArray(y.detalle) ? y.detalle : []).filter(z => z.k === 'L' + l.id).reduce((u, z) => u + (Number(z.cant) || 0), 0), 0);
+        devolver(l.id, (Number(l.cantidad) || 0) - ya, f, v.cliente_nom || '');
+      });
+    }
+  }));
   return out;
 }
 // Depreciación mensual de los activos (módulo Costos · cost_activos): Debe 5109 Depreciación de fábrica / Haber 1590, al cierre de cada mes ya terminado

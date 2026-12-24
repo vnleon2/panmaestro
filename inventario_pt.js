@@ -65,6 +65,17 @@ async function invCargarAuto() {
   const pedRes = {}; (peds || []).filter(p => !p.anulado && String(p.status || '').toLowerCase().includes('por entregar')).forEach(p => { pedRes[p.id] = p; });
   (lins || []).forEach(l => { if (!pedRes[l.pedido_id] || !prodId[l.producto_id] || (prodId[l.producto_id].peso || 0) <= 5) return; const q = Number(l.cantidad) || 0; if (q > 0) _inv.reservado[l.producto_id] = (_inv.reservado[l.producto_id] || 0) + q; });
 
+  // Devoluciones sobre pedidos sin pagar (nota de crédito tipo «devolucion») → también a la bodega 03
+  const b03 = _inv.bodegas.find(b => b.activo && String(b.codigo) === '03' && _invTipo(b).comportamiento === 'terminados');
+  if (b03) {
+    const ncs = await pmDB.get('nota_credito_pedido', {}, '*&tipo=eq.devolucion&estado=eq.vigente').catch(() => []);
+    const lp = {}; (lins || []).forEach(l => { lp[String(l.id)] = l; });
+    (ncs || []).forEach(n => (n.detalle || []).forEach(d => {
+      const l = lp[String(d.linea_id)], q = Number(d.cant_dev) || 0, f = String(n.fecha).slice(0, 10);
+      if (l && prodId[l.producto_id] && q > 0 && f >= INV_ARRANQUE) movs.push({ fecha: f, num: n.numero, doc: 'devventa', itemTipo: 'producto', item: l.producto_id, key: 'producto:' + l.producto_id, bodega: b03.id, mov: 'devventa', g: q, nota: (n.cliente_nom || '') + ' · ' + n.motivo });
+    }));
+  }
+
   // Devoluciones / reversos de venta → SUMAN a la bodega 03 «devoluciones en planta» (no a la 02)
   const bdev = _inv.bodegas.find(b => b.activo && String(b.codigo) === '03' && _invTipo(b).comportamiento === 'terminados');
   if (bdev) {
