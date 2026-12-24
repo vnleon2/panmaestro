@@ -7,7 +7,7 @@
 //   Los pedidos sin fecha de entrega no entran (se avisa cuántos quedaron fuera).
 // CÁLCULO: unidades × peso del maestro = gramos netos por receta; cada receta se explota hasta ingredientes (subrecetas y merma, igual
 //   que el costo de materiales). Ese requerimiento se compara con el saldo de la bodega a hoy, menos lo reservado en OP abiertas.
-// Solo LEE: no escribe nada. La consulta sale primero en pantalla; Imprimir es un botón opcional.
+// Solo LEE (salvo «Ligar automático», en op_ligar.js, y solo al aprobarlo). La consulta sale primero en pantalla; Imprimir es un botón opcional.
 
 let _invr = { modo: 'pedidos', cargado: false, error: '', bodega: '', desde: '', hasta: '', soloFalta: false, orden: 'codigo', datos: null, R: null, req: 0 };
 
@@ -101,7 +101,7 @@ function invrCalcular() {
 }
 
 // ── Pantalla ────────────────────────────────────────────────
-function invrCampo(k, v) { _invr[k] = v; if (k === 'bodega' || k === 'desde' || k === 'hasta') invrCalcular(); invrRender(); }
+function invrCampo(k, v) { _invr[k] = v; _invr.lig = null; if (k === 'bodega' || k === 'desde' || k === 'hasta') invrCalcular(); invrRender(); }
 function _invrOrdenadas(filas) {
   const f = filas.filter(x => !_invr.soloFalta || x.falta);
   return f.sort((a, b) => _invr.orden === 'nombre' ? String(a.nombre).localeCompare(String(b.nombre), 'es') : String(a.cod).localeCompare(String(b.cod), 'es', { numeric: true }) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
@@ -131,7 +131,8 @@ function invrRender() {
     `<div class="col"><label>Mostrar</label><label style="font-weight:400"><input type="checkbox" ${_invr.soloFalta ? 'checked' : ''} onchange="invrCampo('soloFalta',this.checked)"> Solo lo que falta</label></div></div>` +
     `<div style="font-size:12px;color:var(--cream2);margin-top:6px">Pedidos por producir <b>sin OP</b> con entrega del ${pmEsc(_invr.desde)} al ${pmEsc(_invr.hasta)}: <b>${L.nPedidos}</b> pedidos · <b>${lppUd(L.totalUds)}</b> unidades. ` +
     `Disponible = saldo de la bodega hoy − lo reservado en OP abiertas. ${nFalta ? `<b style="color:var(--red)">${nFalta} materiales no alcanzan.</b>` : '<b>Todo alcanza.</b>'}</div>` +
-    `<div style="margin-top:8px"><button class="btn btn-sm btn-out" onclick="invrImprimir()">🖨 Imprimir</button></div></div>`;
+    `<div style="margin-top:8px"><button class="btn btn-sm btn-out" onclick="ligBuscar()">🔗 Ligar automático</button> <button class="btn btn-sm btn-out" onclick="invrImprimir()">🖨 Imprimir</button></div></div>`;
+  h += ligHtml();
   if (R.sinFecha) h += `<div class="card" style="color:var(--red);font-size:12px">${R.sinFecha} pedido(s) sin fecha de entrega no entran en este cálculo.</div>`;
   if (L.sinReceta.length || R.sinReceta.length) h += `<div class="card" style="color:var(--red);font-size:12px">Sin requerimiento calculado (sin receta o sin masa): ${pmEsc([...L.sinReceta.map(g => g.cod + ' ' + g.nombre), ...R.sinReceta].join(', '))}.</div>`;
   if (R.sinEnlazar.length) h += `<div class="card" style="color:var(--red);font-size:12px">Ingredientes de receta que no encuentro en el maestro de inventario (no se comparan): ${pmEsc(R.sinEnlazar.map(x => x.nombre + ' ' + lppGr(x.g)).join(', '))}.</div>`;
