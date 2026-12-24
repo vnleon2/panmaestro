@@ -421,6 +421,7 @@ async function _pvCargarAbonos() {
   _pvAbonosCargando = true; _pvAbonosTs = Date.now();
   try {
     const rows = (await pmDB.get('recibo', { estado: 'vigente' }, 'pedido_id,monto&limit=5000')) || [];
+    if (typeof dvlComoRecibos === 'function') rows.push(...await dvlComoRecibos());
     const m = {};
     rows.forEach(r => { m[r.pedido_id] = (m[r.pedido_id] || 0) + (Number(r.monto) || 0); });
     const cambio = JSON.stringify(m) !== JSON.stringify(_pvAbonos);

@@ -240,6 +240,7 @@ async function pvTjExtras(kind, p, n) {
   // Cobrado
   try {
     const rec = (await pmDB.get('recibo', { estado: 'vigente' }, 'monto&pedido_id=eq.' + sb)) || [];
+    if (typeof dvlComoRecibos === 'function') rec.push(...await dvlComoRecibos({ pedido_id: sb }));
     const ab = rec.reduce((s, r) => s + (Number(r.monto) || 0), 0);
     const tot = PV_CFG[kind].total(p);
     let h = '';

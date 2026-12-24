@@ -1123,6 +1123,7 @@ async function repFacturasCliente(mes) {
   try {
     if (pmDB.disponible() && typeof rcbDePedido === 'function') {
       recibos = ((await pmDB.get('recibo', { cliente_id: cliId })) || []).filter(r => ids.has(r.pedido_id));
+      if (typeof dvlComoRecibos === 'function') recibos.push(...(await dvlComoRecibos()).filter(r => ids.has(r.pedido_id)));
     }
   } catch (e) { console.warn('[estado de cuenta] recibos:', e.message); }
   recibos.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.numero).localeCompare(String(b.numero)));
@@ -1541,7 +1542,7 @@ async function repVentas(mes) {
     // Leer pedidos cerrados del periodo para el comparativo
     const allPeds = await pmDB.pedidos.listar();
     todosPeds = allPeds || [];
-    try { recsVig = ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado'); } catch (e) { console.warn('[Registro de Ventas] recibos:', e.message); }
+    try { recsVig = ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado'); if (typeof dvlComoRecibos === 'function') recsVig.push(...await dvlComoRecibos()); } catch (e) { console.warn('[Registro de Ventas] recibos:', e.message); }
     pedidosSb = (allPeds || []).filter(p =>
       repFechaOk(p.fecha) &&
       (p.status === 'Pagado' || p.status === 'En recepción pagado')
@@ -1868,6 +1869,7 @@ async function _pmPedidosNoPagadosGlobal(tipo) {
     try {
       ((await pmDB.get('nota_credito_pedido')) || []).filter(n => n.estado !== 'anulada' && n.pedido_id).forEach(n => { ncPor[n.pedido_id] = (ncPor[n.pedido_id] || 0) + (Number(n.monto) || 0); });
       ((await pmDB.get('recibo')) || []).filter(r => r.estado !== 'anulado' && r.pedido_id).forEach(r => { abPor[r.pedido_id] = (abPor[r.pedido_id] || 0) + (Number(r.monto) || 0); });
+      if (typeof dvlComoRecibos === 'function') (await dvlComoRecibos()).forEach(r => { abPor[r.pedido_id] = (abPor[r.pedido_id] || 0) + r.monto; });
     } catch(e) { console.warn('[pmDB] NC/recibos en No pagados:', e.message); }
     for (const sb of filtrados) {
       let total = 0;
