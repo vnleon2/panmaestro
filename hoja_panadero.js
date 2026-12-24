@@ -2055,9 +2055,22 @@ function hjpImprimirTarjetas() {
     const e = hjpEstado(g), n = e.lotes.length, rep = hjpRepartoLotes(g, e.lotes);
     e.lotes.forEach((x, i) => {
       const docs = hjpLoteInfo(g, x, e.rel).docs.filter(d => !d.compartido);
-      const mats = opgConsolidado(docs.filter(d => d.tipo !== 'masa_madre'));
+      // cada preparación por separado; el levain ya preparado entra a la batidora como una sola línea
+      const grupos = hjpAgruparMateriales(docs.filter(d => d.tipo !== 'masa_madre'));
       const levains = docs.filter(d => d.tipo === 'masa_madre').map(d => ({ n: String(d.titulo || '').replace(/^[^·]*· ?/, '').trim() || 'Levain', g: opgSumG(d.lineas || []) }));
-      const total = mats.reduce((a, m) => a + m.g, 0) + levains.reduce((a, l) => a + l.g, 0);
+      const gLev = levains.reduce((a, l) => a + l.g, 0);
+      if (levains.length && !grupos.some(x => x.nombre === 'Para la batidora')) grupos.unshift({ nombre: 'Para la batidora', mats: [], total: 0 });
+      const fila = m => `<tr><td>${pmEsc(m.n)}</td><td class="n">${opgF(m.g)}</td><td class="ck"></td></tr>`;
+      const filasLev = levains.map(l => `<tr><td>LEVAIN ${pmEsc(l.n)}${e.rel ? ' <small>(' + pmEsc(_hjpRelTxt(e.rel)) + ')</small>' : ''}</td><td class="n">${opgF(l.g)}</td><td class="ck"></td></tr>`).join('');
+      const bloques = grupos.map(gr => {
+        const bat = gr.nombre === 'Para la batidora';
+        return `<div class="pz-nota" style="font-size:15px;font-weight:800">${pmEsc(bat ? 'AGREGAR A LA BATIDORA' : gr.nombre.toUpperCase())}</div>
+        <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
+          ${gr.mats.map(fila).join('')}${bat ? filasLev : ''}
+          <tr class="tot"><td>Total ${pmEsc(gr.nombre.toLowerCase())}</td><td class="n">${opgF(gr.total + (bat ? gLev : 0))}</td><td></td></tr>
+        </tbody></table>`;
+      }).join('');
+      const total = grupos.reduce((a, x) => a + x.total, 0) + gLev;
       const panes = (rep[i] || []).map(r => pmEsc(r.p.nombre) + ': ' + opgF(r.uds) + ' ud' + (r.uds === 1 ? '' : 's')).join(' · ');
       tarjetas += `<section class="pz-tj">${_hjpHdPiso('TARJETA DE LOTE', fecha)}
         <div class="pz-g">
@@ -2067,12 +2080,8 @@ function hjpImprimirTarjetas() {
           <div class="gr"><small>Referencia</small><b>${pmEsc(_hjpNube.numero || '—')} · lote ${i + 1} de ${n} · ${pmEsc(g.recCode)}</b></div>
         </div>
         ${panes ? `<div class="pz-nota"><b>Panes de este lote:</b> ${panes}</div>` : ''}
-        <div class="pz-nota" style="font-size:15px;font-weight:800">AGREGAR A LA BATIDORA${e.aprobado ? '' : ' <span style="font-weight:400;font-size:11px">(lote sin visto bueno)</span>'}</div>
-        <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
-          ${mats.map(m => `<tr><td>${pmEsc(m.n)}</td><td class="n">${opgF(m.g)}</td><td class="ck"></td></tr>`).join('')}
-          ${levains.map(l => `<tr><td>LEVAIN ${pmEsc(l.n)}${e.rel ? ' <small>(' + pmEsc(_hjpRelTxt(e.rel)) + ')</small>' : ''}</td><td class="n">${opgF(l.g)}</td><td class="ck"></td></tr>`).join('')}
-          <tr class="tot"><td>Total del lote</td><td class="n">${opgF(total)}</td><td></td></tr>
-        </tbody></table>
+        ${e.aprobado ? '' : '<div class="pz-nota">(lote sin visto bueno)</div>'}${bloques}
+        <div class="pz-nota" style="font-size:14px;font-weight:800;text-align:right">TOTAL DEL LOTE (todo): ${opgF(total)} g</div>
         <div class="pz-obs">Observaciones</div></section>`;
     });
   });
