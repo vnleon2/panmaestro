@@ -160,7 +160,7 @@ function phnRender() {
   const so = document.getElementById('phn-orden'); if (so) so.value = pmOrdenGet('planhornada', 'codigo');
   const ordenar = l => pmOrdenarProds(l, pmOrdenGet('planhornada', 'codigo'), f => f.cod, f => f.nombre);
   const filas = ordenar(_phnFilas());
-  const num = (val, on) => `<input type="number" min="0" step="1" inputmode="numeric" value="${val || ''}" onchange="${on}" style="width:100%">`;
+  const num = (val, on) => `<input type="number" min="0" step="1" inputmode="numeric" value="${val || ''}" oninput="${on}" style="width:100%">`;
   const campo = (rot, val, on) => `<div style="flex:1;min-width:70px"><label>${rot}</label>${num(val, on)}</div>`;
   out.innerHTML = `
     <div class="card">
@@ -175,20 +175,39 @@ function phnRender() {
           ${campo('Masa por pan con merma (g)', f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Por bandeja', f.porBandeja, `phnAjuste('bandeja',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Minutos horno', f.min, `phnAjuste('min',this.value,'${pmEsc(f.cod)}')`)}
-        </div></div>`).join('')}
+        </div><div id="phn-est-${pmEsc(f.cod)}" style="font-size:12px;margin-top:4px"></div></div>`).join('')}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:flex-end">
         ${campo('Número de bandejas del horno', _phnCfg.bandejas, "phnAjuste('bandejas',this.value)")}
         ${campo('Lote de batidora (g)', _phnCfg.lote, "phnAjuste('lote',this.value)")}
+        <button class="btn btn-gold" onclick="phnVerPlan()">🧮 Ver plan de hornada</button>
         <button class="btn btn-out" onclick="phnLimpiar()">Vaciar lista</button>
       </div></div>
     <div id="phn-res"></div>`;
   phnResultado();
 }
 
+// qué le falta a un pan para entrar en las hornadas
+function phnFalta(f) {
+  return [[f.cant, 'cantidad'], [f.porBandeja, 'panes por bandeja'], [f.min, 'minutos de horno']].filter(x => !(x[0] > 0)).map(x => x[1]);
+}
+function phnVerPlan() {
+  phnResultado();
+  const r = document.getElementById('phn-res');
+  if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function phnResultado() {
   const out = document.getElementById('phn-res');
   if (!out) return;
   const filas = _phnFilas(), P = phnPlanear(filas, _phnCfg.bandejas, _phnCfg.lote);
+  filas.forEach(f => {
+    const e = document.getElementById('phn-est-' + f.cod);
+    if (!e) return;
+    const falta = phnFalta(f);
+    e.style.color = falta.length ? 'var(--red)' : 'var(--cream2)';
+    e.textContent = falta.length ? '⚠️ Falta: ' + falta.join(', ')
+      : `✔ ${f.cant} panes en ${Math.ceil(f.cant / f.porBandeja)} bandeja(s) · ${f.min} min`;
+  });
   if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Agrega los panes y escribe las cantidades, o tráelos de los pedidos.</div>'; return; }
   const usadas = filas.filter(f => f.cant > 0);
   const t = c => _phnTiempos[c] || {};
