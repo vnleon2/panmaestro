@@ -367,6 +367,43 @@ function ppCard(p) {
   </div>`;
 }
 
+// Lista del diálogo «Vincular cliente», con buscador (pan y galletas). Busca cada palabra, sin
+// importar acentos ni orden, en nombre, código o teléfono. Sin texto, sugiere según el pedido.
+function pmClientesBuscar(clientes, texto, sugerirPara) {
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const porNombre = (a, b) => norm(a.nombre).localeCompare(norm(b.nombre));
+  const pals = norm(texto).split(/\s+/).filter(Boolean);
+  if (pals.length) {
+    return (clientes || []).filter(c => { if (c.activo === false) return false; const h = norm([c.nombre, c.codigo, c.telefono].join(' ')); return pals.every(w => h.includes(w)); }).sort(porNombre);
+  }
+  const sug = norm(sugerirPara).split(/\s+/).filter(w => w.length > 2);
+  const puntos = c => sug.filter(w => norm(c.nombre).includes(w)).length;
+  return (clientes || []).filter(c => c.activo !== false).sort((a, b) => puntos(b) - puntos(a) || porNombre(a, b));
+}
+
+function pmVincularPintar(tipo, pedId, clientes, sugerirPara) {
+  const res = document.getElementById('vincular-resultados');
+  const inp = document.getElementById('vincular-buscar');
+  const confirmar = tipo === 'galleta' ? 'pgConfirmarVinculo' : 'ppConfirmarVinculo';
+  const pintar = () => {
+    const todos = pmClientesBuscar(clientes, inp.value, sugerirPara);
+    const lista = todos.slice(0, 30);
+    res.innerHTML = lista.length ? lista.map(c => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;background:var(--sf);border-radius:8px;margin-bottom:6px;border:1px solid var(--border)">
+        <div>
+          <span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">${pmEsc(c.codigo)}</span>
+          <span style="font-weight:600;margin-left:8px">${pmEsc(c.nombre)}</span>
+          <span style="font-size:10px;color:var(--cream2);margin-left:6px">${pmEsc(c.telefono || '')}</span>
+        </div>
+        <button class="btn btn-gold btn-sm" onclick="${confirmar}(${pedId},'${c.id}','${pmEsc(c.codigo)}','${pmEsc(String(c.nombre).replace(/'/g,"\\'"))}')">Vincular</button>
+      </div>`).join('') + (todos.length > lista.length ? `<div style="font-size:11px;color:var(--cream2)">Hay ${todos.length - lista.length} más: escribí para afinar.</div>` : '')
+      : '<div style="color:var(--cream2);font-size:12px;padding:8px 0">Ningún cliente coincide.</div>';
+  };
+  inp.value = '';
+  inp.oninput = pintar;
+  pintar();
+}
+
 // ── Vincular pedido de pan con cliente del maestro ──
 async function ppVincularCliente(pedId) {
   const p = G.pedidosPan.find(x => x.id === pedId);
@@ -389,27 +426,7 @@ async function ppVincularCliente(pedId) {
     res.innerHTML = `<div style="color:var(--cream2);font-size:12px;padding:8px 0">No hay clientes en el maestro aún.<br>Usá <b>+ Crear cliente nuevo</b> para agregar a <b>${pmEsc(p.cli)}</b>.</div>`;
     return;
   }
-  const q = p.cli.toLowerCase();
-  let coincidencias = clientes.filter(c =>
-    c.nombre.toLowerCase().includes(q) || q.includes(c.nombre.toLowerCase())
-  ).slice(0, 8);
-  // Si no hay coincidencias exactas, mostrar todos los clientes
-  if (!coincidencias.length) coincidencias = clientes.slice(0, 8);
-  res.innerHTML = `
-    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--cream2);margin-bottom:8px">
-      Coincidencias encontradas:
-    </div>
-    ${coincidencias.map(c => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:var(--sf);border-radius:8px;margin-bottom:6px;border:1px solid var(--border)">
-        <div>
-          <span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">${pmEsc(c.codigo)}</span>
-          <span style="font-weight:600;margin-left:8px">${pmEsc(c.nombre)}</span>
-          <span style="font-size:10px;color:var(--cream2);margin-left:6px">${pmEsc(c.tipo||'regular')}</span>
-        </div>
-        <button class="btn btn-gold btn-sm" onclick="ppConfirmarVinculo(${pedId},'${c.id}','${pmEsc(c.codigo)}','${pmEsc(c.nombre.replace(/'/g,"\\'"))}')">
-          Vincular
-        </button>
-      </div>`).join('')}`;
+  pmVincularPintar('pan', pedId, clientes, p.cli);
 }
 
 function ppConfirmarVinculo(pedId, cliId, cliCod, cliNom) {
