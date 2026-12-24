@@ -181,7 +181,7 @@ function pvTarjeta(kind, id) {
     </div>
     <div class="pvtj-chips">${pmBadge(p.status)}${pvChips(p)}</div>
     <div class="pvtj-sec"><div class="pvtj-h">Productos</div>${lineas}${totHtml}<div id="pvtj-cobro"></div></div>
-    ${entrega ? `<div class="pvtj-sec"><div class="pvtj-h">Entrega</div>${entrega}</div>` : ''}
+    ${entrega ? `<div class="pvtj-sec"><div class="pvtj-h">Entrega</div>${entrega}<div id="pvtj-otif"></div></div>` : ''}
     <div class="pvtj-sec"><div class="pvtj-h">Documentos</div>
       <div class="pvtj-doc"><span>Factura</span>${p.numFac ? `<span class="n">${pmEsc(p.numFac)}</span><button class="btn btn-out btn-xs" title="Ver la factura en pantalla" onclick="pvDocVer('${kind}',${ij},'fac')">👁 Ver</button>` : '<span class="pvtj-vacio">sin factura</span>'}</div>
       <div id="pvtj-ncs"><div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">buscando…</span></div></div>
@@ -203,6 +203,7 @@ function pvTarjeta(kind, id) {
   if (scroll && m.firstElementChild) m.firstElementChild.scrollTop = scroll;
   _pvTj.kind = kind; _pvTj.id = p.id; _pvTj.n++;
   pvTjExtras(kind, p, _pvTj.n);
+  otifTarjeta(p, _pvTj.n);
 }
 
 // Lo que se pide a la base (notas de crédito, órdenes de producción, lo cobrado): llega después de abrir.

@@ -516,6 +516,7 @@ async function repRender() {
     else if (repCurrentTab === 'contable')    html = await repContable(mes);
     else if (repCurrentTab === 'facxcli')     html = await repFacturasCliente(mes);
     else if (repCurrentTab === 'nopagados')   html = await repNoPagados();
+    else if (repCurrentTab === 'otif')        html = await otifReporte();
     else if (repCurrentTab === 'precioventa') html = await pvReporteHTML();
     else if (repCurrentTab === 'precioventastd') html = await pvsReporteHTML();
     else if (repCurrentTab === 'explosion')   html = await exReporteHTML();
