@@ -492,7 +492,10 @@ function ppSetEntrega(id, v) {
     setTimeout(() => { const b = document.getElementById('pb-' + id); if (b) b.style.display = 'block'; }, 20);
     return;
   }
-  pvLog('pan', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v);
+  if (v === p.fechaEntrega) return;
+  const motivo = otifPedirMotivo();
+  if (!motivo) { ppRender(); return; }
+  pvLog('pan', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v + ' (pidió: ' + motivo + ')');
   p.fechaEntrega = v;
   pmSave('pedidos');
   ppRender();
@@ -503,7 +506,7 @@ function ppSetEntrega(id, v) {
       try {
         if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(()=>{});
         if (!p._sbId) throw new Error('el pedido todavía no se creó en Supabase');
-        await pmDB.pedidos.editar(p._sbId, { fecha_entrega: v || null });
+        await otifGuardarFecha(p._sbId, v, motivo);
       } catch(e) {
         console.warn('[pmDB] ppSetEntrega error:', e.message);
         pmToast('⚠️ Fecha de entrega guardada solo local — no se sincronizó a Supabase: ' + e.message, 'err');
