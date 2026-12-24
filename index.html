@@ -89,6 +89,7 @@
         <button class="ntab" data-tab="pg-mps" onclick="showTab('pg-mps');pmCloseNav()">📊 MPS</button>
         <button class="ntab" data-tab="pg-opgen" onclick="showTab('pg-opgen');pmCloseNav()">🧾 Órdenes de producción</button>
         <button class="ntab" data-tab="pg-listado-prod" onclick="showTab('pg-listado-prod');pmCloseNav()">📝 Pedidos por producir</button>
+        <button class="ntab" data-tab="pg-planhornada" onclick="showTab('pg-planhornada');pmCloseNav()">🧮 Planificar hornada</button>
         <button class="ntab" data-tab="pg-cocinero" onclick="showTab('pg-cocinero');pmCloseNav()">🍽️ Restaurante (hoja del cocinero)</button>
         <button class="ntab" data-tab="pg-reporte-prod" onclick="showTab('pg-reporte-prod');pmCloseNav()">📈 Reporte de producción</button>
         <button class="ntab" data-tab="pg-programacion" onclick="showTab('pg-programacion');pmCloseNav()">📅 Programación de la semana</button>
@@ -2581,6 +2582,21 @@
   <div id="lpp-hoja"></div>
 </div>
 
+<!-- ═══ 🧮 Planificar hornada: opcional, solo lectura ═══ -->
+<div class="page" id="pg-planhornada">
+  <div class="pg-title">🧮 Planificar hornada</div>
+  <div class="pg-sub">Arma la lista de panes a hornear: lotes de batidora, qué va en cada bandeja y tiempos. Es opcional: no guarda nada ni cambia pedidos u órdenes.</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+      <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="phn-desde"></div>
+      <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="phn-hasta"></div>
+      <div class="col" style="flex:none"><button class="btn btn-out" onclick="phnTraerPedidos()">📥 Traer de pedidos</button></div>
+      <div class="col sm" style="min-width:140px"><label>Ordenar por</label><select id="phn-orden" onchange="phnOrden(this.value)"><option value="codigo">Código</option><option value="nombre">Nombre</option></select></div>
+    </div>
+  </div>
+  <div id="phn-cuerpo"></div>
+</div>
+
 <!-- ═══ 📈 Reporte de producción del mes: requerido (MPS) contra órdenes emitidas ═══ -->
 <div class="page" id="pg-reporte-prod">
   <div class="pg-title">📈 Reporte de producción</div>
@@ -3151,8 +3167,9 @@
 <script src="plan_libre.js?v=20261201a"></script>
 <script src="programacion_semana.js?v=20261206h"></script>
 <script src="cocinero.js?v=20261222f"></script>
+<script src="planificar_hornada.js?v=20261224c"></script>
 
-<script src="pm_app.js?v=20261222a"></script>
+<script src="pm_app.js?v=20261224a"></script>
 <script src="pm_mobile.js?v=20261216a"></script>
 <script src="pm_menu.js?v=20261210b"></script>
 
