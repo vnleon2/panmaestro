@@ -95,12 +95,24 @@ async function cliNuevo() {
   document.getElementById('cli-email').value    = '';
   document.getElementById('cli-dir-fact').value = '';
   document.getElementById('cli-dir-env').value  = '';
+  _cliZonas('');
   const next = await _cliNextCodigo();
   document.getElementById('cli-cod').value = next;
   const fc = document.getElementById('cli-form-card');
   fc.style.display = 'block';
   fc.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   document.getElementById('cli-nom').focus();
+}
+
+// Lista de zonas del formulario. Si no cargan, el selector queda deshabilitado y no se toca la zona guardada.
+async function _cliZonas(sel) {
+  const s = document.getElementById('cli-zona'); if (!s) return;
+  s.disabled = true; s.innerHTML = '<option value="">Cargando…</option>';
+  try {
+    const zs = (await pmDB.get('zonas_ruta', {}, '*&order=codigo.asc')) || [];
+    s.innerHTML = '<option value="">Sin zona</option>' + zs.filter(z => z.activo || z.id === sel).map(z => `<option value="${z.id}">${pmEsc(z.codigo + ' · ' + z.nombre)}</option>`).join('');
+    s.value = sel || ''; s.disabled = false;
+  } catch (e) { s.innerHTML = '<option value="">No se pudieron cargar las zonas</option>'; }
 }
 
 // ── Render lista de clientes ──
@@ -181,6 +193,8 @@ async function cliSave() {
   const dup = clientes.find(c => c.codigo === cod && c.id !== editId);
   if (dup) { pmToast('Código ' + cod + ' ya existe — ' + dup.nombre, 'err'); return; }
   const datos = { codigo: cod, nombre: nom, tipo, telefono: tel || null, condicion_pago: cond, dias_credito: dias, email, direccion_facturacion: dirFact, direccion_envio: dirEnv };
+  const zonaSel = document.getElementById('cli-zona');
+  if (zonaSel && !zonaSel.disabled) datos.zona_ruta_id = zonaSel.value || null;
   try {
     if (editId) {
       // Punto 5 del plan de auditoría — optimistic locking: verificamos
@@ -289,6 +303,7 @@ function cliEditar(id) {
   document.getElementById('cli-email').value      = c.email || '';
   document.getElementById('cli-dir-fact').value   = c.direccion_facturacion || '';
   document.getElementById('cli-dir-env').value    = c.direccion_envio || '';
+  _cliZonas(c.zona_ruta_id);
   document.getElementById('cli-form-title').textContent = 'Editar — ' + c.nombre;
   const fc = document.getElementById('cli-form-card');
   fc.style.display = 'block';
