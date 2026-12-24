@@ -101,6 +101,11 @@ function pvTjCerrar() {
   _pvTj.n++;
 }
 
+function pvTjFecha(kind, id, v) {
+  if (kind === 'pan') ppSetEntrega(id, v); else pvSetEntrega(kind, id, v);
+  pvTarjeta(kind, id);
+}
+
 function pvTarjeta(kind, id) {
   const p = _pvTjPedido(kind, id);
   if (!p) return;
@@ -137,9 +142,13 @@ function pvTarjeta(kind, id) {
 
   // ── Entrega y datos
   const kv = (k, v) => v ? `<div class="pvtj-kv"><b>${k}</b><span>${pmEsc(v)}</span></div>` : '';
+  // La fecha de entrega es logística: se puede reprogramar mientras no esté entregado ni cerrado (queda en el historial).
+  const cambiaFecha = kind !== 'com' && !bloq && !pmEstaEntregado(p.status);
   const entrega =
       kv('Tomado', p.date ? pmFmtDate(p.date) : '')
-    + kv('Entrega', p.fechaEntrega ? pmFmtDate(p.fechaEntrega) + (p.horaEntrega ? ' · ' + p.horaEntrega : '') : (p.horaEntrega || ''))
+    + (cambiaFecha
+      ? `<div class="pvtj-kv"><b>Entrega</b><span><input type="date" value="${p.fechaEntrega || ''}" onchange="pvTjFecha('${kind}',${ij},this.value)">${p.horaEntrega ? ' · ' + pmEsc(p.horaEntrega) : ''}</span></div>`
+      : kv('Entrega', p.fechaEntrega ? pmFmtDate(p.fechaEntrega) + (p.horaEntrega ? ' · ' + p.horaEntrega : '') : (p.horaEntrega || '')))
     + kv('Dirección', p.dirEntrega)
     + kv('Nota', p.nota)
     + kv('Canal', p.canal)
