@@ -1093,28 +1093,37 @@ function hjpLevainsRequeridos(plan) {
   return [...mapa.values()];
 }
 
-// Materiales de TODA la hoja, cada ingrediente una sola vez, para pedir al almacén. El levain NO se pide por sus materiales: se pide
-// (y se prepara) como un solo producto, con su propia página. Tampoco se cuenta dos veces la masa compartida.
+// Materiales de TODA la hoja para pedir al almacén, separados por preparación (batidora, masa madre, cobertura, relleno);
+// dentro de cada una, cada ingrediente una sola vez. No se cuenta dos veces la masa compartida.
+const HJP_GRUPOS_MAT = [['Para la batidora', ['principal', 'subreceta']], ['Para la masa madre', ['masa_madre']], ['Para la cobertura', ['cobertura']], ['Para el relleno', ['relleno']]];
+function hjpAgruparMateriales(docs) {
+  return HJP_GRUPOS_MAT.map(([nombre, tipos]) => {
+    const mats = opgConsolidado(docs.filter(d => tipos.includes(d.tipo)));
+    return { nombre, mats, total: mats.reduce((a, x) => a + x.g, 0) };
+  }).filter(x => x.mats.length);
+}
 function hjpMaterialesHoja(plan) {
   const docs = [];
-  ((plan && plan.grupos) || []).forEach(g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).forEach(d => {
-    if (!d.compartido && d.tipo !== 'masa_madre') docs.push(d);
-  }));
-  return { mats: opgConsolidado(docs), levains: hjpLevainsRequeridos(plan) };
+  ((plan && plan.grupos) || []).forEach(g => hjpDocsLote(g, g.masaMezclarG, hjpEstado(g).rel).forEach(d => { if (!d.compartido) docs.push(d); }));
+  const grupos = hjpAgruparMateriales(docs);
+  return { grupos, total: grupos.reduce((a, x) => a + x.total, 0) };
+}
+function _hjpMaterialesFilas(grupos, fila) {
+  return grupos.map(gr => `<tr class="sub"><td colspan="3"><b>${pmEsc(gr.nombre.toUpperCase())}</b></td></tr>` +
+    gr.mats.map(fila).join('') +
+    `<tr class="tot"><td>Subtotal ${pmEsc(gr.nombre.toLowerCase())}</td><td class="n">${opgF(gr.total)}</td><td></td></tr>`).join('');
 }
 
 function _hjpMaterialesHTML(plan, encabezado, fecha) {
-  const { mats, levains } = hjpMaterialesHoja(plan);
-  if (!mats.length && !levains.length) return '';
-  const total = mats.reduce((a, x) => a + x.g, 0);
+  const { grupos, total } = hjpMaterialesHoja(plan);
+  if (!grupos.length) return '';
   return `<section class="hjp-rec">
     ${encabezado(_hjpNombreHoja().toUpperCase() + ' · MATERIALES', 'Pedido al almacén', fecha)}
-    <div class="hjp-h3">MATERIALES PARA TODA ESTA HOJA · CADA INGREDIENTE UNA SOLA VEZ</div>
+    <div class="hjp-h3">MATERIALES PARA TODA ESTA HOJA · POR PREPARACIÓN</div>
     <div class="hjp-mu" style="margin-bottom:4px">Pida esto al almacén. La receta de cada mezcla está en las páginas siguientes y la de cada lote, en su tarjeta de producción de lote.</div>
     <table class="hjp-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
-      ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`).join('')}
-      <tr class="tot"><td>Total de materiales</td><td class="n">${opgF(total)}</td><td></td></tr>
-      ${levains.map(lv => `<tr class="sub"><td>LEVAIN ${pmEsc(lv.nombre)} · se pide ya preparado (su receta está en la página «Levain a preparar»)</td><td class="n"><b>${opgF(lv.totalG)}</b></td><td class="ck"></td></tr>`).join('')}
+      ${_hjpMaterialesFilas(grupos, x => `<tr><td>${pmEsc(x.n)}</td><td class="n"><b>${opgF(x.g)}</b></td><td class="ck"></td></tr>`)}
+      <tr class="tot"><td>TOTAL DE MATERIALES</td><td class="n">${opgF(total)}</td><td></td></tr>
     </tbody></table>
   </section>`;
 }
@@ -1991,6 +2000,7 @@ const _HJP_CSS_PISO = `
 .pz-t .ck:after{content:'';display:inline-block;width:20px;height:20px;border:2px solid #000}
 .pz-t th.ck:after{display:none}
 .pz-t tr.tot td{font-weight:800;border-top:2px solid #000;border-bottom:none}
+.pz-t tr.sub td{background:#eee;font-weight:800;font-size:13px;border-bottom:2px solid #000}
 .pz-nota{font-size:12px;margin:8px 0}.pz-obs{margin-top:16px;border:1.5px solid #000;height:90px;padding:4px 8px;font-size:11px}
 .pz-firma{display:flex;gap:30px;margin-top:26px;font-size:12px}.pz-firma div{flex:1;border-top:1.5px solid #000;padding-top:3px}
 `;
@@ -2012,15 +2022,13 @@ const _hjpHdPiso = (titulo, fecha) => `<div class="pz-hd"><div><div class="a">Pa
 
 function hjpImprimirSolicitud() {
   const plan = _hjpPlanPiso(); if (!plan) return;
-  const { mats, levains } = hjpMaterialesHoja(plan);
-  if (!mats.length && !levains.length) { pmToast('La hoja no tiene materiales que pedir', 'err'); return; }
+  const { grupos, total } = hjpMaterialesHoja(plan);
+  if (!grupos.length) { pmToast('La hoja no tiene materiales que pedir', 'err'); return; }
   const fecha = opgFechaTxt(_hjpFecha || pmHoy());
-  const total = mats.reduce((a, x) => a + x.g, 0);
   const cuerpo = `<section class="pz-tj">${_hjpHdPiso('SOLICITUD A BODEGA', fecha)}
     <div class="pz-nota">${_hjpNombreHoja()} <b>${pmEsc(_hjpNube.numero || '—')}</b> · ${pmEsc(fecha)} · Producción: ${plan.grupos.map(g => pmEsc(g.recCode + ' ' + g.recNombre)).join(' · ')}</div>
     <table class="pz-t"><thead><tr><th>Material</th><th class="n">Gramos</th><th class="ck">✓</th></tr></thead><tbody>
-      ${mats.map(x => `<tr><td>${pmEsc(x.n)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`).join('')}
-      ${levains.map(lv => `<tr><td>LEVAIN ${pmEsc(lv.nombre)} <small>(ya preparado)</small></td><td class="n">${opgF(lv.totalG)}</td><td class="ck"></td></tr>`).join('')}
+      ${_hjpMaterialesFilas(grupos, x => `<tr><td>${pmEsc(x.n)}</td><td class="n">${opgF(x.g)}</td><td class="ck"></td></tr>`)}
       <tr class="tot"><td>Total de materiales</td><td class="n">${opgF(total)}</td><td></td></tr>
     </tbody></table>
     <div class="pz-firma"><div>Solicita (panadero)</div><div>Entrega (bodega)</div><div>Recibe</div></div></section>`;
