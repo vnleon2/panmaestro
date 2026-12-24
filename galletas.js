@@ -311,21 +311,7 @@ async function pgVincularCliente(pedId) {
     res.innerHTML = `<div style="color:var(--cream2);font-size:12px;padding:8px 0">No hay clientes en el maestro aún.</div>`;
     return;
   }
-  const q = p.cli.toLowerCase();
-  let coincidencias = clientes.filter(c =>
-    c.nombre.toLowerCase().includes(q) || q.includes(c.nombre.toLowerCase())
-  ).slice(0, 8);
-  if (!coincidencias.length) coincidencias = clientes.slice(0, 8);
-  res.innerHTML = `
-    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--cream2);margin-bottom:8px">Coincidencias:</div>
-    ${coincidencias.map(c => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:var(--sf);border-radius:8px;margin-bottom:6px;border:1px solid var(--border)">
-        <div>
-          <span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">${pmEsc(c.codigo)}</span>
-          <span style="font-weight:600;margin-left:8px">${pmEsc(c.nombre)}</span>
-        </div>
-        <button class="btn btn-gold btn-sm" onclick="pgConfirmarVinculo(${pedId},'${c.id}','${pmEsc(c.codigo)}','${pmEsc(c.nombre.replace(/'/g,"\\'"))}')">Vincular</button>
-      </div>`).join('')}`;
+  pmVincularPintar('galleta', pedId, clientes, p.cli);
 }
 
 function pgConfirmarVinculo(pedId, cliId, cliCod, cliNom) {

@@ -348,7 +348,8 @@
     <div class="modal-title">🔗 Vincular con cliente</div>
     <input type="hidden" id="vincular-ped-id">
     <div id="vincular-ped-nom" style="font-size:13px;color:var(--cream2);margin-bottom:14px"></div>
-    <div id="vincular-resultados"></div>
+    <input type="search" id="vincular-buscar" placeholder="🔍 Buscar por nombre, código o teléfono" autocomplete="off" style="width:100%;margin-bottom:10px">
+    <div id="vincular-resultados" style="max-height:45vh;overflow-y:auto"></div>
     <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
       <div style="font-size:11px;color:var(--cream2);margin-bottom:8px">¿No existe? Crealo directamente:</div>
       <button class="btn btn-gold btn-sm" onclick="window._vincularTipo==='galleta'?pgCrearYVincular():ppCrearYVincular()">+ Crear cliente nuevo</button>
@@ -3089,9 +3090,9 @@
 <script src="dashboard_kilos.js?v=20261205b"></script>
 
 <script src="otif.js?v=20261223d"></script>
-<script src="pan.js?v=20261224e"></script>
+<script src="pan.js?v=20261224f"></script>
 
-<script src="galletas.js?v=20261224e"></script>
+<script src="galletas.js?v=20261224f"></script>
 <script src="pedidos_vista.js?v=20261223d"></script>
 <script src="toma_rapida.js?v=20261220b"></script>
 
