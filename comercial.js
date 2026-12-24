@@ -224,7 +224,11 @@ function pcSetEntrega(pedId, v) {
     setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
     return;
   }
-  pvLog('com', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v);
+  if (v === p.fechaEntrega) return;
+  if (pvFechaNoEdita(p)) { pcRender(); return; }
+  const motivo = otifPedirMotivo();
+  if (!motivo) { pcRender(); return; }
+  pvLog('com', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v + ' (pidió: ' + motivo + ')');
   p.fechaEntrega = v;
   pmSave('comercial'); pcRender();
   setTimeout(()=>{ const b=document.getElementById('pb-sb-'+pedId); if(b) b.classList.add('open'); },20);
@@ -234,7 +238,7 @@ function pcSetEntrega(pedId, v) {
     try {
       if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(()=>{});
       if (!p._sbId) throw new Error('el pedido todavía no se creó en Supabase');
-      await pmDB.pedidos.editar(p._sbId, { fecha_entrega: v || null });
+      await otifGuardarFecha(p._sbId, v, motivo);
     } catch(e) {
       console.warn('[pmDB] pcSetEntrega error:', e.message);
       pmToast('⚠️ Fecha de entrega guardada solo local — no se sincronizó a Supabase: ' + e.message, 'err');
@@ -333,7 +337,7 @@ function pcCard(p) {
     <div class="ped-body${lineas.length ? ' open' : ''}" id="pb-sb-${p.id}">
       <div style="padding:2px 0 8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <label style="font-size:11px;color:var(--cream2);display:flex;align-items:center;gap:6px">📅 Entrega
-          <input type="date" value="${p.fechaEntrega||''}" onchange="pcSetEntrega('${p.id}',this.value)" style="padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">
+          <input type="date" value="${p.fechaEntrega||''}" ${pmFaltaEntregar(p)?'':'disabled'} onchange="pcSetEntrega('${p.id}',this.value)" style="padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">
         </label>
         ${p.fechaEntrega ? '' : '<span style="font-size:10px;color:var(--cream2)">(sin fecha: cuenta el día del pedido)</span>'}
       </div>

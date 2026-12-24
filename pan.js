@@ -354,7 +354,7 @@ function ppCard(p) {
     <div class="pv-sub" style="padding:4px 16px 8px;background:var(--sf);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <button class="btn btn-out btn-sm" onclick="ppVincularCliente(${p.id})" style="font-size:11px">🔗 Vincular cliente</button>
       <label style="font-size:11px;color:var(--cream2);display:flex;align-items:center;gap:6px">📅 Entrega
-        <input type="date" value="${p.fechaEntrega||''}" ${locked?'disabled':''} onchange="ppSetEntrega(${p.id},this.value)" style="padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">
+        <input type="date" value="${p.fechaEntrega||''}" ${pmFaltaEntregar(p)?'':'disabled'} onchange="ppSetEntrega(${p.id},this.value)" style="padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">
       </label>
       ${p.fechaEntrega ? '' : '<span style="font-size:10px;color:var(--cream2)">(sin fecha: se produce el día del pedido)</span>'}
       ${pvEnvioHtml('pan', p, locked)}
@@ -510,6 +510,7 @@ function ppSetEntrega(id, v) {
     return;
   }
   if (v === p.fechaEntrega) return;
+  if (pvFechaNoEdita(p)) { ppRender(); return; }
   const motivo = otifPedirMotivo();
   if (!motivo) { ppRender(); return; }
   pvLog('pan', p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v + ' (pidió: ' + motivo + ')');

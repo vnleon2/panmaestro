@@ -337,6 +337,9 @@ function pvAvisoReservado() { pmToast('🔒 Pedido por entregar (ya producido, i
 function pvPagadoNoEdita(p) { if (!p) return false; if (pvEsVenta(p.status)) { pvAvisoPagado(p.status); return true; } if (pvEsReservado(p.status)) { pvAvisoReservado(); return true; } return false; }
 // Una venta (entregada o pagada) no vuelve atrás por cambio de estado; lo pagado tampoco deja de estar pagado
 function pvPagadoBloqueaCambio(prev, nuevo) { if ((pvEsVenta(prev) && !pvEsVenta(nuevo)) || (pmEstaPagado(prev) && !pmEstaPagado(nuevo))) { pvAvisoPagado(prev); return true; } return false; }
+// Entregado (pagado o no): la fecha ya es historia y no se cambia, para no maquillar el OTIF.
+// Lo prepagado sin entregar sí puede moverse de fecha.
+function pvFechaNoEdita(p) { if (pmFaltaEntregar(p)) return false; pmToast('🔒 Pedido ya entregado: la fecha de entrega no se cambia.', 'err', 6000); return true; }
 // Cantidad válida = entero ≥ 1. Antes un vacío o 0 se volvía 1 en silencio y un negativo pasaba.
 function pvCantValida(v) {
   const n = Number(String(v === undefined || v === null ? '' : v).trim().replace(',', '.'));
@@ -1069,7 +1072,7 @@ function pvSetDato(kind, id, k, valor) {
 function pvEnvioHtml(kind, p, locked) {
   const cfg = PV_CFG[kind];
   const envio = pmEnvioCom(p), sub = cfg.subtotal(p), iva = pmIvaDesde(sub, envio);
-  const dis = locked ? ' disabled title="Pedido pagado: el envío no se edita"' : '';
+  const dis = (locked || pvEsVenta(p.status)) ? ' disabled title="Pedido entregado o pagado: el envío no se edita"' : '';
   return `<label style="font-size:11px;color:var(--cream2);display:flex;align-items:center;gap:6px" title="Cargo de envío del pedido (no es un producto)">🚚 Envío ₡
       <input type="number" min="0" step="1" value="${p.envio || ''}" placeholder="0"${dis} onchange="pvSetEnvio('${kind}','${p.id}','monto',this.value)" style="width:90px;padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:12px">
     </label>
@@ -1082,9 +1085,9 @@ function pvSetEnvio(kind, id, campo, valor) {
   const p = cfg.arr().find(x => String(x.id) === String(id));
   if (!p) return;
   const reabrir = () => setTimeout(() => { const b = document.getElementById(cfg.bodyPrefix + id); if (b) b.style.display = 'block'; }, 20);
+  // Entregado o pagado ya es venta: ni el monto ni la nota de envío se editan.
+  if (pvEsVenta(p.status)) { pvAvisoPagado(p.status); pvRender(kind); reabrir(); return; }
   if (campo === 'monto') {
-    // Un pedido pagado ya tiene su venta registrada con el total de ese momento.
-    if (pmEstaPagado(p.status)) { pmToast('El pedido está pagado: el envío no se edita (reabrilo primero)', 'err'); pvRender(kind); reabrir(); return; }
     const txt = String(valor == null ? '' : valor).trim();
     const n = Math.round(Number(txt));
     if (txt !== '' && !(n >= 0)) { pmToast('El envío debe ser un monto en colones (0 o más)', 'err'); pvRender(kind); reabrir(); return; }
@@ -1122,6 +1125,7 @@ function pvSetEntrega(kind, id, v) {
     return;
   }
   if (v === p.fechaEntrega) return;
+  if (pvFechaNoEdita(p)) { pvRender(kind); return; }
   const motivo = otifPedirMotivo();
   if (!motivo) { pvRender(kind); return; }
   pvLog(kind, p, 'Fecha de entrega', (p.fechaEntrega || '—') + ' → ' + v + ' (pidió: ' + motivo + ')');
