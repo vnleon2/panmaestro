@@ -137,7 +137,13 @@ async function _rcCalcular(desde, hasta) {
   const pedPorId   = Object.fromEntries(pedidos.map(p => [p.id, p]));
   const prodPorId  = Object.fromEntries(prods.map(p => [p.id, p]));
   const lineasPed  = {};
-  lineas.forEach(l => { (lineasPed[l.pedido_id] = lineasPed[l.pedido_id] || []).push(l); });
+  // Las líneas donadas no entran al control: no hay plata que guardar, su costo ya está en gastos de promoción.
+  const conDonacion = new Set(), conCobro = new Set();
+  lineas.forEach(l => {
+    if (l.donacion) { conDonacion.add(l.pedido_id); return; }
+    conCobro.add(l.pedido_id);
+    (lineasPed[l.pedido_id] = lineasPed[l.pedido_id] || []).push(l);
+  });
 
   const cache = {};
   const costoDe = (uuid) => {
@@ -146,7 +152,9 @@ async function _rcCalcular(desde, hasta) {
   };
 
   // 3) Una fila por venta
-  const filas = ventas.map(v => {
+  // Pedido donado completo (y sin cobro, p. ej. de envío): no aparece en la lista.
+  const donado = v => !v.es_reverso && conDonacion.has(v.pedido_id) && !conCobro.has(v.pedido_id) && !(parseFloat(v.total) > 0);
+  const filas = ventas.filter(v => !donado(v)).map(v => {
     const notas = String(v.notas || '');
     const prmId = notas.startsWith('PRM-') ? notas.slice(4) : null;
     const prm = prmId ? prmCabPorId[prmId] : null;
@@ -284,7 +292,7 @@ function _rcTablaHTML(filas, desde, hasta, pct) {
         </tr></tfoot>
       </table>
     </div>
-    <div style="font-size:10px;color:var(--cream2);margin-top:10px">Los costos se calculan con las recetas y precios actuales, no con los de la fecha de la venta.</div>
+    <div style="font-size:10px;color:var(--cream2);margin-top:10px">Los costos se calculan con las recetas y precios actuales, no con los de la fecha de la venta. Las donaciones no se incluyen (están en gastos de promoción).</div>
   </div>`;
 }
 
