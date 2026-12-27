@@ -290,6 +290,7 @@ const CFG = {
   SB_KEY: 'sb_publishable_pmKVIGa_lNxtzRos-iY_0Q_LXEcj77v',   // clave pública (publishable), la misma del resto de PanMaestro
   WHATSAPP: '50670565587',                 // con código de país, sin + ni espacios
   DIAS_ENTREGA: [2, 3, 4, 5, 6],           // 0=domingo … 6=sábado → martes a sábado
+  DIAS_CERRADOS: ['2027-01-01'],           // fechas sin horneo (AAAA-MM-DD)
   HORA_CORTE: 14,                          // pedidos desde esta hora (Costa Rica) cuentan como posteriores
   PAGO: 'Pagas por SINPE Móvil; te enviamos el número cuando confirmamos tu pedido.',
   AVISO: ''                                // texto opcional arriba de la portada (ej. "Próxima horneada: sábado")
@@ -341,7 +342,7 @@ function proximasFechas(n) {
   for (let i = 0; i < 60 && out.length < n; i++, d.setDate(d.getDate() + 1)) {
     if (CFG.DIAS_ENTREGA.includes(d.getDay())) {
       const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      out.push({ iso, texto: DIAS[d.getDay()] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()] });
+      if (!CFG.DIAS_CERRADOS.includes(iso)) out.push({ iso, texto: DIAS[d.getDay()] + ' ' + d.getDate() + ' de ' + MESES[d.getMonth()] });
     }
   }
   return out;
