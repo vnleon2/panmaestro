@@ -155,7 +155,7 @@ footer .marca{color:#fff}
         <a class="btn btn-linea" href="#productos">Ver productos</a>
       </div>
       <div class="lugar">📍 San Joaquín de Flores, Heredia · Costa Rica</div>
-      <div class="lugar" style="margin-top:6px">🕗 Atendemos pedidos todos los días, de 8:00 a. m. a 2:00 p. m.</div>
+      <div class="lugar" style="margin-top:6px">🕗 Recibimos pedidos todos los días · Atención de 8:00 a. m. a 2:00 p. m.</div>
     </div>
   </div>
 
@@ -175,7 +175,7 @@ footer .marca{color:#fff}
     <div class="wrap">
       <div class="eyebrow">Menú</div>
       <h2>Lo que horneamos</h2>
-      <p class="sub">Elige tus cantidades y arma tu pedido. Los precios están en colones; el envío se cotiza según tu dirección.</p>
+      <p class="sub">Elige tus cantidades y arma tu pedido. Los precios están en colones; el envío es por Uber Flash y lo paga el cliente según la zona.</p>
       <div class="filtros" id="filtros"></div>
       <div class="grid" id="grid"><div class="vacio">Cargando el menú…</div></div>
     </div>
@@ -187,7 +187,7 @@ footer .marca{color:#fff}
       <h2>Cuatro pasos</h2>
       <ol class="pasos" style="margin-top:22px">
         <li><b>Arma tu pedido</b><span>Elige tus panes y llena el formulario con tus datos.</span></li>
-        <li><b>Confirmamos por WhatsApp</b><span>Te escribimos con el costo de envío y la fecha de entrega.</span></li>
+        <li><b>Confirmamos por WhatsApp</b><span>Te escribimos para coordinar el envío o el retiro y la fecha.</span></li>
         <li><b>Pagas</b><span id="paso-pago"></span></li>
         <li><b>Recibes tu pan</b><span id="paso-entrega"></span></li>
       </ol>
@@ -203,7 +203,7 @@ footer .marca{color:#fff}
         <div class="resumen">
           <h3>Resumen</h3>
           <div id="resumen"></div>
-          <p class="nota">El envío no está incluido: lo cotizamos según tu dirección y te lo confirmamos por WhatsApp.</p>
+          <p class="nota">El envío no está incluido: va por Uber Flash, a cargo del cliente según la zona. También puedes retirar tu pedido.</p>
         </div>
 
         <div>
@@ -213,9 +213,9 @@ footer .marca{color:#fff}
               <input id="f-nombre" autocomplete="name" maxlength="80" required>
               <label for="f-tel">Teléfono (WhatsApp)</label>
               <input id="f-tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="8888 8888" maxlength="20" required>
-              <label for="f-dir">Dirección de entrega (distrito y señas)</label>
+              <label for="f-dir">Dirección de entrega (si vas a retirar, escribe «Retiro»)</label>
               <textarea id="f-dir" maxlength="300" autocomplete="street-address"></textarea>
-              <label for="f-fecha">Fecha de entrega preferida</label>
+              <label for="f-fecha">Fecha de despacho preferida</label>
               <select id="f-fecha"></select>
               <label for="f-notas">Notas (opcional)</label>
               <textarea id="f-notas" maxlength="500" placeholder="Rebanado, alergias, hora aproximada…"></textarea>
@@ -238,14 +238,25 @@ footer .marca{color:#fff}
     </div>
   </section>
 
+  <section id="puntos">
+    <div class="wrap">
+      <div class="eyebrow">Puntos de venta</div>
+      <h2>También nos encuentras en</h2>
+      <div class="pilares" style="margin-top:22px">
+        <div class="pilar"><h3>Esco</h3><p>Bomba de Santa Ana, frente a la Cruz Roja.</p></div>
+        <div class="pilar"><h3>Dimarkit</h3><p>Robledal, La Uruca.</p></div>
+      </div>
+    </div>
+  </section>
+
   <section id="preguntas">
     <div class="wrap">
       <div class="eyebrow">Preguntas frecuentes</div>
       <h2>Lo que más nos preguntan</h2>
       <div style="margin-top:22px">
         <details><summary>¿Cómo hago un pedido?</summary><p>Elige tus productos en el menú, llena el formulario y envíalo. Después te confirmamos por WhatsApp.</p></details>
-        <details><summary>¿Qué días entregan?</summary><p id="faq-dias"></p></details>
-        <details><summary>¿Cuánto cuesta el envío?</summary><p>Depende de tu dirección. Te lo cotizamos al confirmar el pedido por WhatsApp.</p></details>
+        <details><summary>¿Cuándo sale mi pedido?</summary><p id="faq-dias"></p></details>
+        <details><summary>¿Cuánto cuesta el envío?</summary><p>Enviamos por Uber Flash y lo paga el cliente según la zona. También puedes retirar tu pedido.</p></details>
         <details><summary>¿Cómo pago?</summary><p id="faq-pago"></p></details>
         <details><summary>¿Puedo cambiar o cancelar mi pedido?</summary><p>Escríbenos por WhatsApp lo antes posible. Como horneamos por pedido, mientras más pronto nos avises, más fácil es ajustarlo.</p></details>
         <details><summary>¿Qué es la masa madre?</summary><p>Es un cultivo vivo de harina y agua que fermenta el pan de forma natural y lentamente. Da más sabor, buena miga y una corteza especial.</p></details>
@@ -278,8 +289,8 @@ const CFG = {
   SB_URL: 'https://xmhokxmuxfkfypttvkjz.supabase.co',
   SB_KEY: 'sb_publishable_pmKVIGa_lNxtzRos-iY_0Q_LXEcj77v',   // clave pública (publishable), la misma del resto de PanMaestro
   WHATSAPP: '50670565587',                 // con código de país, sin + ni espacios
-  DIAS_ENTREGA: [2, 4, 6],                 // 0=domingo … 6=sábado → martes, jueves, sábado
-  DIAS_MINIMO: 2,                          // anticipación mínima (días) para elegir fecha
+  DIAS_ENTREGA: [2, 3, 4, 5, 6],           // 0=domingo … 6=sábado → martes a sábado
+  HORA_CORTE: 14,                          // pedidos desde esta hora (Costa Rica) cuentan como posteriores
   PAGO: 'Pagas por SINPE Móvil; te enviamos el número cuando confirmamos tu pedido.',
   AVISO: ''                                // texto opcional arriba de la portada (ej. "Próxima horneada: sábado")
 };
@@ -312,9 +323,21 @@ async function rpc(fn, args) {
   return data;
 }
 
-// ── fechas de entrega ──
+// ── fechas de despacho ──
+// Lunes a jueves: antes del corte sale al día siguiente; después, a los dos días.
+// Viernes antes del corte sale el sábado; desde ahí y hasta el domingo, el martes.
+function primerDespacho(ahora) {
+  // Costa Rica es UTC-6 todo el año: se leen los campos UTC de la hora corrida
+  const cr = new Date(ahora.getTime() - 6 * 3600 * 1000);
+  const dia = cr.getUTCDay(), tarde = cr.getUTCHours() >= CFG.HORA_CORTE;
+  let mas;
+  if (dia >= 1 && dia <= 4) mas = tarde ? 2 : 1;
+  else if (dia === 5) mas = tarde ? 4 : 1;
+  else mas = dia === 6 ? 3 : 2;
+  return new Date(cr.getUTCFullYear(), cr.getUTCMonth(), cr.getUTCDate() + mas, 12);
+}
 function proximasFechas(n) {
-  const out = []; const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + CFG.DIAS_MINIMO);
+  const out = []; const d = primerDespacho(new Date());
   for (let i = 0; i < 60 && out.length < n; i++, d.setDate(d.getDate() + 1)) {
     if (CFG.DIAS_ENTREGA.includes(d.getDay())) {
       const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -323,10 +346,7 @@ function proximasFechas(n) {
   }
   return out;
 }
-function textoDias() {
-  const l = CFG.DIAS_ENTREGA.map(d => DIAS[d]);
-  return l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : (l[0] || '');
-}
+const TEXTO_CORTE = 'De lunes a jueves, los pedidos hechos antes de las 2 p. m. salen al día siguiente, y los posteriores, a los dos días. Los del viernes antes de las 2 p. m. salen el sábado; desde esa hora y hasta el domingo, salen el martes.';
 
 // ── catálogo ──
 async function cargarCatalogo() {
@@ -444,8 +464,8 @@ $('ok-nuevo').onclick = () => { $('ok').style.display = 'none'; $('formcampos').
   const fechas = proximasFechas(6);
   $('f-fecha').innerHTML = '<option value="">Sin preferencia (me confirman)</option>' + fechas.map(f => '<option value="' + f.iso + '">' + esc(f.texto) + '</option>').join('');
   $('paso-pago').textContent = CFG.PAGO;
-  $('paso-entrega').textContent = 'Entregamos ' + textoDias() + ', según la fecha que acordemos.';
-  $('faq-dias').textContent = 'Entregamos ' + textoDias() + '. La fecha exacta la acordamos al confirmar tu pedido.';
+  $('paso-entrega').textContent = 'Despachamos de martes a sábado por Uber Flash, o puedes retirar tu pedido.';
+  $('faq-dias').textContent = 'Recibimos pedidos todos los días y despachamos de martes a sábado. ' + TEXTO_CORTE;
   $('faq-pago').textContent = CFG.PAGO;
   $('ft-wa').href = wa('Hola, quiero hacer una consulta sobre PanMaestro');
   if (CFG.AVISO) { $('aviso').textContent = CFG.AVISO; $('aviso').style.display = 'block'; }
