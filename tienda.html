@@ -428,6 +428,7 @@ function mostrarError(m) { const e = $('err'); e.textContent = m; e.style.displa
 
 $('form').addEventListener('submit', async ev => {
   ev.preventDefault(); mostrarError('');
+  if (new URLSearchParams(location.search).get('vista')) return mostrarError('Vista de consulta: desde aquí no se envían pedidos.');
   if ($('f-web').value) return;                       // trampa para robots
   const { l, t } = totales();
   if (!l.length) return mostrarError('Agrega al menos un producto a tu pedido.');

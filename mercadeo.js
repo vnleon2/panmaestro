@@ -25,7 +25,7 @@ let _mktProdAtr = {};          // producto_id -> [ { id (fila producto_atributo)
 
 // ── Sub-navegación (pills) ──────────────────────────────────
 function mktTab(tab, btn) {
-  ['cot', 'car', 'cat', 'est', 'atr', 'prod'].forEach(t => {
+  ['cot', 'car', 'cat', 'est', 'atr', 'prod', 'web'].forEach(t => {
     const el = document.getElementById('mktt-' + t);
     if (el) el.style.display = t === tab ? 'block' : 'none';
   });
@@ -34,6 +34,13 @@ function mktTab(tab, btn) {
   if (tab === 'prod' && !_mktProductos.length) mktProdCargar();
   if (tab === 'cot' && typeof cotInit === 'function' && !(_cot && _cot.cab)) cotInit();
   if (tab === 'car' && typeof carInit === 'function') carInit();
+  if (tab === 'web') mktWebCargar();
+}
+
+// Vista de la tienda pública; el parámetro evita que el navegador muestre una copia vieja
+function mktWebCargar() {
+  const f = document.getElementById('mkt-web-frame');
+  if (f) f.src = 'tienda.html?vista=1&v=' + Date.now();
 }
 
 async function mktInit() {
