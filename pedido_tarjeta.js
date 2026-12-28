@@ -154,6 +154,12 @@ function pvTarjeta(kind, id) {
     + kv('Canal', p.canal)
     + kv('Tomó', p.tomadoPor);
 
+  // ── Cliente y datos de entrega (en el celular la fila que los trae está oculta)
+  const vinc = kind === 'pan' ? 'ppVincularCliente' : kind === 'galleta' ? 'pgVincularCliente' : '';
+  const datosHtml = p.anulado ? '' : `<div class="pvtj-sec"><div class="pvtj-h">Cliente y datos de entrega</div>
+    ${vinc ? `<div class="pvtj-doc"><span>${p.cliId ? '✓ ' + pmEsc(((p.cliCod || '') + ' ' + (p.cliNom || p.cli || '')).trim()) : 'Sin cliente vinculado'}</span><button class="btn btn-out btn-sm" onclick="pvTjCerrar();${vinc}(${ij})">🔗 Vincular cliente</button></div>` : ''}
+    ${pvDatosHtml(kind, p)}</div>`;
+
   // ── Estado
   const estOpts = (G.estados || []).map(e => `<option value="${pmEsc(e)}"${p.status === e ? ' selected' : ''}>${pmEsc(e)}</option>`).join('');
   const estadoHtml = bloq
@@ -182,6 +188,7 @@ function pvTarjeta(kind, id) {
     <div class="pvtj-chips">${pmBadge(p.status)}${pvChips(p)}</div>
     <div class="pvtj-sec"><div class="pvtj-h">Productos</div>${lineas}${totHtml}<div id="pvtj-cobro"></div></div>
     ${entrega ? `<div class="pvtj-sec"><div class="pvtj-h">Entrega</div>${entrega}<div id="pvtj-otif"></div></div>` : ''}
+    ${datosHtml}
     <div class="pvtj-sec"><div class="pvtj-h">Documentos</div>
       <div class="pvtj-doc"><span>Factura</span>${p.numFac ? `<span class="n">${pmEsc(p.numFac)}</span><button class="btn btn-out btn-xs" title="Ver la factura en pantalla" onclick="pvDocVer('${kind}',${ij},'fac')">👁 Ver</button>` : '<span class="pvtj-vacio">sin factura</span>'}</div>
       <div id="pvtj-ncs"><div class="pvtj-doc"><span>Notas de crédito</span><span class="pvtj-vacio">buscando…</span></div></div>
