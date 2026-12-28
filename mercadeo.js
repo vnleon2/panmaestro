@@ -40,7 +40,7 @@ function mktTab(tab, btn) {
 // Vista de la tienda pública; el parámetro evita que el navegador muestre una copia vieja
 function mktWebCargar() {
   const f = document.getElementById('mkt-web-frame');
-  if (f) f.src = 'tienda.html?v=' + Date.now();
+  if (f) f.src = 'tienda.html?vista=1&v=' + Date.now();
 }
 
 async function mktInit() {
