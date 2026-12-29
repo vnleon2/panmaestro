@@ -1,11 +1,19 @@
 // ing_energia.js — Ingeniería Industrial · Energía por kilo (kWh del horno / kg de pan vendido)
 // Prefijo ien
-// Depende de costos_horno_energia.js (tablas de energía, _cstEhDia y formato) y dashboard_kilos.js (dkgKilos).
+// Depende de costos_horno_energia.js (tablas de energía, _cstEhDia y formato).
 //
 // DISEÑO (solo lectura, por mes calendario):
 //   · kWh horno = lecturas cargadas en Costos · Energía del horno, repartidas por día.
 //   · kg vendidos = venta real (pagada) del mes: ventas_reales_matriz; solo pan (sin galletas ni restaurante).
 //   · ₡/kg = kWh/kg × ₡ por kWh del recibo que cierra en el mes (si aún no hay, el último anterior).
+
+// kg de pan vendidos por mes (sin galletas, restaurante ni cargos de 5 g o menos) — mismo criterio del Dashboard
+function _ienKilos(filas, prods, meses) {
+  const peso = {};
+  (prods || []).forEach(p => { if (p.tipo !== 'galleta' && p.tipo !== 'restaurante' && Number(p.peso_g) > 5) peso[p.id] = Number(p.peso_g); });
+  return meses.map(m => (filas || []).reduce((s, f) =>
+    s + (String(f.mes).slice(0, 7) === m.key && peso[f.producto_id] ? (Number(f.unidades) || 0) * peso[f.producto_id] / 1000 : 0), 0));
+}
 
 // Cálculo (puro)
 function ienCalcular(lecturas, recibos, filas, prods) {
@@ -20,7 +28,7 @@ function ienCalcular(lecturas, recibos, filas, prods) {
     }
   });
   const lista = Object.values(meses).filter(m => m.kwh > 0).sort((x, y) => x.key.localeCompare(y.key));
-  const kg = dkgKilos(filas, prods, lista);
+  const kg = _ienKilos(filas, prods, lista);
   const rec = recibos.filter(r => !r.anulado && Number(r.kwh) > 0).sort((x, y) => x.hasta.localeCompare(y.hasta));
   return lista.map((m, i) => {
     const r = rec.filter(x => x.hasta.slice(0, 7) <= m.key).pop();
