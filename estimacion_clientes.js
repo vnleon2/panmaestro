@@ -128,7 +128,7 @@ async function eclAbrir(id) {
   try { lin = await pmDB.get('est_cli_lin', { doc_id: id }, '*&limit=100000') || []; } catch (e) { pmToast('⚠️ ' + e.message, 'err'); return; }
   const cel = {};
   lin.forEach(l => { cel[l.cli + '|' + l.producto_id + '|' + String(l.mes).slice(0, 7)] = Number(l.unidades); });
-  const clientes = (d.clientes || []).map(c => ({ uid: c.uid, nombre: c.nombre, canal: c.canal }));
+  const clientes = (d.clientes || []).map(c => ({ uid: c.uid, nombre: c.nombre, canal: c.canal, cliente_id: c.cliente_id }));
   _eclF = { id, numero: d.numero, fecha: String(d.fecha).slice(0, 10), nota: d.nota || '', mes0: String(d.mes_desde).slice(0, 7), clientes, cel, sel: clientes[0] ? clientes[0].uid : null, anulada: !!d.anulada, motivo: d.anulada_motivo || '', vista: 'cli', sucio: false };
   _eclQ = ''; _eclSolo = false;
   eclRender();
@@ -311,7 +311,7 @@ async function eclGuardar(silencio) {
   const f = _eclF;
   if (!f || f.anulada) return false;
   if (!f.fecha) { pmToast('Falta la fecha', 'err'); return false; }
-  const cab = { fecha: f.fecha, mes_desde: f.mes0 + '-01', nota: (f.nota || '').trim() || null, clientes: f.clientes.map(c => ({ uid: c.uid, nombre: c.nombre, canal: c.canal })) };
+  const cab = { fecha: f.fecha, mes_desde: f.mes0 + '-01', nota: (f.nota || '').trim() || null, clientes: f.clientes.map(c => ({ uid: c.uid, nombre: c.nombre, canal: c.canal, cliente_id: c.cliente_id })) };
   const uids = new Set(f.clientes.map(c => c.uid));
   const filas = id => Object.keys(f.cel).filter(k => f.cel[k] > 0 && uids.has(k.split('|')[0])).map(k => {
     const [cli, pid, ym] = k.split('|');
