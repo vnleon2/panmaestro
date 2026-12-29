@@ -212,6 +212,7 @@
         <button class="ntab" data-tab="pg-ing-estandar" onclick="showTab('pg-ing-estandar');pmCloseNav()">📐 Creación de estándar</button>
         <button class="ntab" data-tab="pg-ing-horno" onclick="showTab('pg-ing-horno');pmCloseNav()">🔥 Programas de horneado</button>
         <button class="ntab" data-tab="pg-ing-equipos" onclick="showTab('pg-ing-equipos');pmCloseNav()">⚙️ Equipos y capacidad</button>
+        <button class="ntab" data-tab="pg-ing-energia" onclick="showTab('pg-ing-energia');pmCloseNav()">⚡ Energía por kilo</button>
         <button class="ntab" data-tab="pg-costos-rutas" onclick="showTab('pg-costos-rutas');pmCloseNav()">🧭 Etapas y rutas</button>
       </div>
     </div>
@@ -1786,6 +1787,12 @@
   <div id="ihr-main"></div>
 </div>
 
+<div class="page" id="pg-ing-energia">
+  <div class="pg-title">⚡ Energía por kilo</div>
+  <div class="pg-sub">kWh del horno por cada kilo de pan vendido, mes a mes</div>
+  <div id="ien-main"></div>
+</div>
+
 <div class="page" id="pg-pres-param">
   <div class="pg-title">📐 Políticas y parámetros del presupuesto</div>
   <div class="pg-sub">Budget reviews (versiones y calendario), precios de materias primas por trimestre y políticas de inventario, cobro y pago</div>
@@ -3239,6 +3246,7 @@
 <script src="mps_capacidad.js?v=20261209a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
 <script src="costos_horno_energia.js?v=20261229a"></script>
+<script src="ing_energia.js?v=20261229a"></script>
 <script src="inventario.js?v=20261223a"></script>
 <script src="inventario_consumo.js?v=20261218a"></script>
 <script src="inventario_pt.js?v=20261224e"></script>
