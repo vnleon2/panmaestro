@@ -27,6 +27,7 @@ function _cstComSumar(out, ing, g, factor, esAddon) {
 
 // Gramos de cada ingrediente para hacer la receta r a su masa base; factor = multiplicador heredado (merma de las recetas padre)
 function _cstComExplotar(r, targetMass, out, factor, visited) {
+  const raiz = !visited;   // la merma se aplica una sola vez: la de la receta de arriba (igual que pmCostoReceta)
   visited = visited || new Set();
   if (r.code && visited.has(r.code)) return;
   if (r.code) visited = new Set([...visited, r.code]);
@@ -36,7 +37,7 @@ function _cstComExplotar(r, targetMass, out, factor, visited) {
   const totalPct = baseFlourPct + otherPct + subsPct;
   const refMass = targetMass || r.totalMass || 1000;
   const flourW = totalPct > 0 ? refMass * 100 / totalPct : refMass;
-  const mf = pmFactorMerma(r.merma || 0);
+  const mf = raiz ? pmFactorMerma(r.merma || 0) : 1;
   (r.flour || []).forEach(ing => _cstComSumar(out, ing, flourW * (parseFloat(ing.pct) || 0) / 100, factor * mf, false));
   (r.other || []).forEach(ing => _cstComSumar(out, ing, flourW * (parseFloat(ing.pct) || 0) / 100, factor * mf, false));
   (r.subrecs || []).forEach(sub => {
@@ -47,12 +48,12 @@ function _cstComExplotar(r, targetMass, out, factor, visited) {
   });
   (r.addons || []).forEach(addon => {
     if (addon.ingrediente) {
-      if (addon.gPorUnidad) _cstComSumar(out, addon, addon.gPorUnidad * (r.units || 1), factor, true);
+      if (addon.gPorUnidad) _cstComSumar(out, addon, addon.gPorUnidad * (r.units || 1), factor * mf, true);
       return;
     }
     const ref = (_sbRecLista() || []).find(x => x.code === addon.recId);
     if (!ref || !addon.gPorUnidad) return;
-    _cstComExplotar(ref, addon.gPorUnidad * (r.units || 1), out, factor, visited);
+    _cstComExplotar(ref, addon.gPorUnidad * (r.units || 1), out, factor * mf, visited);
   });
 }
 
