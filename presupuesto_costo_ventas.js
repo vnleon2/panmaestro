@@ -10,9 +10,10 @@
 function pcvPresupuesto(c) {
   const n = v => Number(v) || 0;
   const mat = n(c.materiales), mod = n(c.mod), man = n(c.mo_fija), gv = n(c.gf_var), gf = n(c.gf_fijo);
-  const cv = mat + mod + man + gv + gf, ing = n(c.ingresos), kg = n(c.kg);
+  const emp = n(c.empaque);
+  const cv = mat + emp + mod + man + gv + gf, ing = n(c.ingresos), kg = n(c.kg);
   const desc = n(c.descuentos);
-  return { mat, mod, man, gv, gf, cv, ing, desc, margen: ing - desc - cv, kg };
+  return { mat, emp, mod, man, gv, gf, cv, ing, desc, margen: ing - desc - cv, kg };
 }
 // filas: [{ un, fabrica }] (fabrica = costo estándar de fábrica por unidad, null si falta); vars: [{ monto }]
 function pcvReal(filas, vars) {
@@ -70,7 +71,7 @@ function pcvPresRender() {
   const fila = (t, k, o = {}) => `<tr style="border-bottom:1px solid var(--bdr);${o.b ? 'font-weight:700;background:rgba(128,128,128,.10);' : ''}"><td style="${_PCV_TD};text-align:left;${o.b ? '' : 'padding-left:22px;'}">${t}</td>${R.map(x => `<td style="${_PCV_TD}">${M(x[k])}</td>`).join('')}<td style="${_PCV_TD};font-weight:700">${M(suma(k))}</td></tr>`;
   const pct = (a, b) => (b > 0 ? _cstNum(a / b * 100, 1) + ' %' : '—');
   let h = sel + `<div style="font-size:12px;margin-bottom:8px">Versión V${d.corrida.version} de ${_pcvP.anio}</div><div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="border-bottom:1px solid var(--bdr)"><th style="${_PCV_TH};text-align:left"></th>${R.map(x => `<th style="${_PCV_TH}">${pmEsc(x.ym)}</th>`).join('')}<th style="${_PCV_TH}">Total año</th></tr></thead><tbody>`;
-  h += fila('Materiales', 'mat') + fila('Mano de obra directa', 'mod') + fila('Mantenimiento (mano de obra indirecta)', 'man') + fila('Gastos de fábrica variables', 'gv') + fila('Gastos de fábrica fijos (con depreciación)', 'gf');
+  h += fila('Materiales', 'mat') + fila('Empaque', 'emp') + fila('Mano de obra directa', 'mod') + fila('Mantenimiento (mano de obra indirecta)', 'man') + fila('Gastos de fábrica variables', 'gv') + fila('Gastos de fábrica fijos (con depreciación)', 'gf');
   h += fila('COSTO DE VENTAS PRESUPUESTADO', 'cv', { b: 1 });
   h += fila('Ingresos por ventas', 'ing') + fila('(−) Descuentos comerciales', 'desc') + fila('Margen bruto (ingresos − descuentos − costo de ventas)', 'margen', { b: 1 });
   h += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${_PCV_TD};text-align:left;padding-left:22px">Margen bruto sobre ventas</td>${R.map(x => `<td style="${_PCV_TD}">${pct(x.margen, x.ing)}</td>`).join('')}<td style="${_PCV_TD}">${pct(suma('margen'), suma('ing'))}</td></tr>`;

@@ -23,7 +23,7 @@ function pbgCalcular(meses, ini) {
     af -= n(m.c.depreciacion);
     util += n(m.c.utilidad_mat);
     cxc += n(m.c.ingresos) - n(m.c.descuentos) - n(m.c.cf_cobros);
-    cxp += (n(m.c.compras_mp) - n(m.c.cf_pago_mp)) + (n(m.c.costo_prod) + n(m.c.gastos) - n(m.c.depreciacion) - n(m.c.cf_pago_op));
+    cxp += (n(m.c.compras_mp) + n(m.c.empaque) - n(m.c.cf_pago_mp)) + (n(m.c.costo_prod) + n(m.c.gastos) - n(m.c.depreciacion) - n(m.c.cf_pago_op));
     const caja = n(m.c.cf_caja_fin);
     const activos = caja + cxc + inv + af, patrimonio = patIni + util;
     return { ym: m.ym, caja, cxc, inv, af, activos, cxp, utilAcum: util, patrimonio, pasPat: cxp + patrimonio, dif: activos - (cxp + patrimonio) };

@@ -36,6 +36,7 @@ const PPP_CONCEPTOS = [
   { k: 'ingresos', t: 'Ingresos por ventas (precio actual sin IVA)', f: 'c', sub: true },
   { k: 'descuentos', t: 'Descuentos comerciales', f: 'c' },
   { k: 'materiales', t: 'Materiales (Compras de materiales)', f: 'c' },
+  { k: 'empaque', t: 'Empaque de los productos', f: 'c' },
   { k: 'produccion_un', t: 'Producción presupuestada (unidades, con la política de inventario)', f: 'n' },
   { k: 'compras_mp', t: 'Compras de materia prima presupuestadas (al precio del trimestre)', f: 'c' },
   { k: 'costo_std_prod', t: 'Producción presupuestada a costo estándar de fábrica', f: 'c' },
@@ -53,7 +54,7 @@ const PPP_CONCEPTOS = [
   { k: 'utilidad_mat', t: 'Utilidad después de materiales', f: 'c', sub: true },
   { k: 'depreciacion', t: 'Depreciación incluida en los costos (no sale de caja)', f: 'c' },
   { k: 'cf_cobros', t: 'Caja · Cobros de ventas', f: 'c' },
-  { k: 'cf_pago_mp', t: 'Caja · Pagos de materias primas', f: 'c' },
+  { k: 'cf_pago_mp', t: 'Caja · Pagos de materias primas y empaque', f: 'c' },
   { k: 'cf_pago_op', t: 'Caja · Pagos de nómina y gastos (sin depreciación)', f: 'c' },
   { k: 'cf_flujo', t: 'Caja · Flujo neto del año (throughput de caja)', f: 'c', sub: true },
   { k: 'cf_caja_ini', t: 'Caja · Saldo al inicio del año', f: 'c', saldo: 'ini' },
@@ -205,7 +206,7 @@ function pppDescuentos(docs, lineas, precios, productos, clientes) {
     const k = cliDe[l.doc_id + '|' + l.cli] + '|' + l.producto_id;
     if (neto[k] === undefined) return;
     const ym = String(l.mes).slice(0, 7);
-    out[ym] = (out[ym] || 0) + (Number(l.unidades) || 0) * Math.max(0, (full[l.producto_id] || 0) - neto[k]);
+    out[ym] = (out[ym] || 0) + (Number(l.unidades) || 0) * ((full[l.producto_id] || 0) - neto[k]);   // neto: si el precio comercial supera la lista, resta
   });
   return out;
 }
@@ -415,7 +416,7 @@ async function pppGenerarCorrida(rev) {
   catch (e) { return { error: 'No se pudieron calcular los descuentos comerciales: ' + e.message }; }
   calcular.forEach(ym => {
     const v = calc.valores[ym], d = desc[ym] || 0;
-    v.descuentos = d; v.utilidad -= d; v.utilidad_mat -= d;
+    v.descuentos = d; v.utilidad -= d; v.utilidad_mat -= d + (Number(v.empaque) || 0);
   });
   // Flujo de caja (entrega 4): los meses anteriores (congelados) aportan sus ingresos y compras para los desfases y su saldo de caja
   let hist = {}, cajaPrev = null;
@@ -425,7 +426,7 @@ async function pppGenerarCorrida(rev) {
       const ymPrev = pppSumarMes(calcular[0], -1);
       fm.forEach(x => {
         const ym = String(x.mes).slice(0, 7);
-        if ((x.concepto === 'ingresos' || x.concepto === 'descuentos' || x.concepto === 'compras_mp') && congelar.includes(ym)) { hist[ym] = hist[ym] || {}; hist[ym][x.concepto] = Number(x.monto) || 0; }
+        if ((x.concepto === 'ingresos' || x.concepto === 'descuentos' || x.concepto === 'compras_mp' || x.concepto === 'empaque') && congelar.includes(ym)) { hist[ym] = hist[ym] || {}; hist[ym][x.concepto] = Number(x.monto) || 0; }
         if (x.concepto === 'cf_caja_fin' && ym === ymPrev) cajaPrev = Number(x.monto) || 0;
       });
     } catch (e) { return { error: 'No se pudo leer la caja de la corrida anterior: ' + e.message }; }
@@ -444,6 +445,7 @@ async function pppGenerarCorrida(rev) {
       corrida_id: cabId, mes: pppFechaMes(v.ym), producto_id: v.producto_id, codigo: v.codigo, nombre: v.nombre, unidades: v.unidades, congelado: false })));
     await _pppInsertarLotes('pres_corrida_prod', pprFilasProd(cabId, pr.R, pr.prods, calcular, pr.semilla, pppFechaMes));
     await _pppInsertarLotes('pres_corrida_mat', pprFilasMat(cabId, pr.compras, pppFechaMes));
+    await _pppInsertarLotes('pres_corrida_emp', pprFilasEmp(cabId, pr.emp, pppFechaMes));
     return { ok: true, avisos: pr.avisos, congelados: congelar.length, calculados: calcular.length, sinPrevia: rev.tipo === 'revision' && !prevCor };
   } catch (e) {
     if (cabId) { try { await pmDB.hardDelete('pres_corrida', cabId); } catch (e2) { console.warn('[ppp] limpiar corrida incompleta', e2.message); } }
