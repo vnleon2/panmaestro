@@ -128,7 +128,7 @@ function pmxRender() {
   };
   html.fab = gastoSerie('fab'); html.vta = gastoSerie('vta'); html.mer = gastoSerie('mer'); html.adm = gastoSerie('adm');
   html.comp = () => {
-    let h = sec('Compras de materiales') + fila('Materiales consumidos (₡)', cm('materiales'), _pmxC) + fila('Compras de materia prima (₡, al precio del trimestre)', cm('compras_mp'), _pmxC, { b: true });
+    let h = sec('Compras de materiales') + fila('Materiales consumidos (₡)', cm('materiales'), _pmxC) + fila('Empaque consumido (₡)', cm('empaque'), _pmxC) + fila('Compras de materia prima (₡, al precio del trimestre)', cm('compras_mp'), _pmxC, { b: true });
     const porIng = {}; d.mats.forEach(x => { const p = porIng[x.ing] = porIng[x.ing] || { g: {}, v: {} }; p.g[x.ym] = (p.g[x.ym] || 0) + x.g; p.v[x.ym] = (p.v[x.ym] || 0) + x.v; });
     const nombres = Object.keys(porIng).sort((a, b) => String(a).localeCompare(b, 'es'));
     h += sec('Consumo por ingrediente (gramos)'); nombres.forEach(n => { h += fila(pmEsc(n), ms.map(ym => porIng[n].g[ym] || 0), _pmxG, { sangria: true }); });
@@ -136,7 +136,7 @@ function pmxRender() {
     return h;
   };
   html.cv = () => { const r = d.meses.map(m => pcvPresupuesto(m.c)); const f = k => r.map(x => x[k]);
-    return sec('Estado de costo de ventas presupuestado') + fila('Materiales', f('mat'), _pmxC) + fila('Mano de obra directa', f('mod'), _pmxC) + fila('Mano de obra indirecta', f('man'), _pmxC) + fila('Gastos de fábrica variables', f('gv'), _pmxC) + fila('Gastos de fábrica fijos (con depreciación)', f('gf'), _pmxC) + fila('Costo de ventas', f('cv'), _pmxC, { b: true }) +
+    return sec('Estado de costo de ventas presupuestado') + fila('Materiales', f('mat'), _pmxC) + fila('Empaque', f('emp'), _pmxC) + fila('Mano de obra directa', f('mod'), _pmxC) + fila('Mano de obra indirecta', f('man'), _pmxC) + fila('Gastos de fábrica variables', f('gv'), _pmxC) + fila('Gastos de fábrica fijos (con depreciación)', f('gf'), _pmxC) + fila('Costo de ventas', f('cv'), _pmxC, { b: true }) +
       fila('Costo de ventas por unidad vendida', r.map((x, i) => _pmxN(cm('unidades')[i]) > 0 ? x.cv / cm('unidades')[i] : 0), _pmxC, { sinTot: true }); };
   html.pl = () => { const r = d.meses.map(m => pmxResultados(m.c)); const f = k => r.map(x => x[k]);
     return sec('Estado de resultados presupuestado') + fila('Ingresos por ventas', f('ing'), _pmxC, { b: true }) + fila('(−) Descuentos comerciales', f('desc'), _pmxC) + fila('(−) Costo de ventas', f('cv'), _pmxC) + fila('Utilidad bruta', f('bruta'), _pmxC, { b: true }) +
@@ -146,7 +146,7 @@ function pmxRender() {
       fila('Cuentas por pagar', f('cxp'), _pmxC, S) + fila('Patrimonio (inicial + utilidad acumulada)', f('patrimonio'), _pmxC, S) + fila('Pasivo + patrimonio', f('pasPat'), _pmxC, Object.assign({ b: true }, S)) + fila('Diferencia (debe ser 0)', f('dif'), _pmxC, S); };
 
   const orden = _pmx.ver === 'todo' ? ['unid', 'nom', 'fab', 'vta', 'mer', 'adm', 'comp', 'cv', 'pl', 'bal'] : [_pmx.ver];
-  const cuerpo = orden.map(k => (k === 'comp' && _pmx.ver === 'todo') ? (sec('Compras de materiales') + fila('Materiales consumidos (₡)', cm('materiales'), _pmxC) + fila('Compras de materia prima (₡)', cm('compras_mp'), _pmxC, { b: true })) : (k === 'unid' && _pmx.ver === 'todo') ? (sec('Ventas y producción (unidades)') + fila('Unidades vendidas', cm('unidades'), _pmxU, { b: true }) + fila('Producción presupuestada', cm('produccion_un'), _pmxU)) : html[k]()).join('');
+  const cuerpo = orden.map(k => (k === 'comp' && _pmx.ver === 'todo') ? (sec('Compras de materiales') + fila('Materiales consumidos (₡)', cm('materiales'), _pmxC) + fila('Empaque consumido (₡)', cm('empaque'), _pmxC) + fila('Compras de materia prima (₡)', cm('compras_mp'), _pmxC, { b: true })) : (k === 'unid' && _pmx.ver === 'todo') ? (sec('Ventas y producción (unidades)') + fila('Unidades vendidas', cm('unidades'), _pmxU, { b: true }) + fila('Producción presupuestada', cm('produccion_un'), _pmxU)) : html[k]()).join('');
   const est = d.estado === 'aprobada' ? '<span style="color:var(--green,#22A06B)">✅ aprobada · congelada</span>' : '<span style="color:#B45309">borrador (sin aprobar)</span>';
   el.innerHTML = bar + `<div class="card"><div style="font-size:12px;margin-bottom:8px">Versión V${d.version} de ${_pmx.anio} · ${est} · unidades en piezas, producción y compras en gramos, dinero en colones</div>
     <div style="overflow-x:auto"><table style="border-collapse:collapse;min-width:100%;font-size:12px"><thead>${encab}</thead><tbody>${cuerpo}</tbody></table></div></div>`;

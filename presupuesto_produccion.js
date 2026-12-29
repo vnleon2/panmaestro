@@ -73,6 +73,31 @@ function pprCompras(prods, prod, meses, ingPieza, precio) {
   return { meses, filas, costoMes, sinReceta, sinPrecio };
 }
 
+// Consumo de empaque de la producción. lineasDe(pid) → [{ empaque_id, cantidad }]; info(id) → { nombre, precio }
+function pprEmpaques(prods, prod, meses, lineasDe, info) {
+  const m = new Map();
+  prods.forEach(p => {
+    (lineasDe(p.id) || []).forEach(l => {
+      const i = info(l.empaque_id);
+      const f = m.get(l.empaque_id) || { nombre: i.nombre, precio: Number(i.precio) || 0, q: meses.map(() => 0) };
+      meses.forEach((ym, k) => { f.q[k] += ((prod[p.id] && prod[p.id][ym]) || 0) * (Number(l.cantidad) || 0); });
+      m.set(l.empaque_id, f);
+    });
+  });
+  const filas = Array.from(m.values()).filter(f => f.q.some(q => q > 0)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  return { meses, filas, costoMes: meses.map((ym, k) => filas.reduce((a, f) => a + f.q[k] * f.precio, 0)) };
+}
+
+// Filas de pres_corrida_emp
+function pprFilasEmp(corridaId, emp, fechaMes) {
+  const out = [];
+  emp.filas.forEach(f => emp.meses.forEach((ym, i) => {
+    if (!(f.q[i] > 0)) return;
+    out.push({ corrida_id: corridaId, mes: fechaMes(ym), empaque: f.nombre, cantidad: f.q[i], precio_u: f.precio, valor: f.q[i] * f.precio, congelado: false });
+  }));
+  return out;
+}
+
 // Filas de pres_corrida_mat
 function pprFilasMat(corridaId, compras, fechaMes) {
   const out = [];
@@ -133,7 +158,7 @@ async function pprAsegurar() {
 
 // meses: los 'AAAA-MM' que se calculan (consecutivos, dentro del año); semilla: { pid: inventario inicial del primer mes } o null (política)
 function pprCalcular(anio, meses, semilla) {
-  if (!meses.length) return { meses: [], R: { prod: {}, inv: {}, dem: {}, obj: {} }, prods: [], valores: {}, compras: { meses: [], filas: [], costoMes: [], sinReceta: [], sinPrecio: [] }, sinCosto: [], avisos: [], semilla: {} };
+  if (!meses.length) return { meses: [], R: { prod: {}, inv: {}, dem: {}, obj: {} }, prods: [], valores: {}, compras: { meses: [], filas: [], costoMes: [], sinReceta: [], sinPrecio: [] }, emp: { meses: [], filas: [], costoMes: [] }, sinCosto: [], avisos: [], semilla: {} };
   const ini = _cstBudInicio, pr = _cstRbPrecio;
   _cstBudInicio = anio + '-01'; _cstRbPrecio = 'actual';
   try {
@@ -150,6 +175,10 @@ function pprCalcular(anio, meses, semilla) {
     const ingPieza = p => { if (!memo.has(p.id)) memo.set(p.id, cstComIngredientesPieza(p, cache)); return memo.get(p.id); };
     const precio = (n, ym, cpg) => typeof pppCpgMes === 'function' ? pppCpgMes(n, ym, cpg) : { cpg, origen: 'maestro' };
     const compras = pprCompras(prods, R.prod, meses, ingPieza, precio);
+    const emp = pprEmpaques(prods, R.prod, meses, pid => _cstProdEmp[pid], id => {
+      const e = _cstEmpaques.find(x => x.id === id);
+      return { nombre: e ? (e.codigo ? e.codigo + ' · ' : '') + e.nombre : '(empaque sin ficha)', precio: cstPrecioVigente(id) };
+    });
     const un = cstUnCalcular();
     const base = new Map(((un && un.filas) || []).map(f => [f.p.id, f]));
     const stdPz = (p, ym) => {
@@ -167,6 +196,7 @@ function pprCalcular(anio, meses, semilla) {
       valores[ym] = {
         produccion_un: prods.reduce((a, p) => a + ((R.prod[p.id] && R.prod[p.id][ym]) || 0), 0),
         compras_mp: compras.costoMes[i],
+        empaque: emp.costoMes[i],
         costo_std_prod: std.valorMes[i]
       };
     });
@@ -174,7 +204,7 @@ function pprCalcular(anio, meses, semilla) {
     if (typeof _mppPolFalta !== 'undefined' && _mppPolFalta) avisos.push('Falta la tabla de la política de inventario del MPS: todos los panes se tomaron con 0 días');
     if (compras.sinReceta.length) avisos.push(compras.sinReceta.length + ' pan(es) con producción no tienen receta utilizable y no suman materiales');
     if (std.sinCosto.length) avisos.push(std.sinCosto.length + ' pan(es) sin costo estándar completo: su producción no se valoró');
-    return { meses, R, prods, valores, compras, sinCosto: std.sinCosto, avisos, semilla: sem };
+    return { meses, R, prods, valores, compras, emp, sinCosto: std.sinCosto, avisos, semilla: sem };
   } finally { _cstBudInicio = ini; _cstRbPrecio = pr; }
 }
 

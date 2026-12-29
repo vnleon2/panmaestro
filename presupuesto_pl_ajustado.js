@@ -143,7 +143,7 @@ function pplRender() {
   h += `<table style="width:100%;max-width:760px;border-collapse:collapse">`;
   if (d.base) {
     h += `<tr><td colspan="2" style="${tl};font-weight:700">P&amp;L presupuestado · versión V${d.version}</td></tr>` +
-      fb('Ingresos por ventas', 'ingresos') + fb('Descuentos comerciales', 'descuentos', true) + fb('Materiales', 'materiales', true) + fb('Mano de obra directa', 'mod', true) +
+      fb('Ingresos por ventas', 'ingresos') + fb('Descuentos comerciales', 'descuentos', true) + fb('Materiales', 'materiales', true) + fb('Empaque', 'empaque', true) + fb('Mano de obra directa', 'mod', true) +
       fb('Mano de obra indirecta (mantenimiento)', 'mo_fija', true) +
       `<tr><td style="${tl}">Gastos de fábrica (variables y fijos)</td><td style="${th}">(${M((d.base.gf_var || 0) + (d.base.gf_fijo || 0))})</td></tr>` +
       fb('Gastos de venta, mercadeo y administración', 'gastos', true) +

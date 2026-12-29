@@ -111,14 +111,74 @@ async function cstComInit() {
   if (typeof pppCargarPrecios === 'function') { try { await pppCargarPrecios(); } catch (e) { console.warn('[cstComInit] precios por trimestre', e.message); } }
   const ini = document.getElementById('cstcom-inicio');
   if (ini) ini.value = _cstBudInicio;
+  await cstComCargarAprobado();
   cstComRender();
+}
+
+// ── Consumo congelado de la versión aprobada ────────────────
+let _cstComApr = null, _cstComVivo = false;
+
+async function cstComCargarAprobado() {
+  _cstComApr = null;
+  const anio = Number(String(_cstBudInicio).slice(0, 4));
+  try {
+    const rev = ((await pmDB.get('pres_revision', {}, `*&anio=eq.${anio}&estado=eq.aprobada&anulada=eq.false&order=version.desc&limit=1`)) || [])[0];
+    if (!rev) return;
+    const cor = ((await pmDB.get('pres_corrida', {}, `*&revision_id=eq.${rev.id}&limit=1`)) || [])[0];
+    if (!cor) return;
+    const mat = (await pmDB.get('pres_corrida_mat', {}, `*&corrida_id=eq.${cor.id}&limit=10000`)) || [];
+    const emp = (await pmDB.get('pres_corrida_emp', {}, `*&corrida_id=eq.${cor.id}&limit=10000`)) || [];
+    _cstComApr = { anio, version: rev.version, mat, emp };
+  } catch (e) { console.warn('[cstCom] presupuesto aprobado', e.message); }
+}
+
+function cstComVivo(v) { _cstComVivo = !!v; cstComRender(); }
+
+// Filas de pres_corrida_mat → la misma forma que devuelve cstComCalcular (puro)
+function cstComDeCorrida(filasMat, anio) {
+  const meses = Array.from({ length: 12 }, (x, i) => anio + '-' + String(i + 1).padStart(2, '0'));
+  const m = new Map();
+  (filasMat || []).forEach(x => {
+    const i = meses.indexOf(String(x.mes).slice(0, 7));
+    if (i < 0) return;
+    const f = m.get(x.ingrediente) || { nombre: x.ingrediente, g: meses.map(() => 0), cpgMes: meses.map(() => ({ cpg: 0 })) };
+    f.g[i] += Number(x.gramos) || 0;
+    f.cpgMes[i] = { cpg: Number(x.precio_g) || 0 };
+    m.set(x.ingrediente, f);
+  });
+  const filas = Array.from(m.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  filas.forEach(f => {
+    const p = f.cpgMes.filter(x => x.cpg > 0);
+    f.variaPrecio = p.some(x => x.cpg !== p[0].cpg);
+    f.dePrecioTri = true;
+    f.precioRef = p.length ? p[0].cpg : 0;
+  });
+  return { meses, filas, costoMes: meses.map((x, i) => filas.reduce((a, f) => a + f.g[i] * f.cpgMes[i].cpg, 0)), sinReceta: [], sinPrecio: [] };
+}
+
+// Tabla de consumo de empaque congelado
+function cstComEmpHtml(apr, meses, th, td) {
+  const m = new Map();
+  apr.emp.forEach(x => {
+    const i = meses.indexOf(String(x.mes).slice(0, 7));
+    if (i < 0) return;
+    const f = m.get(x.empaque) || { q: meses.map(() => 0), v: meses.map(() => 0) };
+    f.q[i] += Number(x.cantidad) || 0; f.v[i] += Number(x.valor) || 0;
+    m.set(x.empaque, f);
+  });
+  if (!m.size) return '';
+  const sum = a => a.reduce((s, x) => s + x, 0);
+  const tot = meses.map((x, i) => Array.from(m.values()).reduce((a, f) => a + f.v[i], 0));
+  return `<div style="font-weight:700;margin:14px 0 6px">Empaque (unidades)</div><div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="border-bottom:1px solid var(--bdr)"><th style="${th};text-align:left">Empaque</th>${meses.map(x => `<th style="${th}">${pmEsc(_cstBudMesTxt(x))}</th>`).join('')}<th style="${th}">Total año</th></tr></thead><tbody>` +
+    Array.from(m.keys()).sort((a, b) => a.localeCompare(b, 'es')).map(k => `<tr style="border-bottom:1px solid var(--bdr)"><td style="padding:4px 8px">${pmEsc(k)}</td>${m.get(k).q.map(q => `<td style="${td}">${q > 0 ? _cstNum(q, 0) : '—'}</td>`).join('')}<td style="${td};font-weight:700">${_cstNum(sum(m.get(k).q), 0)}</td></tr>`).join('') +
+    `<tr style="font-weight:700"><td style="padding:6px 8px">Total empaque (₡)</td>${tot.map(v => `<td style="${td}">${v > 0 ? cstMoney(v, 0) : '—'}</td>`).join('')}<td style="${td}">${cstMoney(sum(tot), 0)}</td></tr></tbody></table></div>`;
 }
 
 function cstComSetInicio(v) {
   if (!/^\d{4}-\d{2}$/.test(v || '')) return;
   _cstBudInicio = v;
   try { localStorage.setItem(CST_BUD_LS, v); } catch (e) { /* ok */ }
-  cstComRender();
+  cstComCargarAprobado().then(cstComRender);
 }
 
 function cstComVer(v) { _cstComVer = v === 'cr' ? 'cr' : 'kg'; cstComRender(); }
@@ -127,7 +187,8 @@ function cstComRender() {
   const tabla = document.getElementById('cstcom-tabla');
   if (!tabla) return;
   if (typeof _sbRecLista !== 'function' || typeof pmCostoReceta !== 'function') { tabla.innerHTML = _cstPh('🛒', 'Las recetas todavía no están cargadas'); return; }
-  const r = cstComCalcular();
+  const apr = _cstComApr && !_cstComVivo && _cstComApr.mat.length ? _cstComApr : null;
+  const r = apr ? cstComDeCorrida(apr.mat, apr.anio) : cstComCalcular();
   const vkg = _cstComVer === 'kg';
   const th = 'padding:6px 8px;text-align:right;font-size:11px;white-space:nowrap';
   const td = 'padding:4px 8px;text-align:right';
@@ -156,11 +217,12 @@ function cstComRender() {
     html += `<tr style="border-bottom:1px solid var(--bdr)"><td style="padding:4px 8px;text-align:left">${pmEsc(f.nombre)}</td>` +
       f.g.map((g, i) => `<td style="${td}">${fmtV(g, f.cpgMes[i].cpg)}</td>`).join('') +
       `<td style="${td};font-weight:700">${vkg ? fmtV(tot, 0) : (tot > 0 ? cstMoney(f.g.reduce((a, g, i) => a + g * f.cpgMes[i].cpg, 0), 0) : '—')}</td>` +
-      `<td style="${td}" ${f.variaPrecio ? 'title="El precio cambia de un trimestre a otro: se muestra el del primer mes"' : ''}>${f.cpgMes[0].cpg > 0 ? cstMoney(f.cpgMes[0].cpg * 1000, 2) + (f.variaPrecio ? ' *' : '') : '—'}</td></tr>`;
+      `<td style="${td}" ${f.variaPrecio ? 'title="El precio cambia de un trimestre a otro: se muestra el del primer mes"' : ''}>${(f.precioRef || f.cpgMes[0].cpg) > 0 ? cstMoney((f.precioRef || f.cpgMes[0].cpg) * 1000, 2) + (f.variaPrecio ? ' *' : '') : '—'}</td></tr>`;
   });
   html += `<tr style="font-weight:700"><td style="padding:6px 8px;text-align:left">Total materiales (₡)</td>` +
     r.costoMes.map(x => `<td style="${td}">${x > 0 ? cstMoney(x, 0) : '—'}</td>`).join('') + `<td style="${td}">${cstMoney(totalAnio, 0)}</td><td></td></tr></tbody></table></div>`;
-  tabla.innerHTML = html;
+  const aviso = !_cstComApr ? '' : `<div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px"><b>${apr ? '🔒 Consumo presupuestado V' + apr.version + ' · ' + apr.anio + ' (aprobado, congelado)' : '⚙️ Cálculo en vivo con las recetas y precios de hoy (no es el presupuesto aprobado)'}</b><button class="btn btn-sm btn-out" onclick="cstComVivo(${apr ? 'true' : 'false'})">${apr ? 'Ver cálculo en vivo' : 'Ver presupuesto aprobado'}</button></div>`;
+  tabla.innerHTML = aviso + html + (apr ? cstComEmpHtml(apr, r.meses, th, td) : '');
   const b1 = document.getElementById('cstcom-v-kg'), b2 = document.getElementById('cstcom-v-cr');
   if (b1) b1.className = 'btn btn-sm ' + (vkg ? 'btn-gold' : 'btn-out');
   if (b2) b2.className = 'btn btn-sm ' + (vkg ? 'btn-out' : 'btn-gold');
