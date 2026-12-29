@@ -50,7 +50,18 @@ function cstTasVivas() {
   const gasto = { venta: suma('venta'), mercadeo: suma('mercadeo'), admin: suma('administracion') };
   gasto.total = gasto.venta + gasto.mercadeo + gasto.admin;
   const kg = _cstTasKg();
-  return { tarifas, gasto, kg, tasaKg: kg > 0 ? gasto.total / kg : null, sinRepartir: c.sinRepartir.f + c.sinRepartir.v, avisos: c.avisos, origen: 'vivo' };
+  return { tarifas, gasto, kg, tasaKg: kg > 0 ? gasto.total / kg : null, sinRepartir: c.sinRepartir.f + c.sinRepartir.v, avisos: c.avisos, origen: 'vivo', propMant: cstTasPropMant(_cstPerActual(), rs) };
+}
+
+// Mantenimiento (apoyo) de nómina CONTRATADA como proporción de la MOD: el mismo criterio del presupuesto
+// (MOD × horas de apoyo ÷ horas de producción). La nómina propia de apoyo ya entra a las tarifas por el reparto.
+// Rige desde los períodos de 2027: los anteriores conservan su estándar.
+function cstTasPropMant(per, rs) {
+  if (!per || String(per.inicio || '') < '2027-01-01' || !rs || !rs.tot) return 0;
+  const base = (Number(rs.tot.MOD) || 0) + (Number(rs.tot.OCIOSA) || 0);
+  const contr = Object.values(rs.porDepto || {}).filter(x => x.depto && x.depto.tipo === 'apoyo')
+    .reduce((a, x) => a + (Number(x.costo) || 0) - (Number(x.costoPropia) || 0), 0);
+  return base > 0 && contr > 0 ? contr / base : 0;
 }
 
 // Tarifas congeladas al aprobar
@@ -68,6 +79,7 @@ function cstTasGuardadas() {
     tarifas, gasto: { venta: v, mercadeo: m, admin: a, total: v + m + a },
     kg: b ? Number(b.kg_ventas_normales) || 0 : 0, tasaKg: b && b.tasa_gasto_kg !== null ? Number(b.tasa_gasto_kg) : null,
     sinRepartir: 0, avisos: [], origen: 'guardado',
+    propMant: cstTasPropMant(_cstPerActual(), cstLabResumen()),
   };
 }
 
@@ -104,7 +116,7 @@ function cstTasCostoProducto(prod, tas) {
     else if (CST_TAS_HORAS.includes(t.driver_codigo)) q = x.h;
     else if (t.driver_codigo === 'KG_MASA') q = x.kg;
     else if (t.driver_codigo === 'PIEZA') q = x.pz;
-    const dm = x.hh * (t.tasaMod || 0);
+    const dm = x.hh * (t.tasaMod || 0) * (1 + (tas.propMant || 0));   // MOD directa + mantenimiento
     let df = 0, dv = 0;
     if (q === null) { avisos.push(`${nom}: la base ${t.driver_codigo || 'sin definir'} no se puede medir con la ruta`); completo = false; }
     else if (t.tasaF === null || t.tasaV === null) { avisos.push(`${nom}: la tarifa de CIF está incompleta (falta capacidad normal)`); completo = false; }

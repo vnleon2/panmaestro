@@ -119,7 +119,7 @@ function _cstUnDetalleHtml(f) {
       `<td style="${td};border-left:1px solid var(--bdr)">${T(t.tasaV)}</td><td style="${td};font-weight:700">${T(x.vari)}</td>` +
       `<td style="${td};border-left:1px solid var(--bdr)">${T(t.tasaF)}</td><td style="${td};font-weight:700">${T(x.fija)}</td></tr>`;
   }).join('');
-  return `<div style="font-size:11px;color:var(--cream2);margin-bottom:4px">Masa cruda por pieza: <b>${f.kgPz > 0 ? N(f.kgPz * 1000, 1) + ' g' : '—'}</b> · cada monto = lo que consume la pieza × la tarifa del departamento</div>` +
+  return `<div style="font-size:11px;color:var(--cream2);margin-bottom:4px">Masa cruda por pieza: <b>${f.kgPz > 0 ? N(f.kgPz * 1000, 1) + ' g' : '—'}</b> · cada monto = lo que consume la pieza × la tarifa del departamento${c.porDepto.some(x => x.mod > 0) && cstTasActuales().propMant > 0 ? ' · la MOD incluye el mantenimiento (+' + _cstNum(cstTasActuales().propMant * 100, 2) + ' %)' : ''}</div>` +
     `<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr style="border-bottom:1px solid var(--bdr)"><th style="${th};text-align:left">Departamento</th><th style="${th}">Base</th><th style="${th}">Consumo por pieza</th>` +
     `<th style="${th};border-left:1px solid var(--bdr)">HH por pieza</th><th style="${th}">Tarifa MOD (₡/HH)</th><th style="${th}">MOD</th>` +
     `<th style="${th};border-left:1px solid var(--bdr)">Tarifa variable (₡/base)</th><th style="${th}">CIF variable</th>` +
