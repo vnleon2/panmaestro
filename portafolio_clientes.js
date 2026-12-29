@@ -44,6 +44,38 @@ function pfcNombre(p) { return typeof pmNombreProd === 'function' ? pmNombreProd
 
 function pfcNorm(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 
+// productos del selector: por nombre (A→Z); al escribir quedan los que coinciden (nombre o código, sin importar tildes)
+// y van primero los que EMPIEZAN por lo escrito
+function pfcFiltrarProds(prods, texto) {
+  const q = pfcNorm(texto).trim();
+  const palabras = q.split(/\s+/).filter(Boolean);
+  const nombre = p => pfcNombre(p);
+  const empieza = p => q && (pfcNorm(nombre(p)).startsWith(q) || pfcNorm(p.codigo).startsWith(q)) ? 0 : 1;
+  return (prods || [])
+    .filter(p => { const t = pfcNorm(nombre(p) + ' ' + (p.codigo || '')); return palabras.every(w => t.includes(w)); })
+    .sort((a, b) => empieza(a) - empieza(b) || nombre(a).localeCompare(nombre(b), 'es', { numeric: true }));
+}
+
+function pfcOpcionesProd(prods) {
+  return prods.map(p => `<option value="${p.id}" data-lista="${Number(p.precio_full) || 0}">${pmEsc(pfcNombre(p))} · ${pmEsc(p.codigo || '')} · ${pmMoney(p.precio_full)}</option>`).join('');
+}
+
+// productos que aún se pueden agregar al portafolio del cliente elegido
+function pfcDisponibles() {
+  const ya = new Set(_pfcTodos.filter(r => r.cliente_id === _pfcCli && r.activo !== false).map(r => r.producto_id));
+  return _pfcProds.filter(p => !ya.has(p.id) && Number(p.peso_g) > 5);
+}
+
+// al escribir en el buscador de producto, la lista se posiciona en la primera coincidencia
+function pfcBuscarProd(v) {
+  const sel = document.getElementById('pfc-prod'); if (!sel) return;
+  const lista = pfcFiltrarProds(pfcDisponibles(), v);
+  sel.innerHTML = lista.length ? pfcOpcionesProd(lista) : '<option value="">— ningún producto coincide —</option>';
+  sel.selectedIndex = v.trim() || !lista.length ? 0 : -1;
+  sel.scrollTop = 0;
+  pfcCalc();
+}
+
 // clientes que se ofrecen para elegir
 function pfcFiltrarClientes(clientes, busca, regulares) {
   const q = pfcNorm(busca).trim();
@@ -193,17 +225,13 @@ function pfcFormHTML(cli, filas) {
   const nuevo = _pfcEdit === 'nuevo';
   const f = nuevo ? null : filas.find(x => x.id === _pfcEdit);
   if (!nuevo && !f) { _pfcEdit = null; return ''; }
-  const ya = new Set(filas.map(x => x.productoId));
-  const opciones = _pfcProds
-    .filter(p => !ya.has(p.id) && Number(p.peso_g) > 5)
-    .sort((a, b) => String(a.codigo || '').localeCompare(String(b.codigo || ''), 'es', { numeric: true }))
-    .map(p => `<option value="${p.id}" data-lista="${Number(p.precio_full) || 0}">${pmEsc(p.codigo || '')} · ${pmEsc(pfcNombre(p))} · ${pmMoney(p.precio_full)}</option>`).join('');
+  const opciones = nuevo ? pfcOpcionesProd(pfcFiltrarProds(pfcDisponibles(), '')) : '';
   const lista = nuevo ? 0 : f.lista;
   const caja = 'width:100%';
   return `<div style="background:var(--sf);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px">
     <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.7px;color:var(--cream2);margin-bottom:10px">${nuevo ? 'Agregar producto al portafolio' : 'Editar · ' + pmEsc(f.cod) + ' ' + pmEsc(f.nombre)}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
-      ${nuevo ? `<div class="col" style="flex:3;min-width:240px"><label for="pfc-prod">Producto</label><select id="pfc-prod" style="${caja}" onchange="pfcCalc()"><option value="">— elige un producto —</option>${opciones}</select></div>` : ''}
+      ${nuevo ? `<div class="col" style="flex:3;min-width:240px"><label for="pfc-prod-q">Producto</label><input type="search" id="pfc-prod-q" style="${caja};margin-bottom:6px" placeholder="Escribe el nombre o código…" autocomplete="off" oninput="pfcBuscarProd(this.value)"><select id="pfc-prod" size="8" style="${caja};height:auto" aria-label="Lista de productos" onchange="pfcCalc()">${opciones}</select></div>` : ''}
       <div class="col sm" style="min-width:130px"><label for="pfc-esp">Precio especial ₡ (venta del cliente)</label><input type="number" id="pfc-esp" min="0" step="1" value="${!nuevo && f.especial !== null ? f.especial : ''}" placeholder="precio lista" oninput="pfcCalc()"></div>
       <div class="col sm" style="min-width:100px"><label for="pfc-desc">Descuento %</label><input type="number" id="pfc-desc" min="0" max="100" step="0.1" value="${nuevo ? 0 : f.desc}" oninput="pfcCalc()"></div>
       <div class="col sm" style="min-width:150px"><label for="pfc-vence">Vence (opcional)</label><input type="date" id="pfc-vence" value="${nuevo ? '' : f.vence}"></div>
@@ -238,7 +266,12 @@ function pfcElegir(id) {
   if (typeof _rclVista !== 'undefined' && _rclVista === 'rent') { _rclReal = null; rclCargarReal(); }   // la rentabilidad sigue al cliente elegido
 }
 function pfcSetOrden(o) { _pfcOrden = o; pfcRender(); }
-function pfcNuevo() { _pfcEdit = 'nuevo'; pfcRender(); pfcCalc(); }
+function pfcNuevo() {
+  _pfcEdit = 'nuevo'; pfcRender();
+  const sel = document.getElementById('pfc-prod'); if (sel) sel.selectedIndex = -1;
+  pfcCalc();
+  const q = document.getElementById('pfc-prod-q'); if (q) q.focus();
+}
 function pfcEditar(id) { _pfcEdit = id; pfcRender(); pfcCalc(); const f = document.getElementById('pfc-esp'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 function pfcCancelar() { _pfcEdit = null; pfcRender(); }
 
