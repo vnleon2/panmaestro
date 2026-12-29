@@ -158,6 +158,7 @@
         <button class="ntab" data-tab="pg-costos-porop" onclick="showTab('pg-costos-porop');pmCloseNav()">🧾 Costo por OP terminada</button>
         <button class="ntab" data-tab="pg-costos-equilibrio" onclick="showTab('pg-costos-equilibrio');pmCloseNav()">⚖️ Punto de equilibrio</button>
         <button class="ntab" data-tab="pg-costos-consulta" onclick="showTab('pg-costos-consulta');pmCloseNav()">🔎 Consulta de productos</button>
+        <button class="ntab" data-tab="pg-costos-horno" onclick="showTab('pg-costos-horno');pmCloseNav()">⚡ Energía del horno</button>
         <div class="drop-h">Variaciones del costo estándar</div>
         <button class="ntab" data-tab="pg-costos-varmat" onclick="showTab('pg-costos-varmat');pmCloseNav()">🌾 Consumo de materiales</button>
         <button class="ntab" data-tab="pg-costos-varcmp" onclick="showTab('pg-costos-varcmp');pmCloseNav()">🛒 Compras contra estándar</button>
@@ -211,6 +212,7 @@
         <button class="ntab" data-tab="pg-ing-estandar" onclick="showTab('pg-ing-estandar');pmCloseNav()">📐 Creación de estándar</button>
         <button class="ntab" data-tab="pg-ing-horno" onclick="showTab('pg-ing-horno');pmCloseNav()">🔥 Programas de horneado</button>
         <button class="ntab" data-tab="pg-ing-equipos" onclick="showTab('pg-ing-equipos');pmCloseNav()">⚙️ Equipos y capacidad</button>
+        <button class="ntab" data-tab="pg-ing-energia" onclick="showTab('pg-ing-energia');pmCloseNav()">⚡ Energía por kilo</button>
         <button class="ntab" data-tab="pg-costos-rutas" onclick="showTab('pg-costos-rutas');pmCloseNav()">🧭 Etapas y rutas</button>
       </div>
     </div>
@@ -1785,6 +1787,12 @@
   <div id="ihr-main"></div>
 </div>
 
+<div class="page" id="pg-ing-energia">
+  <div class="pg-title">⚡ Energía por kilo</div>
+  <div class="pg-sub">kWh del horno por cada kilo de pan vendido, mes a mes</div>
+  <div id="ien-main"></div>
+</div>
+
 <div class="page" id="pg-pres-param">
   <div class="pg-title">📐 Políticas y parámetros del presupuesto</div>
   <div class="pg-sub">Budget reviews (versiones y calendario), precios de materias primas por trimestre y políticas de inventario, cobro y pago</div>
@@ -3055,6 +3063,25 @@
   <div id="invreq-root"></div>
 </div>
 
+<!-- ═══ 💲 Costos · Energía del horno ═══ -->
+<div class="page" id="pg-costos-horno">
+  <div class="pg-title">⚡ Energía del horno</div>
+  <div class="pg-sub">Cuánto pesa el horno en cada recibo de luz, en kWh y en colones</div>
+  <div class="card">
+    <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="col"><label>Desde</label><input type="date" id="csteh-desde" onchange="cstEhFiltrar()"></div>
+      <div class="col"><label>Hasta</label><input type="date" id="csteh-hasta" onchange="cstEhFiltrar()"></div>
+      <button class="btn btn-gold btn-sm" onclick="cstEhNuevaLectura()">+ Consumo del horno</button>
+      <button class="btn btn-gold btn-sm" onclick="cstEhNuevoRecibo()">+ Recibo de luz</button>
+      <button class="btn btn-out btn-sm" onclick="cstEhImprimir()">🖨 Imprimir</button>
+    </div>
+  </div>
+  <div class="stats" id="csteh-stats"></div>
+  <div class="card" id="csteh-resumen"></div>
+  <div class="sec"><h2>Lecturas del horno</h2><label style="font-size:12px"><input type="checkbox" id="csteh-anul" onchange="cstEhFiltrar()"> Ver anuladas</label></div>
+  <div class="card" id="csteh-lecturas"></div>
+</div>
+
 <!-- ═══ 💲 Costos · Consulta de productos (costo estándar) ═══ -->
 <div class="page" id="pg-costos-consulta">
   <div class="pg-title">🔎 Consulta de productos</div>
@@ -3218,6 +3245,8 @@
 <script src="presupuesto_costo_ventas.js?v=20261209a"></script>
 <script src="mps_capacidad.js?v=20261209a"></script>
 <script src="costos_consulta.js?v=20261025a"></script>
+<script src="costos_horno_energia.js?v=20261229a"></script>
+<script src="ing_energia.js?v=20261229a"></script>
 <script src="inventario.js?v=20261223a"></script>
 <script src="inventario_consumo.js?v=20261218a"></script>
 <script src="inventario_pt.js?v=20261224e"></script>
@@ -3252,7 +3281,7 @@
 
 <script src="pedidos_reglas.js?v=20261224f"></script>
 <script src="logistica.js?v=20261224g"></script>
-<script src="pm_app.js?v=20261224d"></script>
+<script src="pm_app.js?v=20261229a"></script>
 <script src="pm_mobile.js?v=20261216a"></script>
 <script src="pm_menu.js?v=20261210b"></script>
 
