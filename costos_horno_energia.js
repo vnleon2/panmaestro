@@ -4,7 +4,8 @@
 //
 // DISEÑO:
 //   · Cada recibo (ej. del 21 al 20) se cruza con las lecturas del horno. Una lectura que cruza el corte se reparte por días.
-//   · ₡ horno = kWh horno × (₡ del recibo ÷ kWh del recibo). Resto = recibo − horno.
+//   · ₡ de un equipo = sus kWh × (₡ del recibo ÷ kWh del recibo).
+//   · PanMaestro = horno (lecturas) + cámara y batidora (kWh estimados, guardados en cada recibo). Resto = recibo − PanMaestro.
 //   · Cobertura: si faltan días sin lectura del horno, se avisa en el renglón.
 //   · No contabiliza nada: el pago de la luz sigue en Gastos. Las lecturas y recibos se anulan, no se borran.
 
@@ -29,10 +30,14 @@ function cstEhCalcular(recibos, lecturas) {
     });
     const kwh = Number(r.kwh) || 0, monto = Number(r.monto) || 0;
     const precio = kwh > 0 ? monto / kwh : 0;
+    const camara = Number(r.camara_kwh) || 0, batidora = Number(r.batidora_kwh) || 0;
+    const pm = horno + camara + batidora;
     return {
       r, kwh, monto, precio, horno, hornoCol: horno * precio,
-      resto: kwh - horno, restoCol: monto - horno * precio,
-      pct: kwh > 0 ? horno / kwh * 100 : 0,
+      camara, camaraCol: camara * precio, batidora, batidoraCol: batidora * precio,
+      pm, pmCol: pm * precio,
+      resto: kwh - pm, restoCol: monto - pm * precio,
+      pct: kwh > 0 ? pm / kwh * 100 : 0,
       faltan: (b - a + 1) - cubiertos.size,
     };
   });
@@ -42,6 +47,11 @@ function cstEhCalcular(recibos, lecturas) {
 function _cstEhKwh(n) { return Number(n || 0).toLocaleString('es-CR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
 function _cstEhCol(n) { return pmMoney(Math.round(n || 0)); }
 function _cstEhF(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4); }
+
+const _CSTEH_MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+// El mes de un recibo es el mes en que cierra (21 nov al 20 dic = Dic)
+function _cstEhMes(r) { return _CSTEH_MESES[+r.hasta.slice(5, 7) - 1] + ' ' + r.hasta.slice(0, 4); }
+function _cstEhCelda(kwh, col) { return `${_cstEhCol(col)}<br><span style="opacity:.65">${_cstEhKwh(kwh)} kWh</span>`; }
 
 // ── Carga ─────────────────────────────────────────────────────
 async function cstEhInit() {
@@ -83,27 +93,27 @@ function _cstEhTabla(cab, filas) {
 
 function _cstEhVista(imprimir) {
   const calc = cstEhCalcular(_cstEhRec, _cstEhHor).filter(x => _cstEhEnRango(x.r));
-  const t = calc.reduce((s, x) => { ['kwh', 'monto', 'horno', 'hornoCol', 'resto', 'restoCol'].forEach(k => { s[k] += x[k]; }); return s; },
-    { kwh: 0, monto: 0, horno: 0, hornoCol: 0, resto: 0, restoCol: 0 });
-  const pct = t.kwh > 0 ? t.horno / t.kwh * 100 : 0;
+  const claves = ['kwh', 'monto', 'horno', 'hornoCol', 'camara', 'camaraCol', 'batidora', 'batidoraCol', 'pm', 'pmCol', 'resto', 'restoCol'];
+  const t = calc.reduce((s, x) => { claves.forEach(k => { s[k] += x[k]; }); return s; }, Object.fromEntries(claves.map(k => [k, 0])));
+  const pct = t.kwh > 0 ? t.pm / t.kwh * 100 : 0;
   const boton = (fn, id, txt) => `<button class="btn btn-out btn-sm" onclick="${fn}('${id}')">${txt}</button>`;
 
+  const celdasDe = x => [_cstEhCelda(x.camara, x.camaraCol), _cstEhCelda(x.horno, x.hornoCol), _cstEhCelda(x.batidora, x.batidoraCol),
+    _cstEhCelda(x.pm, x.pmCol), _cstEhCelda(x.kwh, x.monto), _cstEhKwh(x.pct) + ' %', _cstEhCelda(x.resto, x.restoCol)];
   const filas = calc.map(x => {
     const celdas = [
-      `${_cstEhF(x.r.desde)} al ${_cstEhF(x.r.hasta)}${x.faltan > 0 ? ` <span title="Días sin lectura del horno">⚠️ faltan ${x.faltan} d</span>` : ''}`,
-      _cstEhKwh(x.kwh), _cstEhCol(x.monto), _cstEhKwh(x.horno), _cstEhCol(x.hornoCol), _cstEhKwh(x.pct) + ' %',
-      _cstEhKwh(x.resto), _cstEhCol(x.restoCol), _cstEhKwh(x.precio),
+      `<b>${_cstEhMes(x.r)}</b><br><span style="opacity:.65">${_cstEhF(x.r.desde)} al ${_cstEhF(x.r.hasta)}</span>${x.faltan > 0 ? ` <span title="Días sin lectura del horno">⚠️ faltan ${x.faltan} d</span>` : ''}`,
+      ...celdasDe(x),
     ];
     if (!imprimir) celdas.push(boton('cstEhEditarRecibo', x.r.id, '✏️') + ' ' + boton('cstEhAnularRecibo', x.r.id, 'Anular'));
     return { celdas };
   });
   if (calc.length) {
-    const celdas = ['TOTAL', _cstEhKwh(t.kwh), _cstEhCol(t.monto), _cstEhKwh(t.horno), _cstEhCol(t.hornoCol), _cstEhKwh(pct) + ' %',
-      _cstEhKwh(t.resto), _cstEhCol(t.restoCol), _cstEhKwh(t.kwh > 0 ? t.monto / t.kwh : 0)];
+    const celdas = ['TOTAL', ...celdasDe(Object.assign({ pct }, t))];
     if (!imprimir) celdas.push('');
     filas.push({ celdas, estilo: 'font-weight:700' });
   }
-  const cab = ['Recibo', 'kWh recibo', '₡ recibo', 'kWh horno', '₡ horno', '% horno', 'kWh resto', '₡ resto', '₡/kWh'];
+  const cab = ['Mes', 'Cámara', 'Horno', 'Batidora', 'PanMaestro', 'Recibo', '% PM', 'Resto'];
   if (!imprimir) cab.push('');
 
   const lect = _cstEhHor.filter(l => (_cstEhAnul || !l.anulado) && _cstEhEnRango(l));
@@ -128,9 +138,9 @@ function cstEhRender() {
   const v = _cstEhVista(false);
   const stat = (l, val, sub) => `<div class="stat"><div class="stat-lbl">${l}</div><div class="stat-val">${val}</div><div class="stat-sub">${sub}</div></div>`;
   document.getElementById('csteh-stats').innerHTML =
-    stat('Horno', _cstEhKwh(v.t.horno) + ' kWh', _cstEhCol(v.t.hornoCol)) +
+    stat('PanMaestro', _cstEhCol(v.t.pmCol), _cstEhKwh(v.t.pm) + ' kWh') +
     stat('Factura', _cstEhKwh(v.t.kwh) + ' kWh', _cstEhCol(v.t.monto)) +
-    stat('Peso del horno', _cstEhKwh(v.pct) + ' %', 'del consumo facturado');
+    stat('Peso de PanMaestro', _cstEhKwh(v.pct) + ' %', 'del consumo facturado');
   out.innerHTML = v.recibos;
   document.getElementById('csteh-lecturas').innerHTML = v.lecturas;
 }
@@ -144,20 +154,22 @@ async function _cstEhEditar(tabla, lista, id, esRecibo) {
     { id: 'kwh', label: esRecibo ? 'kWh facturados' : 'kWh del horno', tipo: 'texto', requerido: true, valor: x ? String(Number(x.kwh)) : '', ayuda: 'Decimales con punto o coma, sin separador de miles' },
   ];
   if (esRecibo) campos.push({ id: 'monto', label: 'Monto pagado ₡', tipo: 'texto', requerido: true, valor: x ? String(Number(x.monto)) : '', ayuda: 'Sin separador de miles' });
+  if (esRecibo) [['camara_kwh', 'Cámara de refrigeración, kWh del período (estimado 108)', 108], ['batidora_kwh', 'Batidora, kWh del período (estimado 2)', 2]].forEach(([k, label, def]) =>
+    campos.push({ id: k, label, tipo: 'texto', requerido: true, valor: String(x ? Number(x[k]) || 0 : def) }));
   campos.push({ id: 'nota', label: 'Nota', tipo: 'texto', valor: x ? x.nota || '' : '' });
   const num = s => /^\d+([.,]\d+)?$/.test(String(s).trim()) ? Number(String(s).trim().replace(',', '.')) : NaN;
   const r = await pmDialogo({
     titulo: (x ? 'Modificar ' : 'Nuevo ') + (esRecibo ? 'recibo de luz' : 'consumo del horno'), ok: 'Guardar', campos,
     validar: v => {
       if (v.hasta < v.desde) return '«Hasta» no puede ser antes de «Desde».';
-      if (isNaN(num(v.kwh)) || (esRecibo && isNaN(num(v.monto)))) return 'Escribí solo números, sin separador de miles.';
+      if (isNaN(num(v.kwh)) || (esRecibo && [v.monto, v.camara_kwh, v.batidora_kwh].some(n => isNaN(num(n))))) return 'Escribí solo números, sin separador de miles.';
       if (lista.some(i => !i.anulado && i.id !== id && i.desde <= v.hasta && i.hasta >= v.desde)) return 'Esas fechas se cruzan con otro registro. Modificá o anulá el otro primero.';
       return null;
     },
   });
   if (!r) return;
   const datos = { desde: r.desde, hasta: r.hasta, kwh: num(r.kwh), nota: r.nota || null };
-  if (esRecibo) datos.monto = num(r.monto);
+  if (esRecibo) Object.assign(datos, { monto: num(r.monto), camara_kwh: num(r.camara_kwh), batidora_kwh: num(r.batidora_kwh) });
   try {
     if (x) await pmDB.update(tabla, x.id, datos); else await pmDB.insert(tabla, datos);
     pmToast('✅ Guardado');
@@ -185,10 +197,10 @@ function cstEhImprimir() {
   const v = _cstEhVista(true);
   const w = window.open('', '_blank', 'width=1100,height=900');
   if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Energía del horno</title>
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Energía de PanMaestro</title>
     <style>@page{size:letter landscape;margin:1cm}body{font-family:Arial,Helvetica,sans-serif;padding:14px}h1{font-size:18px}h2{font-size:14px}@media print{.tb{display:none}}</style></head><body>
     <div class="tb"><button onclick="window.print()">🖨 Imprimir / guardar PDF</button></div>
-    <h1>PanMaestro — Energía del horno</h1><h2>Recibos contra consumo del horno</h2>${v.recibos}
+    <h1>PanMaestro — Energía</h1><h2>Aplicación de energía mes a mes</h2>${v.recibos}
     <h2>Lecturas del horno</h2>${v.lecturas}
   </body></html>`);
   w.document.close();
