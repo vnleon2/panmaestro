@@ -19,7 +19,7 @@ function ienCalcular(lecturas, recibos, filas, prods) {
       m.dias++;
     }
   });
-  const lista = Object.values(meses).sort((x, y) => x.key.localeCompare(y.key));
+  const lista = Object.values(meses).filter(m => m.kwh > 0).sort((x, y) => x.key.localeCompare(y.key));
   const kg = dkgKilos(filas, prods, lista);
   const rec = recibos.filter(r => !r.anulado && Number(r.kwh) > 0).sort((x, y) => x.hasta.localeCompare(y.hasta));
   return lista.map((m, i) => {
