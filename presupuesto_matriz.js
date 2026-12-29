@@ -28,8 +28,8 @@ function pmxGastosPorSerie(rows, cuentaDe, deprecDe, serie) {
 // Estado de resultados de un mes (c = conceptos de la corrida)
 function pmxResultados(c) {
   const cv = pcvPresupuesto(c), g = { v: _pmxN(c.g_venta), m: _pmxN(c.g_mercadeo), a: _pmxN(c.g_admin) };
-  const bruta = cv.ing - cv.cv, gastos = g.v + g.m + g.a;
-  return { ing: cv.ing, cv: cv.cv, bruta, gv: g.v, gm: g.m, ga: g.a, gastos, oper: bruta - gastos };
+  const bruta = cv.ing - cv.desc - cv.cv, gastos = g.v + g.m + g.a;
+  return { ing: cv.ing, desc: cv.desc, cv: cv.cv, bruta, gv: g.v, gm: g.m, ga: g.a, gastos, oper: bruta - gastos };
 }
 
 // ── Carga ──
@@ -139,7 +139,7 @@ function pmxRender() {
     return sec('Estado de costo de ventas presupuestado') + fila('Materiales', f('mat'), _pmxC) + fila('Mano de obra directa', f('mod'), _pmxC) + fila('Mano de obra indirecta', f('man'), _pmxC) + fila('Gastos de fábrica variables', f('gv'), _pmxC) + fila('Gastos de fábrica fijos (con depreciación)', f('gf'), _pmxC) + fila('Costo de ventas', f('cv'), _pmxC, { b: true }) +
       fila('Costo de ventas por unidad vendida', r.map((x, i) => _pmxN(cm('unidades')[i]) > 0 ? x.cv / cm('unidades')[i] : 0), _pmxC, { sinTot: true }); };
   html.pl = () => { const r = d.meses.map(m => pmxResultados(m.c)); const f = k => r.map(x => x[k]);
-    return sec('Estado de resultados presupuestado') + fila('Ingresos por ventas', f('ing'), _pmxC, { b: true }) + fila('(−) Costo de ventas', f('cv'), _pmxC) + fila('Utilidad bruta', f('bruta'), _pmxC, { b: true }) +
+    return sec('Estado de resultados presupuestado') + fila('Ingresos por ventas', f('ing'), _pmxC, { b: true }) + fila('(−) Descuentos comerciales', f('desc'), _pmxC) + fila('(−) Costo de ventas', f('cv'), _pmxC) + fila('Utilidad bruta', f('bruta'), _pmxC, { b: true }) +
       fila('Gastos de venta', f('gv'), _pmxC, { sangria: true }) + fila('Gastos de mercadeo', f('gm'), _pmxC, { sangria: true }) + fila('Gastos administrativos', f('ga'), _pmxC, { sangria: true }) + fila('Total gastos de operación', f('gastos'), _pmxC) + fila('Utilidad operativa', f('oper'), _pmxC, { b: true }); };
   html.bal = () => { const b = pbgCalcular(d.meses, d.ini).filas, f = k => b.map(x => x[k]), S = { saldo: true };
     return sec('Balance general presupuestado (saldos al cierre de cada mes)') + fila('Caja', f('caja'), _pmxC, S) + fila('Cuentas por cobrar', f('cxc'), _pmxC, S) + fila('Inventario de materias primas', f('inv'), _pmxC, S) + fila('Activos fijos netos', f('af'), _pmxC, S) + fila('Total activos', f('activos'), _pmxC, Object.assign({ b: true }, S)) +

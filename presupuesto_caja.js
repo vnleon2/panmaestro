@@ -38,7 +38,8 @@ function ppcFlujo(meses, val, hist, pol, cajaPrev, sumarMes) {
     meses.forEach(m => { o[m] = Number((val[m] || {})[k]) || 0; });
     return o;
   };
-  const sIng = serie('ingresos'), sMp = serie('compras_mp');
+  const sIng = serie('ingresos'), sDesc = serie('descuentos'), sMp = serie('compras_mp');
+  Object.keys(sIng).forEach(m => { sIng[m] -= sDesc[m] || 0; });   // se cobra la venta menos el descuento comercial
   let saldo = cajaPrev !== null && cajaPrev !== undefined ? Number(cajaPrev) : (Number(pol.cajaIni) || 0);
   const out = {};
   meses.forEach(ym => {
@@ -109,7 +110,7 @@ function _pppHtmlCaja() {
   } else {
     // Corrida de antes de esta entrega: se calcula al abrirla, con los ingresos, compras y costos guardados y las políticas de hoy
     const val = {};
-    ['ingresos', 'compras_mp', 'total', 'depreciacion'].forEach(k => {
+    ['ingresos', 'descuentos', 'compras_mp', 'total', 'depreciacion'].forEach(k => {
       const m = pppPorMes(filasMes, k);
       meses.forEach(ym => { val[ym] = val[ym] || {}; val[ym][k] = m[ym] ? m[ym].monto : 0; });
     });

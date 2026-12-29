@@ -34,6 +34,7 @@ const PPP_CONCEPTOS = [
   { k: 'unidades', t: 'Unidades del Budget de ventas', f: 'n' },
   { k: 'kg', t: 'Producción prevista (kg de masa)', f: 'n1' },
   { k: 'ingresos', t: 'Ingresos por ventas (precio actual sin IVA)', f: 'c', sub: true },
+  { k: 'descuentos', t: 'Descuentos comerciales', f: 'c' },
   { k: 'materiales', t: 'Materiales (Compras de materiales)', f: 'c' },
   { k: 'produccion_un', t: 'Producción presupuestada (unidades, con la política de inventario)', f: 'n' },
   { k: 'compras_mp', t: 'Compras de materia prima presupuestadas (al precio del trimestre)', f: 'c' },
@@ -182,6 +183,40 @@ function pppConceptosMes(c, unidades, materiales) {
     g_venta: n(c.subVen) - nv, g_mercadeo: n(c.subMer) - nm, g_admin: n(c.subAdm) - na, gastos: n(c.gastos) - nv - nm - na, total: n(c.total) - quita,
     utilidad: n(c.utilidad) + quita, utilidad_mat: n(c.utilidad) + quita - m
   };
+}
+
+// Descuentos comerciales por mes: unidades estimadas de cada cliente × (precio full − su precio comercial del portafolio).
+// Las ventas van a precio full; este es el ajuste del P&L. docs = est_cli_doc vigentes; precios = precios_cliente activos.
+function pppDescuentos(docs, lineas, precios, productos, clientes) {
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const full = {};
+  (productos || []).forEach(p => { full[p.id] = Number(p.precio_full) || 0; });
+  const porNombre = {};
+  (clientes || []).forEach(c => { porNombre[norm(c.nombre)] = c.id; });
+  const neto = {};
+  (precios || []).filter(x => x.activo !== false).forEach(x => {
+    const base = Number(x.precio_especial) || full[x.producto_id] || 0;
+    neto[x.cliente_id + '|' + x.producto_id] = base * (1 - (Number(x.descuento_pct) || 0) / 100);
+  });
+  const cliDe = {};
+  (docs || []).filter(d => !d.anulada).forEach(d => (d.clientes || []).forEach(c => { cliDe[d.id + '|' + c.uid] = c.cliente_id || porNombre[norm(c.nombre)]; }));
+  const out = {};
+  (lineas || []).forEach(l => {
+    const k = cliDe[l.doc_id + '|' + l.cli] + '|' + l.producto_id;
+    if (neto[k] === undefined) return;
+    const ym = String(l.mes).slice(0, 7);
+    out[ym] = (out[ym] || 0) + (Number(l.unidades) || 0) * Math.max(0, (full[l.producto_id] || 0) - neto[k]);
+  });
+  return out;
+}
+
+async function pppCargarDescuentos() {
+  const docs = (await pmDB.get('est_cli_doc', {}, 'id,anulada,clientes&limit=1000')) || [];
+  const lineas = [];
+  for (const d of docs.filter(x => !x.anulada)) lineas.push(...((await pmDB.get('est_cli_lin', { doc_id: d.id }, '*&limit=100000')) || []));
+  const [precios, productos, clientes] = await Promise.all([
+    pmDB.get('precios_cliente', {}, '*&limit=10000'), pmDB.get('productos_terminados', {}), pmDB.get('clientes', {}, 'id,nombre&limit=10000')]);
+  return pppDescuentos(docs, lineas, precios, productos, clientes);
 }
 
 // Filas de pres_corrida_mes de los meses indicados
@@ -374,6 +409,14 @@ async function pppGenerarCorrida(rev) {
   const pr = pprCalcular(rev.anio, calcular, semilla);
   if (pr.error) return pr;
   calcular.forEach(ym => Object.assign(calc.valores[ym], pr.valores[ym]));
+  // Descuentos comerciales: las ventas quedan a precio full y el ajuste resta en la utilidad
+  let desc;
+  try { desc = await pppCargarDescuentos(); }
+  catch (e) { return { error: 'No se pudieron calcular los descuentos comerciales: ' + e.message }; }
+  calcular.forEach(ym => {
+    const v = calc.valores[ym], d = desc[ym] || 0;
+    v.descuentos = d; v.utilidad -= d; v.utilidad_mat -= d;
+  });
   // Flujo de caja (entrega 4): los meses anteriores (congelados) aportan sus ingresos y compras para los desfases y su saldo de caja
   let hist = {}, cajaPrev = null;
   if (calcular.length && congelar.length && prevCor) {
@@ -382,7 +425,7 @@ async function pppGenerarCorrida(rev) {
       const ymPrev = pppSumarMes(calcular[0], -1);
       fm.forEach(x => {
         const ym = String(x.mes).slice(0, 7);
-        if ((x.concepto === 'ingresos' || x.concepto === 'compras_mp') && congelar.includes(ym)) { hist[ym] = hist[ym] || {}; hist[ym][x.concepto] = Number(x.monto) || 0; }
+        if ((x.concepto === 'ingresos' || x.concepto === 'descuentos' || x.concepto === 'compras_mp') && congelar.includes(ym)) { hist[ym] = hist[ym] || {}; hist[ym][x.concepto] = Number(x.monto) || 0; }
         if (x.concepto === 'cf_caja_fin' && ym === ymPrev) cajaPrev = Number(x.monto) || 0;
       });
     } catch (e) { return { error: 'No se pudo leer la caja de la corrida anterior: ' + e.message }; }
