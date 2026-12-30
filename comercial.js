@@ -83,6 +83,7 @@ function pcAdd() {
   sel.value = '';
   pmToast('Pedido iniciado ✓');
   pvAvisarSiOculto('com', newPed);
+  if (pvMovil()) pvForzar('com', newPed.id);
   if (pmDB.disponible()) {
     newPed._sbCreatePromise = _pcCrearEnSupabase(newPed);
   }
@@ -323,7 +324,7 @@ function pcCard(p) {
   const numBadge = p.numPed
     ? `<span style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2);margin-left:8px">${pmEsc(p.numPed)}</span>`
     : `<span style="font-size:10px;color:var(--amber);margin-left:8px" title="Todavía sin conexión — el número aparece al sincronizar">⏳ pendiente</span>`;
-  return `<div class="ped-card">
+  return `<div class="ped-card${pvForzado('com', p.id) ? ' pv-forzar' : ''}">
     <div class="ped-head" onclick="if(pvTocar(this,'com','${p.id}'))return;toggleBody('sb-${p.id}')">
       <div class="ped-cli">${pmEsc(p.cliNom)}
         ${numBadge}
@@ -334,7 +335,7 @@ function pcCard(p) {
       <div class="ped-total">${pmMoney(tot)}</div>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 16px 8px">${pvChips(p)}</div>
-    <div class="ped-body${lineas.length ? ' open' : ''}" id="pb-sb-${p.id}">
+    <div class="ped-body${lineas.length || pvForzado('com', p.id) ? ' open' : ''}" id="pb-sb-${p.id}">
       <div style="padding:2px 0 8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <label style="font-size:11px;color:var(--cream2);display:flex;align-items:center;gap:6px">📅 Entrega
           <input type="date" value="${p.fechaEntrega||''}" ${pmFaltaEntregar(p)?'':'disabled'} onchange="pcSetEntrega('${p.id}',this.value)" style="padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--cream);font-size:11px">

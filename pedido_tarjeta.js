@@ -77,12 +77,30 @@ function pvMovil() {
   try { return window.matchMedia('(max-width:700px)').matches; } catch (e) { return false; }
 }
 
+// Pedido que queda desplegado en el celular (30 dic 2026): se recuerda aquí porque cada repintado de la lista
+// rehace las filas y, si no, el formulario de «Agregar producto» volvía a quedar escondido.
+let _pvForz = '';
+function pvForzado(kind, id) { return _pvForz === kind + ':' + id; }
+// Deja abierto el pedido (con su formulario) y lo lleva a la vista.
+function pvForzar(kind, id) {
+  _pvForz = kind + ':' + id;
+  const sf = kind === 'pan' ? document.getElementById('sf-' + id) : kind === 'galleta' ? document.getElementById('sgf-' + id) : null;
+  const body = document.getElementById((kind === 'pan' ? 'pb-' : kind === 'galleta' ? 'pgb-' : 'pb-sb-') + id);
+  if (sf) sf.classList.add('open');
+  if (body) { if (kind === 'com') body.classList.add('open'); else body.style.display = 'block'; }
+  const card = body && body.closest('.ped-card');
+  if (!card) return;
+  card.classList.add('pv-forzar');
+  setTimeout(() => { try { (sf || card).scrollIntoView({ behavior: 'smooth', block: sf ? 'center' : 'start' }); } catch (e) { /* sin scroll */ } }, 40);
+}
+function pvSoltar() { _pvForz = ''; }
+
 // Se llama desde la fila del pedido: en celular abre la tarjeta y devuelve true
 // (la fila no se despliega); en pantalla ancha devuelve false y todo sigue igual.
 function pvTocar(el, kind, id) {
   if (!pvMovil()) return false;
   const card = el && el.closest ? el.closest('.ped-card') : null;
-  if (card && card.classList.contains('pv-forzar')) return false;
+  if (card && card.classList.contains('pv-forzar')) { card.classList.remove('pv-forzar'); pvSoltar(); return true; }   // segundo toque: se recoge
   pvTarjeta(kind, id);
   return true;
 }
@@ -170,6 +188,7 @@ function pvTarjeta(kind, id) {
   const b = (cls, acc, txt, extra) => `<button class="btn ${cls}${extra ? ' ' + extra : ''}" onclick="pvTjAccion('${kind}',${ij},'${acc}')">${txt}</button>`;
   // Una venta (entregada o pagada) o un pedido ya producido y reservado no se edita ni se anula: la app lo corrige con nota de crédito.
   const venta = typeof pvEsVenta === 'function' && pvEsVenta(p.status), reservado = typeof pvEsReservado === 'function' && pvEsReservado(p.status);
+  const puedeEditar = !(p.anulado || bloq || venta || reservado);
   const hayFactura = !!p.numFac || (typeof pvEmiteFactura === 'function' && pvEmiteFactura(p.status));
   const botones =
       b('btn-gold', 'imprimir', '🖨️ Imprimir pedido')
@@ -186,7 +205,7 @@ function pvTarjeta(kind, id) {
       <button class="pvtj-x" aria-label="Cerrar" onclick="pvTjCerrar()">✕</button>
     </div>
     <div class="pvtj-chips">${pmBadge(p.status)}${pvChips(p)}</div>
-    <div class="pvtj-sec"><div class="pvtj-h">Productos</div>${lineas}${totHtml}<div id="pvtj-cobro"></div></div>
+    <div class="pvtj-sec"><div class="pvtj-h">Productos</div>${lineas}${totHtml}${puedeEditar ? `<div class="pvtj-grid">${b('btn-gold', 'agregar', '➕ Agregar producto', 'full')}</div>` : ''}<div id="pvtj-cobro"></div></div>
     ${entrega ? `<div class="pvtj-sec"><div class="pvtj-h">Entrega</div>${entrega}<div id="pvtj-otif"></div></div>` : ''}
     ${datosHtml}
     <div class="pvtj-sec"><div class="pvtj-h">Documentos</div>
@@ -289,16 +308,12 @@ async function pvTjAccion(kind, id, acc) {
     case 'nc': pvTjCerrar(); pvNotaCredito(kind, p.id); break;
     case 'historial': pvHistorial(kind, p.id); break;
     case 'anular': pvTjCerrar(); pvAnular(kind, p.id); break;
-    case 'editar': {
+    case 'agregar':
+    case 'editar':
       pvTjCerrar();
-      // La fila se queda desplegada tal como era (.pv-forzar) y se baja hasta ella.
-      let el = null;
-      if (kind === 'pan') { if (typeof ppToggleForm === 'function') ppToggleForm(p.id); el = document.getElementById('card-' + p.id); }
-      else if (kind === 'galleta') { if (typeof pgToggleForm === 'function') pgToggleForm(p.id); el = document.getElementById('pgcard-' + p.id); }
-      else { const body = document.getElementById('pb-sb-' + p.id); el = body ? body.closest('.ped-card') : null; if (body) body.classList.add('open'); }
-      if (el) { el.classList.add('pv-forzar'); setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* sin scroll */ } }, 40); }
+      pvForzar(kind, p.id);
+      if (acc === 'agregar' && kind === 'com' && typeof pcOpenLinea === 'function') pcOpenLinea(p.id);
       break;
-    }
   }
 }
 

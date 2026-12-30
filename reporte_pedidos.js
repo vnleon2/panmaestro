@@ -141,7 +141,7 @@ async function _rpfPedidosDe(tipo, desde, hasta, modo) {
     if (sbOk && (p._sbId || vistos.has(p._sbId))) return;
     if (!_rpfPasaEstado(p.status)) return;
     const lineas = (p.lineas || []).map(l => ({
-      nombre: nombreFn(l.pid), cant: l.cant || 1, monto: precioFn(l.pid) * (l.cant || 1)
+      nombre: nombreFn(l.pid), cant: l.cant || 1, monto: (l.precio != null ? Number(l.precio) : precioFn(l.pid)) * (l.cant || 1)
     }));
     out.push({ tipo, dia: f, cli: p.cliNom || p.cli || '', lineas, status: p.status || '', envio: pmEnvioCom(p) });
   });
