@@ -218,6 +218,7 @@ function ppAdd() {
   setTimeout(() => {
     const sf = document.getElementById('sf-' + newPed.id);
     if (sf) sf.classList.add('open');
+    if (pvMovil()) pvForzar('pan', newPed.id);   // en el celular: el formulario queda a la vista
     const cantEl = document.getElementById('lp-cant-' + newPed.id);
     if (cantEl) cantEl.focus();
   }, 50);
@@ -299,7 +300,7 @@ function ppCard(p) {
   }
 
   const subform = locked ? '' : `
-    <div class="pp-subform" id="sf-${p.id}">
+    <div class="pp-subform${pvForzado('pan', p.id) ? ' open' : ''}" id="sf-${p.id}">
       <div style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2);margin-bottom:10px">Agregar producto</div>
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
@@ -324,7 +325,7 @@ function ppCard(p) {
       </div>
     </div>`;
 
-  return `<div class="ped-card" id="card-${p.id}" style="margin-bottom:14px;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
+  return `<div class="ped-card${pvForzado('pan', p.id) ? ' pv-forzar' : ''}" id="card-${p.id}" style="margin-bottom:14px;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
     <div style="display:flex;justify-content:space-between;align-items:center;background:var(--sf);padding:11px 16px;gap:10px;flex-wrap:wrap;cursor:pointer" onclick="if(pvTocar(this,'pan',${p.id}))return;ppToggle(${p.id})">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <span style="font-family:'Playfair Display',serif;font-size:15px;color:var(--cream);font-weight:700">👤 ${pmEsc(p.cli)}</span>
@@ -360,7 +361,7 @@ function ppCard(p) {
       ${pvEnvioHtml('pan', p, locked)}
       ${pvDatosHtml('pan', p)}
     </div>
-    <div id="pb-${p.id}" style="display:none">
+    <div id="pb-${p.id}" style="display:${pvForzado('pan', p.id) ? 'block' : 'none'}">
       ${subform}
       ${lineasHtml}
     </div>
@@ -493,6 +494,7 @@ function ppToggleForm(id) {
 }
 
 function ppListo(id) {
+  pvSoltar();
   const body = document.getElementById('pb-' + id);
   if (body) body.style.display = 'none';
   document.getElementById('pg-pedidos').scrollTo({ top:0, behavior:'smooth' });

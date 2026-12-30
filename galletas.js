@@ -147,6 +147,7 @@ function pgAdd() {
   setTimeout(() => {
     const sf = document.getElementById('sgf-' + newPed.id);
     if (sf) sf.classList.add('open');
+    if (pvMovil()) pvForzar('galleta', newPed.id);
     const cantEl = document.getElementById('lgc-cant-' + newPed.id);
     if (cantEl) cantEl.focus();
   }, 50);
@@ -221,7 +222,7 @@ function pgCard(p) {
   }
 
   const subform = locked ? '' : `
-    <div class="pp-subform" id="sgf-${p.id}">
+    <div class="pp-subform${pvForzado('galleta', p.id) ? ' open' : ''}" id="sgf-${p.id}">
       <div style="font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--cream2);margin-bottom:10px">Agregar producto</div>
       <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:flex-end">
         <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px">
@@ -246,7 +247,7 @@ function pgCard(p) {
       </div>
     </div>`;
 
-  return `<div class="ped-card" id="pgcard-${p.id}" style="margin-bottom:14px;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
+  return `<div class="ped-card${pvForzado('galleta', p.id) ? ' pv-forzar' : ''}" id="pgcard-${p.id}" style="margin-bottom:14px;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
     <div style="display:flex;justify-content:space-between;align-items:center;background:var(--sf);padding:11px 16px;gap:10px;flex-wrap:wrap;cursor:pointer" onclick="if(pvTocar(this,'galleta',${p.id}))return;pgToggle(${p.id})">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <span style="font-family:'Playfair Display',serif;font-size:15px;color:var(--cream);font-weight:700">👤 ${pmEsc(p.cli)}</span>
@@ -282,7 +283,7 @@ function pgCard(p) {
       ${pvEnvioHtml('galleta', p, locked)}
       ${pvDatosHtml('galleta', p)}
     </div>
-    <div id="pgb-${p.id}" style="display:none">
+    <div id="pgb-${p.id}" style="display:${pvForzado('galleta', p.id) ? 'block' : 'none'}">
       ${subform}
       ${lineasHtml}
     </div>
@@ -370,6 +371,7 @@ function pgToggleForm(id) {
   if (b) b.style.display = 'block';
 }
 function pgListo(id) {
+  pvSoltar();
   const b = document.getElementById('pgb-'+id);
   if (b) b.style.display = 'none';
   document.getElementById('pg-galletas').scrollTo({ top:0, behavior:'smooth' });

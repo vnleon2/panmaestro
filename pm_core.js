@@ -700,7 +700,7 @@ function pmImprimirPedidoUnico(p, tipo) {
   const nombre = pid => esGalleta ? pmNombreGall(pid) : (esCom ? ((todos.find(x => x.id === pid) || {}).nombre || pid || '(producto)') : pmNombrePan(pid));
   const precioDe = l => {
     if (esCom) return l.precio != null ? Number(l.precio) : pmPrecioPan(l.pid) * (1 - (l.desc || 0) / 100);
-    return esGalleta ? pmPrecioGall(l.pid) : pmPrecioPan(l.pid);
+    return esGalleta ? pmPrecioLineaGall(l) : pmPrecioLineaPan(l);   // precio acordado de la línea, no el de lista
   };
   const lineas = p.lineas || [];
   const totCli = lineas.reduce((s, l) => s + (l.cant || 0), 0);
