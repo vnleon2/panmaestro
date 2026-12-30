@@ -48,12 +48,12 @@ function _cstComExplotar(r, targetMass, out, factor, visited) {
   });
   (r.addons || []).forEach(addon => {
     if (addon.ingrediente) {
-      if (addon.gPorUnidad) _cstComSumar(out, addon, addon.gPorUnidad * (r.units || 1), factor * mf, true);
+      if (addon.gPorUnidad) _cstComSumar(out, addon, addon.gPorUnidad * (r.units || 1), factor, true);   // relleno: sin merma
       return;
     }
     const ref = (_sbRecLista() || []).find(x => x.code === addon.recId);
     if (!ref || !addon.gPorUnidad) return;
-    _cstComExplotar(ref, addon.gPorUnidad * (r.units || 1), out, factor * mf, visited);
+    _cstComExplotar(ref, addon.gPorUnidad * (r.units || 1), out, factor, visited);
   });
 }
 

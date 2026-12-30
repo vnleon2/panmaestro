@@ -21,8 +21,8 @@
 // EX_HARINA_RE y EX_INOCULO_RE — así la hidratación y la masa madre se
 // calculan igual que en el reporte de Explosión.
 //
-// Costos: cada ingrediente lleva su costo por gramo y el factor de merma de
-// las recetas que lo contienen (igual que pmCostoReceta), de modo que la suma
+// Costos: cada ingrediente lleva su costo por gramo; los gramos ya incluyen la merma
+// de la masa (los rellenos van exactos), de modo que la suma
 // del costo explotado coincide con el costo de la receta en Costeo.
 // Margen: igual que Costeo/Maestros — costo real = materiales × (1 + (MOD% +
 // GG%)/100), margen = (precio − costo real) ÷ precio.
@@ -47,22 +47,19 @@ let _simModal = null;      // { modo:'cambio'|'agregar', k, id }
 function _simKeys() { return _simUsaB ? ['A', 'B'] : ['A']; }
 
 // ── Explosión con costo ────────────────────────────────────────
-// Igual que exExpandir, pero cada ingrediente lleva cpg (costo por gramo) y f
-// (factor de merma acumulado: la merma de su receta × la de las recetas padre
-// de las que forma parte la masa). Un relleno reinicia la cadena, como hace
-// pmCostoReceta (el relleno no recibe la merma de la receta padre).
-function simExpandir(r, targetMass, visited, f) {
+// Igual que exExpandir, pero cada ingrediente lleva cpg (costo por gramo). Los gramos ya salen
+// escalados con la merma (k en la masa; los rellenos van exactos), así que el costo es gramos × cpg.
+function simExpandir(r, targetMass, visited) {
   const vis = new Set(visited || []);
   if (r.code) vis.add(r.code);
   const res = pmCostoReceta(r, targetMass);
   const lista = _sbRecLista() || [];
-  const fAqui = f * pmFactorMerma(r.merma || 0);
   const nodos = [];
 
   (res.lines || []).forEach(l => {
     if (l.isSub || l.isAddon) return;
     const n = _exLimpiar(l.name);
-    if (n && l.g > 0) nodos.push({ tipo: 'ing', n, g: l.g, cpg: l.cost / l.g, f: fAqui });
+    if (n && l.g > 0) nodos.push({ tipo: 'ing', n, g: l.g, cpg: l.cost / l.g });
   });
 
   (r.subrecs || []).forEach(sub => {
@@ -72,7 +69,7 @@ function simExpandir(r, targetMass, visited, f) {
     if (m <= 0) return;
     nodos.push({
       tipo: 'sub', n: _exLimpiar(sub.label || ref.name), rec: ref.code + ' · ' + ref.name,
-      g: m, hijos: simExpandir(ref, m, vis, fAqui)
+      g: m, hijos: simExpandir(ref, m, vis)
     });
   });
 
@@ -85,7 +82,7 @@ function simExpandir(r, targetMass, visited, f) {
       const cpgA = iA && iA.price && iA.qty ? iA.price / iA.qty : 0;
       nodos.push({
         tipo: 'addon', n: _exLimpiar(addon.label || nA), rec: 'ingrediente',
-        g: mA, hijos: [{ tipo: 'ing', n: nA, g: mA, cpg: cpgA, f: 1 }]
+        g: mA, hijos: [{ tipo: 'ing', n: nA, g: mA, cpg: cpgA }]
       });
       return;
     }
@@ -94,7 +91,7 @@ function simExpandir(r, targetMass, visited, f) {
     const m = addon.gPorUnidad * (r.units || 1);
     nodos.push({
       tipo: 'addon', n: _exLimpiar(addon.label || ref.name), rec: ref.code + ' · ' + ref.name,
-      g: m, hijos: simExpandir(ref, m, vis, 1)
+      g: m, hijos: simExpandir(ref, m, vis)
     });
   });
   return nodos;
@@ -114,10 +111,10 @@ function simProcesar(nodos, k, kAdd) {
       const hid = mNum ? parseFloat(mNum[1]) : 100;
       const harina = /centeno/i.test(nd.n) ? 'Harina de centeno' : 'Harina';
       return {
-        tipo: 'ino', n: nd.n, g, hid, supuesto: !mNum, cpg: nd.cpg, f: nd.f,
+        tipo: 'ino', n: nd.n, g, hid, supuesto: !mNum, cpg: nd.cpg,
         hijos: [
-          { tipo: 'ing', n: harina, g: g * 100 / (100 + hid), via: 'ino', cpg: 0, f: 1 },
-          { tipo: 'ing', n: 'Agua',  g: g * hid / (100 + hid), via: 'ino', cpg: 0, f: 1 }
+          { tipo: 'ing', n: harina, g: g * 100 / (100 + hid), via: 'ino', cpg: 0 },
+          { tipo: 'ing', n: 'Agua',  g: g * hid / (100 + hid), via: 'ino', cpg: 0 }
         ]
       };
     }
@@ -147,10 +144,10 @@ function simPreparar(item, pesoU, unidades) {
   if (!(masaBase > 0) || !(pesoU > 0) || !(unidades > 0)) return null;
   const gramos = pesoU * unidades;                        // peso terminado (masa + rellenos), como en explosion.js
   const merma = r.merma || 0;
-  const k = gramos * pmFactorMerma(merma) / (masaBase + _exAddBase(r));
-  const kAdd = k;
+  const kAdd = gramos / (masaBase + _exAddBase(r));   // rellenos: exactos, sin merma
+  const k = kAdd * pmFactorMerma(merma);
   const gMezcla = masaBase * k;
-  const arbol = simProcesar(simExpandir(r, undefined, [], 1), k, kAdd);
+  const arbol = simProcesar(simExpandir(r, undefined, []), k, kAdd);
   simAsignarIds(arbol);
   return { r, item, pesoU, unidades, gramos, merma, gMezcla, arbol };
 }
@@ -176,14 +173,14 @@ function simMat(nodos, esc) {
       if (sw) {
         return Object.assign({}, nd, {
           tipo: 'ing', n: sw.nombre, nOrig: nd.n, swap: true, hijos: undefined,
-          g, cpg: sw.cpg, c: g * sw.cpg * (nd.f || 1)
+          g, cpg: sw.cpg, c: g * sw.cpg
         });
       }
       if (nd.tipo === 'ino') {
         const hijos = nd.hijos.map(h => Object.assign({}, h, { g: h.g * ra, c: 0 }));
-        return Object.assign({}, nd, { g, hijos, c: g * (nd.cpg || 0) * (nd.f || 1) });
+        return Object.assign({}, nd, { g, hijos, c: g * (nd.cpg || 0) });
       }
-      return Object.assign({}, nd, { g, c: g * (nd.cpg || 0) * (nd.f || 1) });
+      return Object.assign({}, nd, { g, c: g * (nd.cpg || 0) });
     }
     const hijos = simMat(nd.hijos || [], esc);
     return Object.assign({}, nd, {
@@ -195,12 +192,11 @@ function simMat(nodos, esc) {
 }
 
 // Ingredientes agregados de un escenario, como nodos de la masa. Su cantidad
-// es % panadero × harina total original; llevan la merma de la receta.
+// es % panadero × harina total original; son gramos de mezcla, el costo es gramos × cpg.
 function _simAddNodos(esc, Ho, ctx) {
-  const f = pmFactorMerma(ctx.merma);
   return esc.adds.map(a => {
     const g = Ho > 0 ? a.pct / 100 * Ho : a.pct;
-    return { id: a.id, tipo: 'ing', n: a.nombre, g, cpg: a.cpg, f, c: g * a.cpg * f, added: true };
+    return { id: a.id, tipo: 'ing', n: a.nombre, g, cpg: a.cpg, c: g * a.cpg, added: true };
   });
 }
 
@@ -226,7 +222,7 @@ function simTotales(mat, ctx) {
   const masa = mat.filter(nd => nd.tipo !== 'addon').reduce((a, nd) => a + nd.g, 0);
   const add = mat.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
   const costo = mat.reduce((a, nd) => a + nd.c, 0);
-  const vendida = (masa + add) / pmFactorMerma(ctx.merma);     // peso terminado: (masa + rellenos) − merma
+  const vendida = masa / pmFactorMerma(ctx.merma) + add;       // peso terminado: (masa − merma) + rellenos
   const hid = simHid(mat);
   return {
     masa, add, vendida, costo,
@@ -382,7 +378,7 @@ function _simFilaHTML(par, modo, Ho, keys) {
 function _simFilaAgregada(k, a, E, modo, keys) {
   const Ho = E.Ho;
   const g = Ho > 0 ? a.pct / 100 * Ho : a.pct;
-  const c = g * a.cpg * pmFactorMerma(_simCtx.merma);
+  const c = g * a.cpg;
   let h = `<tr id="sim-add-${a.id}"><td>➕ ${pmEsc(a.nombre)} <span class="sim-mu">· agregado en el escenario ${k}</span></td>`;
   h += `<td class="n">—</td><td class="n">—</td><td class="n">—</td>`;
   keys.forEach(kk => {

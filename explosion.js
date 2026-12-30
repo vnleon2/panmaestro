@@ -181,6 +181,18 @@ function _exAddBase(r) {
   return (base.lines || []).filter(l => l.isAddon).reduce((a, l) => a + (l.g || 0), 0);
 }
 
+// Gramos que entran al horno por cada gramo terminado: la merma solo pesa sobre la parte de masa.
+function exFactorEntrada(r, merma) {
+  const masa = r ? _exMasaBase(r) : 0, add = r ? _exAddBase(r) : 0;
+  const f = pmFactorMerma(merma !== undefined ? merma : (r && r.merma) || 0);
+  return masa + add > 0 ? (masa * f + add) / (masa + add) : f;
+}
+// Lo mismo, partiendo del código del producto (hoja de control). Sin receta, la merma va sobre todo.
+function exFactorEntradaProd(cod, merma) {
+  const it = _exItems().find(x => x.cod === cod);
+  return exFactorEntrada(it && it.recCode ? _exRecPorCodigo(it.recCode) : null, merma);
+}
+
 // Gramos por unidad "de fábrica": el del maestro, o el de la receta si no tiene.
 function _exPesoDefecto(item) {
   if (item && item.peso > 0) return item.peso;
@@ -203,13 +215,13 @@ function _exCalcularBase(item, pesoU, unidades) {
   if (!(pesoU > 0) || !(unidades > 0)) return null;
 
   const pesoDeReceta = !(item.peso > 0) && _exPeso === null;
-  // El peso del pan es el TERMINADO: ya incluye los rellenos. Todo lo que entra al horno (masa y rellenos)
-  // es ese peso ÷ (1 − merma), repartido en la proporción de la receta: un solo factor para todo.
+  // El peso del pan es el TERMINADO: ya incluye los rellenos, repartidos en la proporción de la receta.
+  // La merma es solo de la masa (÷ (1 − merma)); los rellenos y coberturas se pesan exactos.
   const addBase = _exAddBase(r);
   const gramos = pesoU * unidades;                        // peso terminado que se vende (masa + rellenos)
   const merma = r.merma || 0;
-  const k = gramos * pmFactorMerma(merma) / pmMasaVendida(r, masaBase + addBase);   // masa, subrecetas y rellenos
-  const kAdd = k;
+  const kAdd = gramos / pmMasaVendida(r, masaBase + addBase);   // rellenos: exactos
+  const k = kAdd * pmFactorMerma(merma);                         // masa y subrecetas: con merma
   const gMezcla = masaBase * k;                           // masa a mezclar (sin los rellenos)
   const arbol = exProcesar(exExpandir(r), k, kAdd);
   const hojas = exHojas(arbol);

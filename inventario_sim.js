@@ -18,13 +18,13 @@ function invsRequerido(filas, items) {
     const r = item.recCode ? _exRecPorCodigo(item.recCode) : null, peso = _exPesoDefecto(item);
     const base = r ? _exMasaBase(r) + _exAddBase(r) : 0;
     if (!r || !(base > 0) || !(peso > 0)) { problemas.push(item.nombre + (r ? ' (sin peso o sin masa)' : ' (sin receta)')); return; }
-    const k = peso * u * pmFactorMerma(r.merma || 0) / pmMasaVendida(r, base);
+    const kAdd = peso * u / pmMasaVendida(r, base), k = kAdd * pmFactorMerma(r.merma || 0);
     n++; uds += u;
-    (function hojas(nodos) {
+    (function hojas(nodos, enRelleno) {
       nodos.forEach(nd => {
-        if (nd.hijos) { hojas(nd.hijos); return; }
+        if (nd.hijos) { hojas(nd.hijos, enRelleno || nd.tipo === 'addon'); return; }
         const e = req.get(nd.n.toLowerCase()) || { nombre: nd.n, g: 0 };
-        e.g += nd.g * k; req.set(nd.n.toLowerCase(), e);
+        e.g += nd.g * (enRelleno ? kAdd : k); req.set(nd.n.toLowerCase(), e);
       });
     })(exExpandir(r));
   });

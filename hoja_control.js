@@ -329,8 +329,8 @@ function _hcpTotal(campo) {
   const v = _hcp.productos.map(p => p[campo]).filter(x => x != null).map(Number);
   return v.length ? v.reduce((a, b) => a + b, 0) : null;
 }
-function _hcpMasaIni(masa, merma) {
-  return masa != null ? Math.round(masa * pmFactorMerma(merma || 0)) : null;
+function _hcpMasaIni(masa, merma, cod) {
+  return masa != null ? Math.round(masa * exFactorEntradaProd(cod, merma || 0)) : null;
 }
 
 // Mantiene hcp_hojas al día con los productos (la lista de hojas y otros reportes
@@ -379,7 +379,7 @@ async function hcpProdCampo(id, campo, valor, tipo) {
   if (campo === 'masa_pedida_g' || campo === 'merma_pct') {
     const masa = campo === 'masa_pedida_g' ? v : p.masa_pedida_g;
     const merma = campo === 'merma_pct' ? v : p.merma_pct;
-    datos.masa_inicial_g = _hcpMasaIni(masa, merma);
+    datos.masa_inicial_g = _hcpMasaIni(masa, merma, p.producto_cod);
   }
   try { await _hcpProdActualizar(id, datos); } catch (e) { pmToast('No se guardó: ' + e.message, 'err'); }
 }
@@ -391,7 +391,7 @@ async function hcpProdOrden(id, ordenId) {
   const o = _hcp.ordenes.find(x => x.id === ordenId);
   const merma = o && o.merma_pct != null ? o.merma_pct : p.merma_pct;
   const datos = o ? { orden_id: o.id, op_numero: o.numero, producto_cod: o.producto_cod, producto_nombre: o.producto_nombre,
-      merma_pct: merma, masa_inicial_g: _hcpMasaIni(p.masa_pedida_g, merma) }
+      merma_pct: merma, masa_inicial_g: _hcpMasaIni(p.masa_pedida_g, merma, o.producto_cod) }
     : { orden_id: null, op_numero: null };
   try { await _hcpProdActualizar(id, datos); } catch (e) { pmToast('No se pudo vincular: ' + e.message, 'err'); }
 }
