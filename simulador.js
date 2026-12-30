@@ -51,12 +51,12 @@ function _simKeys() { return _simUsaB ? ['A', 'B'] : ['A']; }
 // (factor de merma acumulado: la merma de su receta × la de las recetas padre
 // de las que forma parte la masa). Un relleno reinicia la cadena, como hace
 // pmCostoReceta (el relleno no recibe la merma de la receta padre).
-function simExpandir(r, targetMass, visited, f) {
+function simExpandir(r, targetMass, visited, f, esRelleno) {
   const vis = new Set(visited || []);
   if (r.code) vis.add(r.code);
   const res = pmCostoReceta(r, targetMass);
   const lista = _sbRecLista() || [];
-  const fAqui = f * pmFactorMerma(r.merma || 0);
+  const fAqui = esRelleno ? 1 : f * pmFactorMerma(r.merma || 0);
   const nodos = [];
 
   (res.lines || []).forEach(l => {
@@ -72,7 +72,7 @@ function simExpandir(r, targetMass, visited, f) {
     if (m <= 0) return;
     nodos.push({
       tipo: 'sub', n: _exLimpiar(sub.label || ref.name), rec: ref.code + ' · ' + ref.name,
-      g: m, hijos: simExpandir(ref, m, vis, fAqui)
+      g: m, hijos: simExpandir(ref, m, vis, fAqui, esRelleno)
     });
   });
 
@@ -94,7 +94,7 @@ function simExpandir(r, targetMass, visited, f) {
     const m = addon.gPorUnidad * (r.units || 1);
     nodos.push({
       tipo: 'addon', n: _exLimpiar(addon.label || ref.name), rec: ref.code + ' · ' + ref.name,
-      g: m, hijos: simExpandir(ref, m, vis, 1)
+      g: m, hijos: simExpandir(ref, m, vis, 1, true)
     });
   });
   return nodos;
@@ -147,8 +147,8 @@ function simPreparar(item, pesoU, unidades) {
   if (!(masaBase > 0) || !(pesoU > 0) || !(unidades > 0)) return null;
   const gramos = pesoU * unidades;                        // peso terminado (masa + rellenos), como en explosion.js
   const merma = r.merma || 0;
-  const k = gramos * pmFactorMerma(merma) / (masaBase + _exAddBase(r));
-  const kAdd = k;
+  const kAdd = gramos / (masaBase + _exAddBase(r));   // rellenos: exactos, sin merma
+  const k = kAdd * pmFactorMerma(merma);
   const gMezcla = masaBase * k;
   const arbol = simProcesar(simExpandir(r, undefined, [], 1), k, kAdd);
   simAsignarIds(arbol);
@@ -226,7 +226,7 @@ function simTotales(mat, ctx) {
   const masa = mat.filter(nd => nd.tipo !== 'addon').reduce((a, nd) => a + nd.g, 0);
   const add = mat.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
   const costo = mat.reduce((a, nd) => a + nd.c, 0);
-  const vendida = (masa + add) / pmFactorMerma(ctx.merma);     // peso terminado: (masa + rellenos) − merma
+  const vendida = masa / pmFactorMerma(ctx.merma) + add;       // peso terminado: (masa − merma) + rellenos
   const hid = simHid(mat);
   return {
     masa, add, vendida, costo,

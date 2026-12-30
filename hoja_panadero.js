@@ -696,7 +696,7 @@ async function hjpAbrirHojaControl(rc, j) {
       const op = ops.find(o => o.key === f.key) || {};
       return { orden: i + 1, producto_cod: f.p.cod, producto_nombre: f.p.nombre, cliente_nom: null,
         orden_id: op.id || null, op_numero: op.numero || null, masa_pedida_g: Math.round(f.gramos), merma_pct: merma,
-        masa_inicial_g: Math.round(f.gramos * pmFactorMerma(merma)) };
+        masa_inicial_g: Math.round(f.gramos * exFactorEntrada(_exRecPorCodigo(g.recCode), merma)) };
     });
     // Mezcla compartida: la hoja de control sigue TODA la masa del lote, así que también van los panes de la otra receta
     // (su parte de este lote), sin OP propia en esta hoja.
