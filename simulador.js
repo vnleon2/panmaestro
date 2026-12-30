@@ -21,8 +21,8 @@
 // EX_HARINA_RE y EX_INOCULO_RE — así la hidratación y la masa madre se
 // calculan igual que en el reporte de Explosión.
 //
-// Costos: cada ingrediente lleva su costo por gramo y el factor de merma de
-// las recetas que lo contienen (igual que pmCostoReceta), de modo que la suma
+// Costos: cada ingrediente lleva su costo por gramo; los gramos ya incluyen la merma
+// de la masa (los rellenos van exactos), de modo que la suma
 // del costo explotado coincide con el costo de la receta en Costeo.
 // Margen: igual que Costeo/Maestros — costo real = materiales × (1 + (MOD% +
 // GG%)/100), margen = (precio − costo real) ÷ precio.
