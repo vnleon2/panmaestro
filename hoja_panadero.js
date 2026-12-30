@@ -829,7 +829,9 @@ const _HJP_CSS = `
 .hjp-t tr.subh td{background:#F3F4F6;font-weight:700;font-size:12px}
 .hjp-t tr.ito td{font-weight:700;border-top:2px solid #111418}
 .hjp-t td.ni{font-size:12px;color:#2B2F36}
-@media (max-width:640px){.hjp-meta{grid-template-columns:repeat(2,1fr)}.hjp-meta div:nth-child(2){border-right:none}.hjp-meta div{border-bottom:1px solid #111418}}
+.hjp-t td.n .ref{display:block;white-space:normal}
+@media (max-width:640px){.hjp-meta{grid-template-columns:repeat(2,1fr)!important}.hjp-meta div{border-bottom:1px solid #111418;min-width:0}
+.hjp-t{font-size:11px}.hjp-t th,.hjp-t td{padding:4px 3px}.hjp-t th.n{white-space:normal}.hjp-t td.ck{width:24px}.hjp-hd .a{font-size:17px}}
 `;
 
 function _hjpKg(g) { return opgF(g / 1000) + ' kg'; }
