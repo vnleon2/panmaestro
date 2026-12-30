@@ -60,12 +60,14 @@ function amasadoTieneMM(r) {
 // prefermentos.js (mismo subMass = flourW · pct/100) para poder sumar
 // la harina y el agua reales del cultivo a los totales de la receta.
 function amasadoSumarCultivos(r, c) {
-  let flourTotal = c.flourW;
-  let aguaTotal = c.lines
-    .filter(l => !l.isAddon && !l.isSub && !l.flour && (l.name || '').toLowerCase().includes('agua'))
+  const base = pmMasaAbierta(r, c);
+  const masaAjena = !(r.flour || []).length && !(r.other || []).length && (r.subrecs || []).length;
+  let flourTotal = base.harina;
+  let aguaTotal = base.lines
+    .filter(l => !l.isSub && !l.flour && (l.name || '').toLowerCase().includes('agua'))
     .reduce((s, l) => s + l.g, 0);
 
-  (r.subrecs || []).forEach(s => {
+  (masaAjena ? [] : r.subrecs || []).forEach(s => {
     const ref = (_sbRecLista() || []).find(x => x.code === s.recId);
     if (!ref || !(ref.cat === 'pan_mm' || ref.cat === 'masa')) return;
     let subMass = 0;
@@ -88,11 +90,11 @@ function amasadoParams(r, c) {
   const { flourTotal, aguaTotal } = amasadoSumarCultivos(r, c);
   const hidratacionPct = flourTotal > 0 ? (aguaTotal / flourTotal * 100) : 0;
 
-  const lineasMasa = c.lines.filter(l => !l.isAddon && !l.isSub);
+  const lineasMasa = pmMasaAbierta(r, c).lines.filter(l => !l.isSub);
   const grasaKw = ['mantequilla', 'margarina', 'manteca'];
   const grasaPct = lineasMasa
     .filter(l => !l.flour && grasaKw.some(k => (l.name || '').toLowerCase().includes(k)))
-    .reduce((s, l) => s + (l.pct || 0), 0);
+    .reduce((s, l) => s + (l.pct || 0), 0);   // % sobre la harina de la receta donde va la grasa
   const tieneMM = amasadoTieneMM(r);
   return { hidratacionPct, grasaPct, tieneMM, flourTotal };
 }

@@ -1899,8 +1899,9 @@ async function _sbCosteoCargar() {
         // (a,b)=>0 siempre devolvía 0, no ordenaba nada — solo confundía
         // a quien leyera el código). Si algún día se quiere ordenar por
         // un campo 'orden' real, implementarlo aquí.
-      } else {
-        // Fallback a localStorage si no hay items en Supabase
+      } else if (!(row.subrecs && row.subrecs.length)) {
+        // Fallback a localStorage si no hay items en Supabase. Si la receta es solo subrecetas (una sola masa),
+        // no tiene ingredientes propios: usar los viejos guardados en el equipo duplicaría la masa.
         flour = local.flour || [];
         other = local.other || [];
       }

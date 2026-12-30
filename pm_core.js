@@ -911,6 +911,22 @@ function pmFactorMerma(mermaPct) {
   return 1 / (1 - Math.min(m, 99) / 100);
 }
 
+// Receta que no tiene ingredientes propios: su masa es otra receta (ej. «una sola masa» para varios panes).
+// Devuelve las líneas de masa abiertas (sin rellenos) y la harina real; si tiene ingredientes propios, devuelve las suyas.
+function pmMasaAbierta(r, c, _cache) {
+  const propias = (r.flour||[]).length || (r.other||[]).length;
+  if (propias || !(r.subrecs||[]).length) return { lines: c.lines.filter(l => !l.isAddon), harina: c.flourW };
+  const out = { lines: [], harina: 0 };
+  c.lines.filter(l => !l.isAddon).forEach(l => {
+    const ref = l.isSub ? (_sbRecLista()||[]).find(x => x.code === l.recCode) : null;
+    if (!ref) { out.lines.push(l); return; }
+    const h = pmMasaAbierta(ref, pmCostoReceta(ref, l.g, undefined, _cache), _cache);
+    out.lines.push(...h.lines);
+    out.harina += h.harina;
+  });
+  return out;
+}
+
 function pmCostoReceta(r, targetMass, _visited, _cache) {
   // SESIÓN 11 — optimización: cachear por código+masa dentro de un mismo
   // repintado (cvMaestroRender/recRender llaman esto para cada receta, y
