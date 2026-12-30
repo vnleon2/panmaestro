@@ -27,9 +27,9 @@ function cstIcMateriales(f, cache) {
   const r = f.m.receta;
   const c = pmCostoReceta(r, undefined, undefined, cache);
   if (!c || !(c.totalMerma > 0)) return z;
-  const fm = 1 + (Number(r.merma) || 0) / 100;   // la merma de la receta solo afecta a la masa; los rellenos y coberturas ya la traen
+  const fm = pmFactorMerma(r.merma);   // la merma de la receta solo afecta a la masa; los rellenos y coberturas van sin merma
   const b = { harina: 0, levadura: 0, pref: 0, otros: 0, relleno: 0, cobertura: 0 };
-  (c.lines || []).forEach(l => {
+  [...pmMasaAbierta(r, c, cache).lines, ...(c.lines || []).filter(l => l.isAddon)].forEach(l => {
     const costo = Number(l.cost) || 0;
     if (l.isAddon) b[l.tipo === 'cobertura' ? 'cobertura' : 'relleno'] += costo;
     else if (l.flour) b.harina += costo * fm;
