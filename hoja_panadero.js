@@ -1333,6 +1333,7 @@ function _hjpFilaHTML(f, i) {
     <div class="c3"><label>Peso (g)</label><input id="hjp-peso-${i}" type="number" inputmode="decimal" min="0" step="any" value="${pmEsc(f.peso)}" placeholder="${pmEsc(_hjpPesoDef(f.key))}" oninput="hjpSet(${i},'peso',this.value)" style="text-align:right"></div>
     <div class="c4" id="hjp-m-${i}"></div>
     <div><button class="btn btn-out btn-sm" onclick="hjpQuitar(${i})" aria-label="Quitar fila ${i + 1}" title="Quitar">×</button></div>
+    <div id="hjp-ped-${i}" style="display:contents">${hjlFilaHTML(f, i)}</div>
   </div>`;
 }
 
@@ -1886,6 +1887,8 @@ function hjpSet(i, campo, valor) {
     delete f.ped;  // y ya no es el pan de los pedidos de origen
     const p = document.getElementById('hjp-peso-' + i);
     if (p) { p.value = ''; p.placeholder = _hjpPesoDef(valor); }
+    const l = document.getElementById('hjp-ped-' + i);
+    if (l) l.innerHTML = hjlFilaHTML(f, i);
   }
   hjpPintarMasa(i);
   _hjpGuardar();
@@ -1915,6 +1918,9 @@ function hjpAgregar() {
 }
 
 function hjpQuitar(i) {
+  const q = _hjpFilas[i];
+  if (q && (q.ped || []).length && !confirm('Esta fila es del pedido ' + q.ped.map(p => p.num).join(', ') +
+    '. Si la quitas y la agregas de nuevo, vuelve a ligarla con «🔗 Ligar pedido». ¿Quitar?')) return;
   _hjpFilas.splice(i, 1);
   if (!_hjpFilas.length) _hjpFilas = [_hjpFilaNueva()];
   hjpPintarLista();
