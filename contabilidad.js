@@ -55,10 +55,13 @@ function contAsientos(movs, manuales) {
     if (!mp || !(monto > 0)) return;
     // venta positiva y compra/gasto (monto negativo) siguen el mapa; un reverso de venta (monto negativo) lo invierte
     const inv = m.tipo === 'venta' && m.monto < 0;
+    // gasto/compra con movimiento positivo = reverso (monto negativo en el documento): la plata VUELVE a Caja y se rebaja la cuenta del gasto
+    const devGasto = (m.tipo === 'gasto' || m.tipo === 'compra') && m.monto > 0;
     // Caja (1101 efectivo) o Bancos/SINPE (1102) según cómo se cobró o pagó; sin dato → SINPE
     const cj = String(m.met || '').toLowerCase() === 'efectivo' ? '1101' : '1102';
     let dB = mp.debe === '1101' ? cj : mp.debe; const hB = mp.haber === '1101' ? cj : mp.haber;
     if (m.tipo === 'gasto') dB = contCtaGasto(m.cat, dB);   // tipo de gasto elegido al registrarlo → su cuenta (carga fabril, mercadeo, fletes, retiro del propietario…)
+    if (devGasto) { out.push({ f: m.f, det: m.det, tipo: m.tipo, debe: hB, haber: dB, monto }); return; }
     out.push(inv ? { f: m.f, det: m.det, tipo: m.tipo, debe: '4901', haber: cj, monto } : { f: m.f, det: m.det, tipo: m.tipo, debe: dB, haber: hB, monto });
   });
   return contIvaSplit(contAnticipoMO(out));
