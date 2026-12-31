@@ -206,7 +206,7 @@ function opgConstruir(d) {
   const costoP = lineasP.reduce((a, l) => a + l.costo_std, 0);
 
   addons.forEach(nd => {
-    const tipo = String(nd.at || '').toLowerCase() === 'cobertura' ? 'cobertura' : 'relleno';
+    const tipo = ['cobertura', 'pintura'].includes(String(nd.at || '').toLowerCase()) ? 'cobertura' : 'relleno';
     const suf = sufijoDe(tipo);
     const grupos = opgAgrupar(opgHojas(nd.hijos || []));
     const costo = grupos.reduce((a, x) => a + x.costo, 0);
@@ -240,8 +240,9 @@ function opgConstruir(d) {
   });
   const consolidado = opgConsolidado(docs);
   const totalCons = consolidado.reduce((a, x) => a + x.g, 0);
-  if (dif(totalCons, d.gMezcla + (d.gAddons || 0))) {
-    errores.push('los ingredientes de todos los documentos suman ' + opgF(totalCons) + ' g y deberían sumar ' + opgF(d.gMezcla + (d.gAddons || 0)) + ' g (masa + rellenos)');
+  const totalEsp = d.gMezcla + (d.gAddons || 0) + (d.gPintura || 0);
+  if (dif(totalCons, totalEsp)) {
+    errores.push('los ingredientes de todos los documentos suman ' + opgF(totalCons) + ' g y deberían sumar ' + opgF(totalEsp) + ' g (masa + rellenos + pintura)');
   }
   const sinCosto = [];
   // El agua suele costar cero en el maestro; no se avisa por ella.
