@@ -81,7 +81,7 @@ function simExpandir(r, targetMass, visited) {
       const mA   = addon.gPorUnidad * (r.units || 1);
       const cpgA = iA && iA.price && iA.qty ? iA.price / iA.qty : 0;
       nodos.push({
-        tipo: 'addon', n: _exLimpiar(addon.label || nA), rec: 'ingrediente',
+        tipo: 'addon', at: addon.tipo || '', n: _exLimpiar(addon.label || nA), rec: 'ingrediente',
         g: mA, hijos: [{ tipo: 'ing', n: nA, g: mA, cpg: cpgA }]
       });
       return;
@@ -90,7 +90,7 @@ function simExpandir(r, targetMass, visited) {
     if (!ref || !addon.gPorUnidad || vis.has(ref.code)) return;
     const m = addon.gPorUnidad * (r.units || 1);
     nodos.push({
-      tipo: 'addon', n: _exLimpiar(addon.label || ref.name), rec: ref.code + ' · ' + ref.name,
+      tipo: 'addon', at: addon.tipo || '', n: _exLimpiar(addon.label || ref.name), rec: ref.code + ' · ' + ref.name,
       g: m, hijos: simExpandir(ref, m, vis)
     });
   });
@@ -220,7 +220,7 @@ function simHid(mat) {
 // Totales de un escenario: masa de mezcla, masa vendida, costo total y por gramo.
 function simTotales(mat, ctx) {
   const masa = mat.filter(nd => nd.tipo !== 'addon').reduce((a, nd) => a + nd.g, 0);
-  const add = mat.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
+  const add = mat.filter(nd => nd.tipo === 'addon' && !pmSinPeso(nd)).reduce((a, nd) => a + nd.g, 0);
   const costo = mat.reduce((a, nd) => a + nd.c, 0);
   const vendida = masa / pmFactorMerma(ctx.merma) + add;       // peso terminado: (masa − merma) + rellenos
   const hid = simHid(mat);

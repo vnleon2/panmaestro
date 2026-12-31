@@ -978,7 +978,7 @@ function _hjpIndentadaHTML(docs) {
     fila(1, _hjpNombreDoc(d), pct1(d.cantidad_g), d.cantidad_g, ` <span class="ref">· ${_etq(d)} (abajo)</span>`);
     detalle(d, 2);
   });
-  filas.push(`<tr class="tot"><td>Total de la receta de primer nivel (masa + rellenos)</td><td class="n"></td><td class="n">${opgF(totalN1)}</td><td></td></tr>`);
+  filas.push(`<tr class="tot"><td>Total de la receta de primer nivel (masa + rellenos y coberturas)</td><td class="n"></td><td class="n">${opgF(totalN1)}</td><td></td></tr>`);
 
   // Totales de la fórmula completa
   let H = 0, Aagua = 0, Aaporte = 0, sal = 0;

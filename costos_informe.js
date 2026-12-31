@@ -31,7 +31,7 @@ function cstIcMateriales(f, cache) {
   const b = { harina: 0, levadura: 0, pref: 0, otros: 0, relleno: 0, cobertura: 0 };
   [...pmMasaAbierta(r, c, cache).lines, ...(c.lines || []).filter(l => l.isAddon)].forEach(l => {
     const costo = Number(l.cost) || 0;
-    if (l.isAddon) b[l.tipo === 'cobertura' ? 'cobertura' : 'relleno'] += costo;
+    if (l.isAddon) b[l.tipo === 'cobertura' || l.tipo === 'pintura' ? 'cobertura' : 'relleno'] += costo;
     else if (l.flour) b.harina += costo * fm;
     else if (l.isSub) b.pref += costo * fm;   // subrecetas de la masa: biga, masa madre, poolish…
     else if (_CST_IC_LEVADURA.test(l.name || '')) b.levadura += costo * fm;

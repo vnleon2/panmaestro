@@ -69,7 +69,7 @@ function cstMasaPiezaInfo(prod, ruta) {
   if (manual) return { g: manual, origen: 'ruta', peso, merma: 0, relleno: 0 };
   const rec = cstRecetaProd(prod);
   const merma = cstMermaProd(prod);
-  let relleno = rec ? (rec.addons || []).reduce((a, x) => a + (Number(x.gPorUnidad) > 0 ? Number(x.gPorUnidad) : 0), 0) : 0;
+  let relleno = rec ? (rec.addons || []).reduce((a, x) => a + (!pmSinPeso(x) && Number(x.gPorUnidad) > 0 ? Number(x.gPorUnidad) : 0), 0) : 0;
   if (!(relleno > 0) || relleno >= peso) relleno = 0;
   if (peso > 0 && (merma > 0 || relleno > 0)) return { g: (peso - relleno) * pmFactorMerma(merma), origen: 'receta', peso, merma, relleno };
   return { g: peso, origen: peso > 0 ? 'peso' : 'ninguna', peso, merma: 0, relleno: 0 };

@@ -153,7 +153,7 @@ function _cckBloque(g, pl, imprimir) {
   const gramos = _cckGramos[clave] > 0 ? _cckGramos[clave] : porDefecto;
   const d = gramos > 0 ? exCalcular(item, gramos, 1) : null;
   if (!d) return `<div class="card"><b>${pmEsc(nombre)}</b> — no se pudo calcular la receta.</div>`;
-  const total = d.gMezcla + (d.gAddons || 0);
+  const total = d.gMezcla + (d.gAddons || 0) + (d.gPintura || 0);
   const udsEq = pesoU > 0 ? gramos / pesoU : 0;
   const manual = _cckGramos[clave] > 0 && Math.abs(gramos - porDefecto) > 0.05;
   const entrada = imprimir

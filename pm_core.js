@@ -905,6 +905,10 @@ function pmSubtotalCom(ped) {
 //   masa a mezclar = masa vendida ÷ (1 − merma)      (12 % → 1 000 g vendidos = 1 136,4 g)
 // Antes se usaba × (1 + merma), que se queda corto (1 000 × 1,12 = 1 120 g → pan de 985,6 g).
 // Esta es la ÚNICA fórmula de merma del sistema: todo lugar que mezcla o costea la llama.
+// Pintura (p. ej. huevo para pintar): se descarga del inventario y cuesta, pero NO suma al peso del pan.
+function pmSinPeso(x) { return !!x && [x.tipo, x.at].some(t => String(t || '').toLowerCase() === 'pintura'); }
+function pmIconoAddon(tipo) { return tipo === 'pintura' ? '🥚 ' : (tipo === 'cobertura' ? '🍫 ' : '🍯 '); }
+
 function pmFactorMerma(mermaPct) {
   const m = Number(mermaPct) || 0;
   if (m <= 0) return 1;
@@ -1041,9 +1045,9 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
       const gI     = addon.gPorUnidad * (r.units || 1);
       const cpgI   = iAdd && iAdd.price && iAdd.qty ? iAdd.price / iAdd.qty : 0;
       const costI  = cpgI * gI;
-      const labelI = addon.label || (addon.tipo === 'cobertura' ? '🍫 ' : '🍯 ') + (iAdd?.nombre || addon.ingrediente);
+      const labelI = addon.label || pmIconoAddon(addon.tipo) + (iAdd?.nombre || addon.ingrediente);
       addonCostTotal += costI;
-      addonMassTotal += gI;
+      if (!pmSinPeso(addon)) addonMassTotal += gI;
       lines.push({
         name: labelI, pct: 0, g: gI,
         cost: costI, flour: false, isSub: false, isAddon: true,
@@ -1057,9 +1061,9 @@ function pmCostoReceta(r, targetMass, _visited, _cache) {
     const units_r  = r.units || 1;
     const totalG   = addon.gPorUnidad * units_r;
     const ca       = pmCostoReceta(ref, totalG, _visited, _cache);
-    const label    = addon.label || (addon.tipo === 'cobertura' ? '🍫 ' : '🍯 ') + ref.name;
+    const label    = addon.label || pmIconoAddon(addon.tipo) + ref.name;
     addonCostTotal += ca.total;
-    addonMassTotal += totalG;
+    if (!pmSinPeso(addon)) addonMassTotal += totalG;
     lines.push({
       name: label, pct: 0, g: totalG,
       cost: ca.total, flour: false, isSub: false, isAddon: true,

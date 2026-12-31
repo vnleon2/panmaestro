@@ -170,7 +170,7 @@ function exHojas(nodos, via, out) {
 function _exMasaBase(r) {
   const base = pmCostoReceta(r);
   if (!base || !base.mass) return 0;
-  const addBase = (base.lines || []).filter(l => l.isAddon).reduce((a, l) => a + (l.g || 0), 0);
+  const addBase = (base.lines || []).filter(l => l.isAddon && !pmSinPeso(l)).reduce((a, l) => a + (l.g || 0), 0);
   return base.mass - addBase;
 }
 
@@ -178,7 +178,7 @@ function _exMasaBase(r) {
 function _exAddBase(r) {
   const base = pmCostoReceta(r);
   if (!base || !base.mass) return 0;
-  return (base.lines || []).filter(l => l.isAddon).reduce((a, l) => a + (l.g || 0), 0);
+  return (base.lines || []).filter(l => l.isAddon && !pmSinPeso(l)).reduce((a, l) => a + (l.g || 0), 0);
 }
 
 // Gramos que entran al horno por cada gramo terminado: la merma solo pesa sobre la parte de masa.
@@ -225,7 +225,8 @@ function _exCalcularBase(item, pesoU, unidades) {
   const gMezcla = masaBase * k;                           // masa a mezclar (sin los rellenos)
   const arbol = exProcesar(exExpandir(r), k, kAdd);
   const hojas = exHojas(arbol);
-  const gAddons = arbol.filter(nd => nd.tipo === 'addon').reduce((a, nd) => a + nd.g, 0);
+  const gAddons = arbol.filter(nd => nd.tipo === 'addon' && !pmSinPeso(nd)).reduce((a, nd) => a + nd.g, 0);
+  const gPintura = arbol.filter(nd => nd.tipo === 'addon' && pmSinPeso(nd)).reduce((a, nd) => a + nd.g, 0);
 
   // La hidratación es de la masa: los rellenos no cuentan
   let H = 0, Aagua = 0, Aaporte = 0;
@@ -264,7 +265,7 @@ function _exCalcularBase(item, pesoU, unidades) {
   (function rec(ns) { ns.forEach(nd => { if (nd.tipo === 'ino' && nd.supuesto) sinNumero.push(nd.n); if (nd.hijos) rec(nd.hijos); }); })(arbol);
 
   return {
-    r, item, gramos, gMezcla, merma, gAddons, unidades, pesoU, pesoDeReceta, arbol, filas, H,
+    r, item, gramos, gMezcla, merma, gAddons, gPintura, unidades, pesoU, pesoDeReceta, arbol, filas, H,
     Aagua, Aaporte, declarada, sinNumero,
     real: H > 0 ? (Aagua + Aaporte) / H * 100 : null,
     soloAgua: H > 0 ? Aagua / H * 100 : null,
@@ -314,8 +315,8 @@ function _exHojaHTML(d) {
     const nota = x.agua && x.agua.k === 'aporte' ? `(aporta ${_exF(x.g * x.agua.w)} g de agua)` : '';
     s += fila(x, nota);
   });
-  const totSum = d.gMezcla + (d.gAddons || 0);
-  s += `<tr class="tot"><td>${d.gAddons > 0 ? 'Total (masa + rellenos)' : 'Total masa'}</td><td class="n">${_exF(totSum)} g</td><td class="n">${_exP(totSum, d.H)}</td></tr>`;
+  const totSum = d.gMezcla + (d.gAddons || 0) + (d.gPintura || 0);
+  s += `<tr class="tot"><td>${d.gPintura > 0 ? 'Total ingredientes (incluye pintura)' : (d.gAddons > 0 ? 'Total (masa + rellenos)' : 'Total masa')}</td><td class="n">${_exF(totSum)} g</td><td class="n">${_exP(totSum, d.H)}</td></tr>`;
 
   // Tarjetas de hidratación
   const caja = (k, v, acento) => `<div class="ex-m${acento ? ' ac' : ''}"><div class="ex-k">${k}</div><div class="ex-v">${v}</div></div>`;
@@ -357,9 +358,10 @@ function _exHojaHTML(d) {
       ${_exFilasArbol(d.arbol.filter(nd => nd.tipo !== 'addon'), d.H, 0)}
       <tr class="tot"><td>Total masa${d.merma > 0 ? ' (a mezclar)' : ''}</td><td class="n">${_exF(d.gMezcla)} g</td><td class="n"></td></tr>
       ${d.merma > 0 ? `<tr><td colspan="3" class="ex-mu">Incluye merma ${_exF(d.merma)} % (${_exF(d.gMezcla + d.gAddons - d.gramos)} g sobre masa y rellenos): se carga al horno pero no se vende. Peso vendido: ${_exF(d.gramos)} g.</td></tr>` : ''}
-      ${d.gAddons > 0 ? `<tr class="grp"><td colspan="3">Rellenos y coberturas</td></tr>
+      ${d.gAddons + d.gPintura > 0 ? `<tr class="grp"><td colspan="3">Rellenos y coberturas</td></tr>
       ${_exFilasArbol(d.arbol.filter(nd => nd.tipo === 'addon'), d.H, 0)}
-      <tr class="tot"><td>Total (masa + rellenos)</td><td class="n">${_exF(d.gMezcla + d.gAddons)} g</td><td class="n"></td></tr>` : ''}
+      <tr class="tot"><td>Total (masa + rellenos)</td><td class="n">${_exF(d.gMezcla + d.gAddons)} g</td><td class="n"></td></tr>
+      ${d.gPintura > 0 ? `<tr><td colspan="3" class="ex-mu">La pintura (${_exF(d.gPintura)} g) se descarga del inventario y no suma al peso del pan.</td></tr>` : ''}` : ''}
     </tbody></table>
     <h3>2. SUMARIO TOTAL DE INGREDIENTES</h3>
     <table class="ex-t"><thead><tr><th>Ingrediente</th><th class="n">Gramos</th><th class="n">% panadero</th></tr></thead><tbody>${s}</tbody></table>

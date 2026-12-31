@@ -108,7 +108,7 @@ function recCard(r, _sharedCache) {
   // SESIÓN 11: mismos subtotales pero en peso (g), para mostrar junto al costo
   const pesoIng    = ingLines.reduce((s,l)=>s+(l.g||0),0);
   const pesoSubs   = subLines.reduce((s,l)=>s+(l.g||0),0);
-  const pesoAddons = addonLines.reduce((s,l)=>s+(l.g||0),0);
+  const pesoAddons = addonLines.filter(l=>!pmSinPeso(l)).reduce((s,l)=>s+(l.g||0),0);   // la pintura no pesa
   const merma      = r.merma || 0;
   // FIX: recCard() recalculaba costMatTotal desde cero con la fórmula
   // vieja — (ing+subs+addons)*(1+merma) — en vez de usar el valor ya
@@ -685,6 +685,7 @@ function mrAddAddon(data={}) {
         <select id="adn-tipo-${uid}" style="width:100%;font-size:12px;padding:6px 8px;background:var(--sf);border:1px solid var(--border);border-radius:8px;color:var(--cream)">
           <option value="relleno"${(data.tipo||'relleno')==='relleno'?' selected':''}>🍯 Relleno</option>
           <option value="cobertura"${data.tipo==='cobertura'?' selected':''}>🍫 Cobertura</option>
+          <option value="pintura"${data.tipo==='pintura'?' selected':''}>🥚 Pintura (no suma peso)</option>
           <option value="otro"${data.tipo==='otro'?' selected':''}>📦 Otro</option>
         </select>
       </div>

@@ -196,7 +196,7 @@ async function recetarioEscalar() {
       const iA   = pmAddonIng(addon);
       const gA   = addon.gPorUnidad * units;
       const cpgA = iA && iA.price && iA.qty ? iA.price / iA.qty : 0;
-      const lblA = addon.label || (addon.tipo==='cobertura'?'🍫 ':'🍯 ') + (iA?.nombre || addon.ingrediente);
+      const lblA = addon.label || pmIconoAddon(addon.tipo) + (iA?.nombre || addon.ingrediente);
       return { name: lblA, g: gA, cost: cpgA * gA,
                gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, isAddon: true };
     }
@@ -204,7 +204,7 @@ async function recetarioEscalar() {
     if (!ref || !addon.gPorUnidad) return null;
     const totalG  = addon.gPorUnidad * units;  // factor already in units
     const ca      = pmCostoReceta(ref, totalG);   // el relleno se pesa exacto, sin merma
-    const label   = addon.label || (addon.tipo==='cobertura'?'🍫 ':'🍯 ') + ref.name;
+    const label   = addon.label || pmIconoAddon(addon.tipo) + ref.name;
     return { name: label, g: totalG, cost: ca.total, recCode: ref.code,
              gPorUnidad: addon.gPorUnidad, tipo: addon.tipo, isAddon: true };
   }).filter(Boolean);
@@ -224,7 +224,7 @@ async function recetarioEscalar() {
   const costFinal = costTotal + costMOD2 + costGG2;
 
   const gMasa    = ingLines.reduce((s,l)=>s+l.g,0) + subLines.reduce((s,l)=>s+l.g,0);
-  const gAddons  = addonLines.reduce((s,l)=>s+l.g,0);
+  const gAddons  = addonLines.filter(l=>!pmSinPeso(l)).reduce((s,l)=>s+l.g,0);   // la pintura no pesa
   const pesoUnit = pesoBaseUd; // always the base unit weight
 
   // Snapshot para Ficha profesional (recetarioImprimirFicha) — mismos datos
