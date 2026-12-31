@@ -28,28 +28,106 @@ function pmToggleEstilo() {
 }
 document.addEventListener('DOMContentLoaded', pmAplicarEstilo);
 
+// Cada paso (módulo, ventana o sub-pantalla) es una entrada de _navStack y una del historial
+// con su profundidad {d}. La flecha ← y el «atrás» del teléfono deshacen UN paso a la vez.
+let _navBack = false;              // hay un history.back() propio en camino
+const _navCapas = new Map();       // ventana o sub-pantalla abierta → su entrada
+
 function navBotonAtras() {
   const b = document.getElementById('nav-atras');
-  if (b) b.style.display = _navStack.length ? 'flex' : 'none';
+  if (b) b.style.display = _navStack.some(e => !e.muerto) ? 'flex' : 'none';
+}
+function _navPush(entrada) {
+  _navStack.push(entrada);
+  try { history.pushState({ d: _navStack.length }, ''); } catch (e) { /* sin historial */ }
+  navBotonAtras();
+}
+function navNivel(volver) { _navPush({ tab: _navActual, volver }); }
+function _navAplicar(e) {
+  if (!e) return;
+  if (e.clave) _navCapas.delete(e.clave);
+  if (e.tab !== _navActual) showTab(e.tab, true);
+  if (e.volver) e.volver();
+  navBotonAtras();
+  navRevisarLuego();               // si no se cerró (canceló una confirmación), se vuelve a anotar
 }
 function navAtras() {
   if (!_navStack.length) return;
-  try { history.back(); } catch (e) { const prev = _navStack.pop(); if (prev) showTab(prev, true); }
+  try { history.back(); } catch (e) { _navAplicar(_navStack.pop()); }
 }
-window.addEventListener('popstate', e => {
-  const t = e.state && e.state.tab;
-  if (!t) { const prev = _navStack.pop(); if (prev) showTab(prev, true); return; }
-  if (t === _navActual) return;
-  const i = _navStack.lastIndexOf(t);
-  if (i >= 0) _navStack.length = i; else if (_navActual) _navStack.push(_navActual);
-  showTab(t, true);
+window.addEventListener('popstate', ev => {
+  _navBack = false;
+  const d = (ev.state && ev.state.d) || 0;
+  if (d >= _navStack.length) { navRevisarLuego(); return; }
+  const sacadas = _navStack.splice(d);
+  const viva = sacadas.reverse().find(e => !e.muerto);
+  if (viva) _navAplicar(viva); else navAtras();   // paso ya cerrado con su propio botón: se salta
+});
+
+// ── Ventanas y sub-pantallas: se detectan solas, sin tocar cada módulo ──
+const _NAV_VISTAS = ['cv-nueva', 'cv-gm', 'cv-maestro', 'cv-personal', 'cv-nombres', 'rec-vista', 'prem-vista', 'amas-vista', 'gmrec-vista', 'cstrp-detalle', 'cstun-vista'];
+const _NAV_CERRAR = /^([✕✖×]|([✕✖×‹←] ?)?(cerrar|cancelar|volver|lista|recetas)|[✕✖×])$/i;
+let _navClaves = 0, _navPend = null;
+
+function _navVisible(el) { return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+function _navAbiertas() {
+  const out = new Map();
+  _NAV_VISTAS.forEach(id => { const el = document.getElementById(id); if (el && _navVisible(el) && el.textContent.trim()) out.set(id, el); });
+  document.querySelectorAll('body > div, .modal-bg, #cli-precios-modal, #ing-picker-modal, #gm-modal, #cat-modal, .sim-modal').forEach(el => {
+    if (el.id === 'pm-login') return;
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' || cs.pointerEvents === 'none' || cs.opacity === '0' || !_navVisible(el)) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < window.innerWidth * .9 || r.height < window.innerHeight * .9) return;
+    if (!el.id && !el.dataset.navk) el.dataset.navk = 'capa' + (++_navClaves);
+    out.set(el.id || el.dataset.navk, el);
+  });
+  const nav = document.getElementById('nav');
+  if (nav && nav.classList.contains('open') && typeof pmMenuEsEscritorio === 'function' && !pmMenuEsEscritorio()) out.set('menu', nav);
+  return out;
+}
+// Cierra usando el propio botón de la ventana (✕, Cerrar, Cancelar, ‹ Lista) para respetar su lógica.
+function _navCerrarCapa(clave) {
+  const el = _navAbiertas().get(clave);
+  if (!el) return;
+  if (clave === 'menu') { pmCloseNav(); return; }
+  const btn = [...el.querySelectorAll('button, .modal-close, [data-cerrar]')].find(b => _NAV_CERRAR.test(b.textContent.trim()) && b.getClientRects().length);
+  if (btn) btn.click();
+  else if (el.classList.contains('open')) el.classList.remove('open');
+  else if (el.parentElement === document.body && !el.hasAttribute('data-fija')) el.remove();
+  else el.style.display = 'none';
+}
+function navRevisar() {
+  if (_navBack) { navRevisarLuego(); return; }
+  const abiertas = _navAbiertas();
+  const cerradas = [..._navCapas.keys()].filter(k => !abiertas.has(k));
+  const nuevas = [...abiertas.keys()].filter(k => !_navCapas.has(k));
+  cerradas.forEach(k => { _navCapas.get(k).muerto = true; _navCapas.delete(k); });
+  nuevas.forEach(k => {
+    const entrada = { tab: _navActual, clave: k, volver: () => _navCerrarCapa(k) };
+    _navCapas.set(k, entrada);
+    const tope = _navStack[_navStack.length - 1];
+    // Una ventana que reemplaza a otra en el mismo instante reutiliza su lugar.
+    if (tope && tope.muerto && tope.clave) _navStack[_navStack.length - 1] = entrada;
+    else _navPush(entrada);
+  });
+  // Cerrada con su propio botón y sin reemplazo: se retira su paso del historial.
+  let n = 0;
+  while (_navStack.length && _navStack[_navStack.length - 1].muerto && _navStack[_navStack.length - 1].clave) { _navStack.pop(); n++; }
+  if (n) { _navBack = true; try { history.go(-n); } catch (e) { _navBack = false; } setTimeout(() => { _navBack = false; }, 600); }
+  navBotonAtras();
+}
+function navRevisarLuego() {
+  clearTimeout(_navPend);
+  _navPend = setTimeout(navRevisar, 60);
+}
+document.addEventListener('DOMContentLoaded', () => {
+  new MutationObserver(navRevisarLuego).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
 });
 
 function showTab(id, desdeAtras) {
   if (!desdeAtras && _navActual && _navActual !== id) {
-    _navStack.push(_navActual);
-    if (_navStack.length > 40) _navStack.shift();
-    try { history.pushState({ tab: id }, ''); } catch (e) { /* sin historial: la flecha igual funciona */ }
+    _navPush({ tab: _navActual });
   }
   _navActual = id;
   navBotonAtras();

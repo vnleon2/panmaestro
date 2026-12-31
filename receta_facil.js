@@ -22,13 +22,17 @@ const _rfNomIng = l => (_sbResolveIng({ ingredientId: l.ingredientId, productNam
 async function rfAbrir() {
   cvMostrar('cv-facil');
   _rf.r = null; _rf.sel = null; _rf.sucio = false;
+  navNivel(_rfVolverLista);
   document.getElementById('cv-facil').innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando...</div>';
   if (pmDB.disponible() && !_sbRecCache) await _sbCosteoCargar();
   rfRender();
 }
-function rfSalir() {
-  if (_rf.sucio && !confirm('Hay cambios sin guardar. ¿Salir sin guardar?')) return;
-  _rf.sucio = false; cvMostrar('cv-lista'); recRender();
+function rfSalir() { navAtras(); }
+// Atrás desde la pantalla: vuelve a la lista de recetas.
+function _rfVolverLista() {
+  if (document.getElementById('cv-facil').style.display === 'none' && !_rf.sucio) { cvMostrar('cv-lista'); recRender(); return; }
+  if (_rf.sucio && !confirm('Hay cambios sin guardar. ¿Salir sin guardar?')) { navNivel(_rfVolverLista); return; }
+  _rf.sucio = false; _rf.sel = null; cvMostrar('cv-lista'); recRender();
 }
 
 // De la receta guardada al estado de la pantalla.
@@ -89,12 +93,16 @@ function rfAddVal(i, v) { _rf.r.adds[i].gPorUnidad = _rfNum(v); _rf.sucio = true
 function rfVer(k) { _rf.abiertos[k] = !_rf.abiertos[k]; rfRender(); }
 
 // ── Selector (ingredientes y subrecetas) ──
-function rfSel(modo, i, tipo) { _rf.sel = { modo, i, tipo }; rfRender(); window.scrollTo(0, 0); }
-function rfCerrar() { _rf.sel = null; rfRender(); }
+function rfSel(modo, i, tipo) {
+  if (!_rf.sel) navNivel(_rfCerrarSel);
+  _rf.sel = { modo, i, tipo }; rfRender(); window.scrollTo(0, 0);
+}
+function _rfCerrarSel() { _rf.sel = null; cvMostrar('cv-facil'); rfRender(); }
+function rfCerrar() { navAtras(); }
 function rfQuitar() {
   const s = _rf.sel, x = _rf.r;
   ({ ing: x.lines, sub: x.subs, add: x.adds })[s.modo].splice(s.i, 1);
-  _rf.sel = null; _rf.sucio = true; _rf.abiertos = {}; rfRender();
+  _rf.sucio = true; _rf.abiertos = {}; navAtras();
 }
 function _rfOpciones() {
   const s = _rf.sel;
@@ -125,7 +133,7 @@ function rfElegir(k) {
     if (o.recId) a.recId = o.recId; else { a.ingrediente = o.ing; if (o.ingredientId) a.ingredientId = o.ingredientId; }
     if (s.modo !== 'add') x.adds.push(a);
   }
-  _rf.sel = null; _rf.sucio = true; rfRender();
+  _rf.sucio = true; navAtras();
 }
 
 // ── Guardar: pasa por el formulario y el guardado de siempre ──
