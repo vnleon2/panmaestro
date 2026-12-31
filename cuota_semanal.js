@@ -119,20 +119,35 @@ function cqsRender() {
   const val = (c, u) => col ? (c.u ? u * c.col / c.u : 0) : u;
   const f = v => (col ? '₡' : '') + Math.round(v).toLocaleString('es-CR');
   const totSem = semanas.map((s, i) => _cqs.cli.reduce((a, c) => a + val(c, c.sem[i] || 0), 0));
-  const cuota = c => col ? c.col : c.u;
   const TD = 'padding:6px;border-bottom:1px solid #E2E8F0;font-size:12px';
   const FIJA = 'position:sticky;left:0;z-index:1;min-width:120px;';
   const TH = TD + ';font-size:10px;text-transform:uppercase;background:#f6c36b;color:#3b1d0d';
-  const filas = _cqs.cli.map(c => {
+  const semTh = semanas.map(s => `<th style="${TH};text-align:right">${s.txt}</th>`).join('');
+  const nombre = c => `<td style="${TD};${FIJA}background:#fbeedd;color:#3b1d0d"><b>${pmEsc(c.nombre)}</b></td>`;
+  const totalFila = (vals, total, extra) => `<tr style="background:#8a3b1c;color:#fff;font-weight:700"><td style="${TD};${FIJA}background:#8a3b1c">TOTAL</td>
+    ${vals.map(t => `<td style="${TD};text-align:right">${t}</td>`).join('')}<td style="${TD};text-align:right">${total}</td>${extra}</tr>`;
+  const tabla = (titulo, extraTh, filas) => `<div class="card" style="padding:0;overflow-x:auto"><table style="border-collapse:collapse;width:100%">
+    <thead><tr><th style="${TH};${FIJA}text-align:left;background:#f6c36b">${titulo}</th>${semTh}<th style="${TH};text-align:right">Total</th>${extraTh}</tr></thead>
+    <tbody>${filas}</tbody></table></div>`;
+
+  // Sección 1: editar (siempre en unidades).
+  const n = v => Math.round(v).toLocaleString('es-CR');
+  const editar = _cqs.cli.map(c => {
     const rep = c.sem.reduce((a, b) => a + b, 0), dif = rep - c.u;
-    return `<tr><td style="${TD};${FIJA}background:#fbeedd;color:#3b1d0d"><b>${pmEsc(c.nombre)}</b></td>
-      ${semanas.map((s, i) => `<td style="${TD};text-align:right">${col ? f(val(c, c.sem[i] || 0))
-        : `<input type="number" min="0" step="1" value="${c.sem[i] || 0}" onfocus="this.select()" onchange="cqsSet('${c.uid}',${i},this.value)" style="width:56px;text-align:right">`}</td>`).join('')}
-      <td style="${TD};text-align:right;font-weight:700">${f(cuota(c))}${dif ? `<br><span style="color:var(--red);font-size:10px">${dif > 0 ? 'sobran ' + dif : 'faltan ' + (-dif)} u</span>` : ''}</td>
-      <td style="${TD}"><input type="text" value="${pmEsc(c.entrega)}" onchange="cqsEntrega('${c.uid}',this.value)" style="width:96px"></td></tr>`;
-  }).join('');
-  const pie = `<tr style="background:#8a3b1c;color:#fff;font-weight:700"><td style="${TD};${FIJA}background:#8a3b1c">TOTAL</td>
-    ${totSem.map(t => `<td style="${TD};text-align:right">${f(t)}</td>`).join('')}<td style="${TD};text-align:right">${f(_cqs.cli.reduce((a, c) => a + cuota(c), 0))}</td><td style="${TD}"></td></tr>`;
+    return `<tr>${nombre(c)}
+      ${semanas.map((s, i) => `<td style="${TD};text-align:right;background:#fff4cc"><input type="number" min="0" step="1" value="${c.sem[i] || 0}" onfocus="this.select()" onchange="cqsSet('${c.uid}',${i},this.value)" style="width:56px;text-align:right"></td>`).join('')}
+      <td style="${TD};text-align:right;font-weight:700">${n(rep)}${dif ? `<br><span style="color:var(--red);font-size:10px">${dif > 0 ? 'sobran ' + dif : 'faltan ' + (-dif)} de ${n(c.u)}</span>` : ''}</td>
+      <td style="${TD}"><input type="text" value="${pmEsc(c.entrega)}" onchange="cqsEntrega('${c.uid}',this.value)" style="width:96px"></td>
+      <td style="${TD};text-align:right">₡${n(c.col / c.u)}</td></tr>`;
+  }).join('') + totalFila(semanas.map((s, i) => n(_cqs.cli.reduce((a, c) => a + (c.sem[i] || 0), 0))),
+    n(_cqs.cli.reduce((a, c) => a + c.sem.reduce((x, y) => x + y, 0), 0)), `<td style="${TD}"></td><td style="${TD}"></td>`);
+
+  // Sección 2: ver en unidades o colones.
+  const rep = c => c.sem.reduce((a, b) => a + b, 0);
+  const ver = _cqs.cli.map(c => `<tr>${nombre(c)}
+      ${semanas.map((s, i) => `<td style="${TD};text-align:right">${f(val(c, c.sem[i] || 0))}</td>`).join('')}
+      <td style="${TD};text-align:right;font-weight:700">${f(val(c, rep(c)))}</td></tr>`).join('')
+    + totalFila(totSem.map(f), f(_cqs.cli.reduce((a, c) => a + val(c, rep(c)), 0)), '');
 
   const maxCli = Math.max(1, ..._cqs.cli.map(c => val(c, c.sem.reduce((a, b) => a + b, 0))));
   const leyenda = semanas.map((s, i) => `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px"><i style="width:10px;height:10px;border-radius:2px;background:${_CQS_COL[i]}"></i>${s.txt}</span>`).join(' ');
@@ -145,10 +160,9 @@ function cqsRender() {
     <b>${f(t)}</b><div style="width:60%;max-width:56px;height:${Math.round(t / maxSem * 120)}px;background:${_CQS_COL[i]};border-radius:4px 4px 0 0"></div><span>${semanas[i].txt}</span></div>`).join('');
 
   root.innerHTML = cab + `
-    <div class="card" style="padding:0;overflow-x:auto"><table style="border-collapse:collapse;width:100%">
-      <thead><tr><th style="${TH};${FIJA}text-align:left;background:#f6c36b">Cliente</th>${semanas.map(s => `<th style="${TH};text-align:right">${s.txt}</th>`).join('')}<th style="${TH};text-align:right">Cuota</th><th style="${TH};text-align:left">Entrega</th></tr></thead>
-      <tbody>${filas}${pie}</tbody></table></div>
+    ${tabla('✏️ Cliente (unidades)', `<th style="${TH};text-align:left">Entrega</th><th style="${TH};text-align:right">₡ por unid.</th>`, editar)}
+    ${tabla('👀 Cliente (en ' + (col ? 'colones' : 'unidades') + ')', '', ver)}
     <div class="card"><div class="ctitle">Por cliente</div><div style="margin-bottom:8px;display:flex;gap:10px;flex-wrap:wrap">${leyenda}</div>${barras}</div>
     <div class="card"><div class="ctitle">Por semana</div><div style="display:flex;gap:6px;align-items:flex-end;height:165px">${columnas}</div></div>
-    <div style="font-size:11px;color:var(--cream2);margin:4px 2px">Cuota de ${pmEsc(_cqs.doc.numero)} (Estimación por cliente). Aquí solo se reparte por semana; la estimación no cambia. Se edita en vista Unidades. Colones a precio de lista actual.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin:4px 2px">Cuota de ${pmEsc(_cqs.doc.numero)} (Estimación por cliente). Aquí solo se reparte por semana; la estimación no cambia. Colones a precio de lista actual.</div>`;
 }
