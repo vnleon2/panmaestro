@@ -34,9 +34,23 @@ function navBotonAtras() {
 }
 function navAtras() {
   if (!_navStack.length) return;
-  try { history.back(); } catch (e) { const prev = _navStack.pop(); if (prev) showTab(prev, true); }
+  try { history.back(); } catch (e) { const prev = _navStack.pop(); if (prev && prev.volver) prev.volver(); else if (prev) showTab(prev, true); }
+}
+// Paso interno de una pantalla (ej. el selector de ingredientes): la flecha ← y el «atrás»
+// del teléfono deshacen ese paso antes de cambiar de módulo.
+function navNivel(volver) {
+  _navStack.push({ tab: _navActual, volver });
+  try { history.pushState({ tab: _navActual, nivel: true }, ''); } catch (e) { /* sin historial */ }
+  navBotonAtras();
 }
 window.addEventListener('popstate', e => {
+  const tope = _navStack[_navStack.length - 1];
+  if (tope && tope.volver) {
+    _navStack.pop();
+    if (tope.tab !== _navActual) showTab(tope.tab, true); else navBotonAtras();
+    tope.volver();
+    return;
+  }
   const t = e.state && e.state.tab;
   if (!t) { const prev = _navStack.pop(); if (prev) showTab(prev, true); return; }
   if (t === _navActual) return;
