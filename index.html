@@ -647,6 +647,7 @@
         <div class="pg-sub">Recetas con costeo automático desde ingredientes</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-gold btn-sm" onclick="rfAbrir()">📱 Ver / cargar fácil</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-maestro');cvMaestroRender()">📋 Maestro</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-nombres');crnInit()">✏️ Nombres</button>
         <button class="btn btn-out btn-sm" onclick="cvMostrar('cv-gm');gmRenderList()">🌾 Gluten Morgen</button>
@@ -689,6 +690,9 @@
     </div>
     <div id="rec-list"></div>
   </div>
+
+  <!-- VISTA: VER / CARGAR FÁCIL (receta_facil.js) -->
+  <div id="cv-facil" style="display:none"></div>
 
   <!-- VISTA: NUEVA / EDITAR RECETA -->
   <div id="cv-nueva" style="display:none">
@@ -3174,7 +3178,8 @@
 
 <script src="gastos.js?v=20261216g"></script>
 
-<script src="costeo.js?v=20261230q"></script>
+<script src="costeo.js?v=20261231a"></script>
+<script src="receta_facil.js?v=20261231a"></script>
 <script src="costeo_nombres.js?v=20261018a"></script>
 
 <script src="gluten_morgen.js?v=20261001c"></script>
