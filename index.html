@@ -233,6 +233,7 @@
         <button class="ntab" data-tab="pg-abc-ventas" onclick="showTab('pg-abc-ventas');pmCloseNav()">🔎 Consulta ABC de ventas (kg)</button>
         <div class="drop-h">Ventas</div>
         <button class="ntab" data-tab="pg-costos-budget" onclick="showTab('pg-costos-budget');pmCloseNav()">📈 Budget de ventas</button>
+        <button class="ntab" data-tab="pg-cuota-semanal" onclick="showTab('pg-cuota-semanal');pmCloseNav()">📅 Cuota semanal</button>
         <button class="ntab" data-tab="pg-reporte-ventas" onclick="showTab('pg-reporte-ventas');pmCloseNav()">📊 Reporte de ventas</button>
         <button class="ntab" data-tab="pg-portafolio-cli" onclick="showTab('pg-portafolio-cli');pmCloseNav()">👥 Portafolio de clientes</button>
         <button class="ntab" data-tab="pg-ventas-reales" onclick="showTab('pg-ventas-reales');pmCloseNav()">💰 Ventas reales</button>
@@ -1919,6 +1920,13 @@
   </div>
 </div>
 
+<!-- ═══ 📅 Cuota semanal (Mercadeo › Ventas) ═══ -->
+<div class="page" id="pg-cuota-semanal">
+  <div class="pg-title">📅 Cuota semanal</div>
+  <div class="pg-sub">La cuota del mes por cliente, repartida por semana y día de entrega, en unidades o colones</div>
+  <div id="cqs-root"></div>
+</div>
+
 <!-- ═══ 👥 Estimación por cliente (Mercadeo › Estrategia de venta) ═══ -->
 <div class="page" id="pg-estimacion-clientes">
   <div class="pg-title">👥 Estimación por cliente</div>
@@ -3240,6 +3248,7 @@
 <script src="mps_forecast_rev.js?v=20261211d"></script>
 <script src="estimacion_clientes.js?v=20261229a"></script>
 <script src="abc_ventas.js?v=20261211a"></script>
+<script src="cuota_semanal.js?v=20261231a"></script>
 <script src="mps_proyectado.js?v=20261201a"></script>
 <script src="ing_equipos.js?v=20261129a"></script>
 <script src="presupuesto_maestro.js?v=20261209a"></script>
@@ -3292,7 +3301,7 @@
 
 <script src="pedidos_reglas.js?v=20261224f"></script>
 <script src="logistica.js?v=20261224g"></script>
-<script src="pm_app.js?v=20261229a"></script>
+<script src="pm_app.js?v=20261231a"></script>
 <script src="pm_mobile.js?v=20261216a"></script>
 <script src="pm_menu.js?v=20261210b"></script>
 
