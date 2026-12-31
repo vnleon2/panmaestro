@@ -1,7 +1,8 @@
 // cuota_semanal.js — Mercadeo › Ventas › Cuota semanal (prefijo cqs)
 // Toma las unidades del mes de la Estimación por cliente (no las cambia) y las reparte por semana y día de entrega.
-// Colones = unidades × precio de lista actual de cada pan; por semana, al precio promedio del cliente en el mes.
-let _cqs = { mes: '', vista: 'u', doc: null, cli: [], filaId: null, sucio: false, error: '' };
+// Colones = unidades × precio de lista actual de cada pan.
+// El detalle por pan de cada semana sale de la mezcla de panes de cada cliente en la estimación.
+let _cqs = { mes: '', vista: 'u', doc: null, cli: [], filaId: null, sucio: false, error: '', ver: 'cli', orden: 'codigo', prod: {} };
 const _CQS_COL = ['#f2b84b', '#e08a3c', '#c2562d', '#8a3b1c', '#5c2410'];
 
 // Semanas de despacho (martes a sábado) cuyo martes cae en el mes.
@@ -28,6 +29,19 @@ function _cqsSugerido(c, semanas) {
   return _cqsRepartir(c.u, pesos);
 }
 
+// Panes por semana de un cliente: conserva las cantidades de la semana y la mezcla de panes de su estimación.
+function _cqsMezcla(c) {
+  const ids = Object.keys(c.panes), total = c.sem.reduce((a, b) => a + b, 0);
+  let rem = _cqsRepartir(total, ids.map(id => c.panes[id]));
+  const out = {}; ids.forEach(id => { out[id] = []; });
+  c.sem.forEach((q, i) => {
+    const a = i === c.sem.length - 1 ? rem : _cqsRepartir(q, rem);
+    ids.forEach((id, k) => { out[id][i] = a[k]; });
+    rem = rem.map((v, k) => v - a[k]);
+  });
+  return out;
+}
+
 async function cqsInit() {
   const root = document.getElementById('cqs-root');
   if (!root) return;
@@ -48,12 +62,24 @@ async function cqsInit() {
       return !d.anulada && i <= ym && ym <= fin;
     }) || null;
     if (_cqs.doc) {
-      const [lin, prods, guard] = await Promise.all([
+      const [lin, prods, guard, cats, rel] = await Promise.all([
         pmDB.get('est_cli_lin', { doc_id: _cqs.doc.id, mes: ym + '-01' }, 'cli,producto_id,unidades&limit=100000'),
-        pmDB.get('productos_terminados', {}, 'id,precio_full&limit=5000'),
-        pmDB.get('ventas_cuota_sem', { mes: ym + '-01' }, '*')
+        pmDB.get('productos_terminados', {}, 'id,codigo,nombre,peso_g,precio_full&limit=5000'),
+        pmDB.get('ventas_cuota_sem', { mes: ym + '-01' }, '*'),
+        pmDB.get('categorias', {}, '*&limit=1000'),
+        pmDB.get('producto_categoria', {}, 'producto_id,categoria_id&limit=10000')
       ]);
-      const precio = {}; (prods || []).forEach(p => { precio[p.id] = Number(p.precio_full) || 0; });
+      const precio = {}, cat = {}, deProd = {};
+      (cats || []).forEach(k => { cat[k.id] = k; });
+      (rel || []).forEach(r => { deProd[r.producto_id] = cat[r.categoria_id]; });
+      _cqs.prod = {};
+      (prods || []).forEach(p => {
+        precio[p.id] = Number(p.precio_full) || 0;
+        const k = deProd[p.id], peso = Number(p.peso_g);
+        _cqs.prod[p.id] = { codigo: p.codigo || '', precio: precio[p.id],
+          nombre: (p.nombre || '') + (peso && !new RegExp(peso + '\\s*g\\b', 'i').test(p.nombre) ? ' ' + peso + ' g' : ''),
+          cat: k ? k.nombre : 'Sin categoría', catOrden: k ? Number(k.orden) || 0 : 9999 };
+      });
       const fila = (guard || [])[0];
       _cqs.filaId = fila ? fila.id : null;
       const datos = (fila && fila.datos) || {}, semanas = _cqsSemanas(ym);
@@ -62,6 +88,7 @@ async function cqsInit() {
         const x = { uid: c.uid, nombre: c.nombre, canal: c.canal,
           u: ls.reduce((a, l) => a + Number(l.unidades), 0),
           col: ls.reduce((a, l) => a + Number(l.unidades) * (precio[l.producto_id] || 0), 0) };
+        x.panes = {}; ls.forEach(l => { x.panes[l.producto_id] = (x.panes[l.producto_id] || 0) + Number(l.unidades); });
         const g = datos[c.uid] || {};
         x.sem = Array.isArray(g.sem) && g.sem.length === semanas.length ? g.sem.slice() : _cqsSugerido(x, semanas);
         x.entrega = g.entrega != null ? g.entrega : (c.canal === 'comercial' ? 'Mar y Vie' : 'Jueves');
@@ -78,6 +105,8 @@ function cqsMes(v) {
   _cqs.mes = v; cqsInit();
 }
 function cqsVista(v) { _cqs.vista = v; cqsRender(); }
+function cqsVer(v) { _cqs.ver = v; cqsRender(); }
+function cqsOrden(v) { _cqs.orden = v; cqsRender(); }
 function cqsSet(uid, i, v) {
   const c = _cqs.cli.find(x => x.uid === uid); if (!c) return;
   const n = Math.max(0, Math.round(Number(String(v).replace(',', '.')) || 0));
@@ -116,9 +145,12 @@ function cqsRender() {
   if (_cqs.error) { root.innerHTML = cab + `<div class="card" style="border-color:#B45309">⚠️ ${pmEsc(_cqs.error)}</div>`; return; }
   if (!_cqs.doc || !_cqs.cli.length) { root.innerHTML = cab + '<div class="card">No hay Estimación por cliente con cantidades para este mes.</div>'; return; }
 
-  const val = (c, u) => col ? (c.u ? u * c.col / c.u : 0) : u;
+  const mez = {}; _cqs.cli.forEach(c => { mez[c.uid] = _cqsMezcla(c); });
+  const info = id => _cqs.prod[id] || { codigo: '', nombre: '(pan no encontrado)', precio: 0, cat: 'Sin categoría', catOrden: 9999 };
+  const val = (c, i) => col ? Object.keys(mez[c.uid]).reduce((a, id) => a + mez[c.uid][id][i] * info(id).precio, 0) : (c.sem[i] || 0);
+  const valCli = c => semanas.reduce((a, s, i) => a + val(c, i), 0);
   const f = v => (col ? '₡' : '') + Math.round(v).toLocaleString('es-CR');
-  const totSem = semanas.map((s, i) => _cqs.cli.reduce((a, c) => a + val(c, c.sem[i] || 0), 0));
+  const totSem = semanas.map((s, i) => _cqs.cli.reduce((a, c) => a + val(c, i), 0));
   const TD = 'padding:6px;border-bottom:1px solid #E2E8F0;font-size:12px';
   const FIJA = 'position:sticky;left:0;z-index:1;min-width:120px;';
   const TH = TD + ';font-size:10px;text-transform:uppercase;background:#f6c36b;color:#3b1d0d';
@@ -142,26 +174,56 @@ function cqsRender() {
   }).join('') + totalFila(semanas.map((s, i) => n(_cqs.cli.reduce((a, c) => a + (c.sem[i] || 0), 0))),
     n(_cqs.cli.reduce((a, c) => a + c.sem.reduce((x, y) => x + y, 0), 0)), `<td style="${TD}"></td><td style="${TD}"></td>`);
 
-  // Sección 2: ver en unidades o colones.
-  const rep = c => c.sem.reduce((a, b) => a + b, 0);
-  const ver = _cqs.cli.map(c => `<tr>${nombre(c)}
-      ${semanas.map((s, i) => `<td style="${TD};text-align:right">${f(val(c, c.sem[i] || 0))}</td>`).join('')}
-      <td style="${TD};text-align:right;font-weight:700">${f(val(c, rep(c)))}</td></tr>`).join('')
-    + totalFila(totSem.map(f), f(_cqs.cli.reduce((a, c) => a + val(c, rep(c)), 0)), '');
+  // Sección 2: ver por cliente (consolidado), por pan, o cliente con sus panes.
+  const num = v => `<td style="${TD};text-align:right">${v}</td>`;
+  const suma = a => a.reduce((x, y) => x + y, 0);
+  // Filas de panes: primero categoría de mercadeo; dentro, por código o por nombre.
+  const filasPan = porPan => {
+    const ids = Object.keys(porPan).filter(id => suma(porPan[id]) > 0).sort((x, y) => {
+      const p = info(x), q = info(y);
+      return p.catOrden - q.catOrden || p.cat.localeCompare(q.cat) || String(p[_cqs.orden]).localeCompare(String(q[_cqs.orden]), 'es', { numeric: true });
+    });
+    let cat = null;
+    return ids.map(id => {
+      const p = info(id), vals = porPan[id].map(u => col ? u * p.precio : u);
+      const titulo = p.cat === cat ? '' : `<tr><td colspan="${semanas.length + 2}" style="${TD};background:#fde3b0;color:#3b1d0d;font-weight:700">${pmEsc(p.cat)}</td></tr>`;
+      cat = p.cat;
+      return titulo + `<tr><td style="${TD};${FIJA}background:#fffaf2;color:#3b1d0d">${pmEsc(p.codigo)} ${pmEsc(p.nombre)}</td>${vals.map(v => num(f(v))).join('')}<td style="${TD};text-align:right;font-weight:700">${f(suma(vals))}</td></tr>`;
+    }).join('');
+  };
+  const filaCli = c => `<tr>${nombre(c)}${semanas.map((s, i) => num(f(val(c, i)))).join('')}<td style="${TD};text-align:right;font-weight:700">${f(valCli(c))}</td></tr>`;
+  let cuerpo;
+  if (_cqs.ver === 'pan') {
+    const tot = {};
+    _cqs.cli.forEach(c => Object.keys(mez[c.uid]).forEach(id => {
+      tot[id] = tot[id] || semanas.map(() => 0);
+      mez[c.uid][id].forEach((u, i) => { tot[id][i] += u; });
+    }));
+    cuerpo = filasPan(tot);
+  } else if (_cqs.ver === 'det') {
+    cuerpo = _cqs.cli.map(c => filaCli(c) + filasPan(mez[c.uid])).join('');
+  } else cuerpo = _cqs.cli.map(filaCli).join('');
+  const ver = cuerpo + totalFila(totSem.map(f), f(suma(totSem)), '');
+  const pill = (k, t) => `<button class="pill ${_cqs.ver === k ? 'on' : ''}" onclick="cqsVer('${k}')">${t}</button>`;
+  const selector = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0 6px">
+    <div class="pills" style="margin:0">${pill('cli', '👥 Por cliente')}${pill('pan', '🍞 Por pan')}${pill('det', '🔎 Cliente y pan')}</div>
+    ${_cqs.ver === 'cli' ? '' : `<label style="font-size:12px">Ordenar por <select onchange="cqsOrden(this.value)" style="width:auto"><option value="codigo" ${_cqs.orden === 'codigo' ? 'selected' : ''}>Código</option><option value="nombre" ${_cqs.orden === 'nombre' ? 'selected' : ''}>Nombre</option></select></label>`}
+  </div>`;
 
-  const maxCli = Math.max(1, ..._cqs.cli.map(c => val(c, c.sem.reduce((a, b) => a + b, 0))));
+  const maxCli = Math.max(1, ..._cqs.cli.map(c => valCli(c)));
   const leyenda = semanas.map((s, i) => `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px"><i style="width:10px;height:10px;border-radius:2px;background:${_CQS_COL[i]}"></i>${s.txt}</span>`).join(' ');
   const barras = _cqs.cli.map(c => `<div style="display:flex;align-items:center;gap:8px;margin:4px 0">
     <div style="width:120px;font-size:11px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pmEsc(c.nombre)}</div>
-    <div style="flex:1;display:flex;height:16px">${semanas.map((s, i) => `<div title="${s.txt}: ${f(val(c, c.sem[i] || 0))}" style="width:${val(c, c.sem[i] || 0) / maxCli * 100}%;background:${_CQS_COL[i]}"></div>`).join('')}</div>
-    <div style="min-width:62px;font-size:11px">${f(val(c, c.sem.reduce((a, b) => a + b, 0)))}</div></div>`).join('');
+    <div style="flex:1;display:flex;height:16px">${semanas.map((s, i) => `<div title="${s.txt}: ${f(val(c, i))}" style="width:${val(c, i) / maxCli * 100}%;background:${_CQS_COL[i]}"></div>`).join('')}</div>
+    <div style="min-width:62px;font-size:11px">${f(valCli(c))}</div></div>`).join('');
   const maxSem = Math.max(1, ...totSem);
   const columnas = totSem.map((t, i) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;font-size:11px">
     <b>${f(t)}</b><div style="width:60%;max-width:56px;height:${Math.round(t / maxSem * 120)}px;background:${_CQS_COL[i]};border-radius:4px 4px 0 0"></div><span>${semanas[i].txt}</span></div>`).join('');
 
   root.innerHTML = cab + `
     ${tabla('✏️ Cliente (unidades)', `<th style="${TH};text-align:left">Entrega</th><th style="${TH};text-align:right">₡ por unid.</th>`, editar)}
-    ${tabla('👀 Cliente (en ' + (col ? 'colones' : 'unidades') + ')', '', ver)}
+    ${selector}
+    ${tabla('👀 ' + (_cqs.ver === 'pan' ? 'Pan' : 'Cliente') + ' (en ' + (col ? 'colones' : 'unidades') + ')', '', ver)}
     <div class="card"><div class="ctitle">Por cliente</div><div style="margin-bottom:8px;display:flex;gap:10px;flex-wrap:wrap">${leyenda}</div>${barras}</div>
     <div class="card"><div class="ctitle">Por semana</div><div style="display:flex;gap:6px;align-items:flex-end;height:165px">${columnas}</div></div>
     <div style="font-size:11px;color:var(--cream2);margin:4px 2px">Cuota de ${pmEsc(_cqs.doc.numero)} (Estimación por cliente). Aquí solo se reparte por semana; la estimación no cambia. Colones a precio de lista actual.</div>`;
