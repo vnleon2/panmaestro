@@ -214,7 +214,7 @@ async function amasRender() {
   const minPorBatch   = pasos.reduce((s, p) => s + (p.minutos || 0), 0);
   const minTotalTodos = minPorBatch * batches.n;
 
-  const CAT  = { pan: '🍞', pan_mm: '🌾', galleta: '🍪', masa: '🫧', otro: '📦' };
+  const CAT  = { pan: '🍞', pan_mm: '🌾', galleta: '🍪', masa: '🫧', relleno: '🍯', cobertura: '🍫', otro: '📦' };
   const icon = CAT[r.cat || 'otro'] || '📦';
 
   function pill(texto, bg, color) {

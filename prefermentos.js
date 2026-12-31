@@ -194,7 +194,7 @@ function premRender() {
     <td style="padding:8px 10px;text-align:right;font-family:'DM Mono',monospace;color:var(--gold2)">${restoCostoG > 0 ? pmMoney(Math.round(restoCostoG)) : '—'}</td>
   </tr>`;
 
-  const CAT  = { pan: '🍞', pan_mm: '🌾', galleta: '🍪', masa: '🫧', otro: '📦' };
+  const CAT  = { pan: '🍞', pan_mm: '🌾', galleta: '🍪', masa: '🫧', relleno: '🍯', cobertura: '🍫', otro: '📦' };
   const icon = CAT[r.cat || 'otro'] || '📦';
 
   document.getElementById('prem-vista-content').innerHTML = `

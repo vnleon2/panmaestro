@@ -90,7 +90,7 @@ function recRender() {
   el.innerHTML = list.map(r => recCard(r, _sharedCache)).join('');
 }
 
-const CAT_ICON = {pan:'🍞',pan_mm:'🌾',galleta:'🍪',masa:'🫧',otro:'📦'};
+const CAT_ICON = {pan:'🍞',pan_mm:'🌾',galleta:'🍪',masa:'🫧',relleno:'🍯',cobertura:'🍫',otro:'📦'};
 
 function recCard(r, _sharedCache) {
   const c = pmCostoReceta(r, undefined, undefined, _sharedCache);
@@ -1600,7 +1600,7 @@ function cvMaestroRender() {
   // el costo de la misma sub-receta/relleno una y otra vez por cada fila
   const _sharedCache = new Map();
 
-  const CAT_ICON = {pan:'🍞', pan_mm:'🌾', galleta:'🍪', masa:'🫧', otro:'📦'};
+  const CAT_ICON = {pan:'🍞', pan_mm:'🌾', galleta:'🍪', masa:'🫧', relleno:'🍯',cobertura:'🍫',otro:'📦'};
 
   const rows = list.map(r => {
     const c = pmCostoReceta(r, undefined, undefined, _sharedCache);
