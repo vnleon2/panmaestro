@@ -53,7 +53,7 @@ function recetarioFiltrar() {
 
   el.innerHTML = list.map(r => {
     const c = pmCostoReceta(r, undefined, undefined, _recetarioSharedCache);
-    const CAT = {pan:'🍞',pan_mm:'🌾',galleta:'🍪',masa:'🫧',otro:'📦'};
+    const CAT = {pan:'🍞',pan_mm:'🌾',galleta:'🍪',masa:'🫧',relleno:'🍯',cobertura:'🍫',otro:'📦'};
     const icon = CAT[r.cat||'otro']||'📦';
     const active = _recetarioActual === r.id;
     return `<button onclick="recetarioSeleccionar('${r.id}')"
@@ -182,7 +182,7 @@ async function recetarioEscalar() {
 
   // Escalar: pmCostoReceta a masaTotal
   const c    = pmCostoReceta(r, masaTotal);
-  const CAT  = {pan:'🍞', pan_mm:'🌾', galleta:'🍪', masa:'🫧', otro:'📦'};
+  const CAT  = {pan:'🍞', pan_mm:'🌾', galleta:'🍪', masa:'🫧', relleno:'🍯',cobertura:'🍫',otro:'📦'};
   const icon = CAT[r.cat||'otro']||'📦';
 
   // Separate line types
@@ -454,6 +454,9 @@ function _recetarioGenerarProcedimiento(r, hayRelleno) {
     pasos.push('Mezclar todos los ingredientes hasta obtener una masa homogénea.');
     pasos.push('Dejar reposar según la técnica correspondiente a esta masa base.');
     pasos.push('Utilizar como base o sub-receta dentro del proceso final del producto.');
+  } else if (cat === 'relleno' || cat === 'cobertura') {
+    pasos.push('Mezclar todos los ingredientes según la técnica correspondiente.');
+    pasos.push(cat === 'relleno' ? 'Reservar y usar como relleno del producto final.' : 'Reservar y usar como cobertura del producto final.');
   } else {
     pasos.push('Mezclar todos los ingredientes según la técnica correspondiente al producto.');
     pasos.push('Formar o porcionar según el peso por unidad indicado.');
