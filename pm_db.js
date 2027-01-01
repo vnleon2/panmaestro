@@ -114,6 +114,9 @@ const pmDB = (() => {
 
   async function _fetch(path, opts = {}) {
     const method = (opts.method || 'GET').toUpperCase();
+    // Toda escritura deja su marca (al salir; se intente o no con éxito): quien guarde un cálculo sabe que quedó viejo.
+    // (ventas_reales_matriz es una consulta que viaja por POST: no cuenta como escritura).
+    if (method !== 'GET' && !path.startsWith('rpc/ventas_reales_matriz')) window.pmUltimaEscritura = Date.now();
     let lastErr;
     for (let intento = 0; intento <= MAX_REINTENTOS; intento++) {
       try {
