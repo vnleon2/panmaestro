@@ -151,13 +151,13 @@ const ET_CSS = `
     .label{width:7cm;height:4cm;border:2px solid #000;padding:0.3cm;display:flex;flex-direction:column;justify-content:space-between;background:#fff;page-break-after:always}
     .label:last-child{page-break-after:auto}
     .nombre{font-size:22px;font-weight:600;line-height:1.15}
-    .fila{display:flex;gap:0.25cm;align-items:center}
-    .campo{border:1px solid #000;border-radius:4px;padding:0.12cm 0.25cm;flex:1}
+    .fila{display:flex;gap:0.15cm;align-items:center}
+    .campo{border:1px solid #000;border-radius:4px;padding:0.12cm 0.15cm;flex:1}
     .campo .k{font-size:9px;color:#555}
     .campo .v{font-size:15px;font-weight:600;white-space:nowrap}
     .lote{font-size:11px;font-weight:700;text-align:center}
     .contacto{font-size:7.5px;color:#333;text-align:center;white-space:nowrap}
-    .mm{border:2px solid #000;border-radius:20px;padding:0.1cm 0.3cm;font-size:11px;font-weight:700;text-align:center;white-space:nowrap}
+    .mm{border:2px solid #000;border-radius:20px;padding:0.1cm 0.15cm;font-size:9px;font-weight:700;text-align:center;white-space:nowrap}
     @page{size:7cm 4cm;margin:0}
   `;
 
