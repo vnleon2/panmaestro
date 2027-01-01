@@ -154,7 +154,7 @@ const ET_CSS = `
     .fila{display:flex;gap:0.25cm;align-items:center}
     .campo{border:1px solid #000;border-radius:4px;padding:0.12cm 0.25cm;flex:1}
     .campo .k{font-size:9px;color:#555}
-    .campo .v{font-size:15px;font-weight:600}
+    .campo .v{font-size:15px;font-weight:600;white-space:nowrap}
     .lote{font-size:11px;font-weight:700;text-align:center}
     .contacto{font-size:7.5px;color:#333;text-align:center;white-space:nowrap}
     .mm{border:2px solid #000;border-radius:20px;padding:0.1cm 0.3cm;font-size:11px;font-weight:700;text-align:center;white-space:nowrap}
