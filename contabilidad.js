@@ -595,8 +595,21 @@ async function contDevengar() {
 // Una sola carga a la vez: si dos pantallas la piden juntas, comparten la misma (antes cada una empujaba sus asientos al mismo arreglo y salían duplicados/triplicados)
 let _contBalP = null;
 function contCargarBal() {
-  if (!_contBalP) _contBalP = _contCargarBalReal().finally(() => { _contBalP = null; });
+  if (!_contBalP) _contBalP = _contSinRepetir(_contCargarBalReal).finally(() => { _contBalP = null; });
   return _contBalP;
+}
+// Mientras dura la carga, una consulta idéntica se pide una sola vez (cada quien recibe su copia). Cualquier escritura vacía lo guardado; al terminar se descarta todo.
+async function _contSinRepetir(fn) {
+  const orig = {}, memo = new Map(), get = pmDB.get;
+  const escrituras = ['insert', 'update', 'updateWhere', 'upsert', 'softDelete', 'hardDelete', 'hardDeleteMany', 'rpc'].filter(k => typeof pmDB[k] === 'function');
+  escrituras.forEach(k => { orig[k] = pmDB[k]; pmDB[k] = (...a) => { memo.clear(); return orig[k](...a); }; });
+  pmDB.get = (...a) => {
+    const k = JSON.stringify(a);
+    if (!memo.has(k)) { const p = get(...a); memo.set(k, p); p.catch(() => memo.delete(k)); }
+    return memo.get(k).then(r => structuredClone(r));
+  };
+  try { return await fn(); }
+  finally { pmDB.get = get; Object.assign(pmDB, orig); }
 }
 async function _contCargarBalReal() {
   if (typeof cajCargarTodo === 'function') { const r = await cajCargarTodo(); _cont.movs = r.movs.concat(r.aplic); } else _cont.movs = [];
