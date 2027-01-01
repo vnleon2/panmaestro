@@ -1001,10 +1001,9 @@ function _repComPagina(p, esFactura) {
 
 async function repComImprimir(peds, tipo) {
   // peds puede ser array de objetos o IDs — normalizar
-  const lista = Array.isArray(peds) ? peds : [];
-  if (!lista.length) { pmToast('No hay pedidos para imprimir', 'err'); return; }
-
   const esFactura = tipo === 'factura';
+  const lista = (Array.isArray(peds) ? peds : []).filter(p => !(esFactura && pmEsRegalo('com', p)));   // los regalos no se facturan
+  if (!lista.length) { pmToast(esFactura ? 'No hay pedidos para facturar (los regalos en ₡0 no llevan factura)' : 'No hay pedidos para imprimir', 'err'); return; }
 
   // Si es factura, asignar correlativo único por pedido (solo una vez).
   // El número se persiste también en Supabase (columna numero_factura de
@@ -1285,7 +1284,7 @@ async function repFxcImprimir() {
     for (const i of [...porPed.keys()].sort((a, b) => a - b)) {
       const p = peds[i], o = porPed.get(i);
       if (!p) continue;
-      if (o.fac) {
+      if (o.fac && !pmEsRegalo('com', p)) {
         if (!p.numFac || !p.numCtrl) await _emAsegurarFactura(p, 'com');
         paginas += _repComPagina(p, true);
       }

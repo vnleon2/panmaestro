@@ -242,12 +242,16 @@ function pvEmiteFactura(st) {
   return (typeof pvEsVenta === 'function') ? pvEsVenta(s) : (s.includes('entregado') || s.includes('pagado') || s.includes('recepción'));
 }
 
+// Un regalo (pedido con productos y total ₡0) no lleva factura; la nota de entrega sí.
+function pmEsRegalo(kind, p) { return !!p && !p.numFac && (p.lineas || []).length > 0 && pmTotalBrutoDe(kind, p) <= 0; }
+
 // Asigna número de factura y de control (una sola vez por pedido) y los guarda.
 async function _emAsegurarFactura(p, kind) {
   kind = kind || _em.kind;
   const c = _FAC_CFG[kind];
   if (!c) return false;
   if (p.numFac && p.numCtrl) return true;
+  if (pmEsRegalo(kind, p)) { pmToast('Es un regalo en ₡0: no lleva factura (usa la nota de entrega)', 'info', 5000); return false; }
   if (!pmDB.disponible() || !p._sbId) {
     if (p.numFac) return true; // ya numerada antes (sin control): se imprime como está
     pmToast('Sin conexión o pedido sin guardar: no se puede asignar el número de factura. Probá de nuevo con internet.', 'err'); return false;
@@ -277,7 +281,7 @@ async function _emAsegurarFactura(p, kind) {
 
 // Emisión automática al pasar el pedido a un estado de venta (se llama desde los cambios de estado).
 async function pmFacturarAlEstado(kind, p, st) {
-  if (!p || !pvEmiteFactura(st) || p.numFac && p.numCtrl) return;
+  if (!p || !pvEmiteFactura(st) || p.numFac && p.numCtrl || pmEsRegalo(kind, p)) return;
   if (!p._sbId && p._sbCreatePromise) await p._sbCreatePromise.catch(() => {});
   if (await _emAsegurarFactura(p, kind)) pmToast('🧾 Factura ' + p.numFac + (p.numCtrl ? ' · control ' + p.numCtrl : ''), 'ok');
 }
