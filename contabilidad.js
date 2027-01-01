@@ -20,6 +20,7 @@ async function contInit(vista) {
   if (!pmDB.disponible()) { pmToast('Sin conexión Supabase', 'err'); return; }
   const hoy = pmHoy();
   if (!_cont.desde) { _cont.desde = hoy.slice(0, 8) + '01'; _cont.hasta = hoy; }
+  if (_cont.vista === 'bal' && contVigente()) { contRender(); return; }
   root.innerHTML = '<div class="ph"><span class="ph-icon">⏳</span>Cargando…</div>';
   try {
     _cont.cuentas = (await pmDB.get('cont_cuentas')) || [];
@@ -393,7 +394,8 @@ function contRenderBal() {
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
   const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button><button class="pill ${_cont.ver === 'cie' ? 'on' : ''}" onclick="contSet('ver','cie')">🔒 Cierres de mes</button><button class="pill ${_cont.ver === 'cxc' ? 'on' : ''}" onclick="contSet('ver','cxc')">🧾 Cuentas por cobrar</button><button class="pill ${_cont.ver === 'raz' ? 'on' : ''}" onclick="contSet('ver','raz')">📐 Razones e índices</button></div>`;
-  const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div><div class="col"><label>Período rápido</label><div><button class="btn btn-sm btn-out" onclick="contPeriodo('mes')">Mes</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ytd')">Año a la fecha</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('todo')">Acumulado</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ant')">Año anterior</button></div></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
+  const hora = _cont.calc ? new Date(_cont.calc.t0).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const filtros = `<div class="noprint" style="display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-bottom:8px;font-size:12px"><span>Datos leídos a las <b>${hora}</b></span><button class="btn btn-sm btn-out" onclick="contActualizar()">🔄 Actualizar</button></div><div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div><div class="col"><label>Período rápido</label><div><button class="btn btn-sm btn-out" onclick="contPeriodo('mes')">Mes</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ytd')">Año a la fecha</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('todo')">Acumulado</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ant')">Año anterior</button></div></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
   if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
   else if (_cont.ver === 'aux') cuerpo = contHtmlAux(asi, nombre);
@@ -595,9 +597,21 @@ async function contDevengar() {
 // Una sola carga a la vez: si dos pantallas la piden juntas, comparten la misma (antes cada una empujaba sus asientos al mismo arreglo y salían duplicados/triplicados)
 let _contBalP = null;
 function contCargarBal() {
-  if (!_contBalP) _contBalP = _contSinRepetir(_contCargarBalReal).finally(() => { _contBalP = null; });
+  if (!_contBalP) {
+    const t0 = Date.now(), dia = pmHoy(); _cont.calc = null;
+    _contBalP = _contSinRepetir(_contCargarBalReal).then(r => { _cont.calc = { t0, dia }; return r; }).finally(() => { _contBalP = null; });
+  }
   return _contBalP;
 }
+// El cálculo se guarda mientras la app está abierta. Queda viejo si: se guardó/cambió algo, la app estuvo en segundo plano, cambió el día o se pide «Actualizar».
+let _contOculta = 0;
+function contVigente() { const c = _cont.calc; return !!c && c.dia === pmHoy() && c.t0 > (window.pmUltimaEscritura || 0) && c.t0 > _contOculta && (_cont.cuentas || []).length > 0; }
+function contActualizar() { _cont.calc = null; contInit(_cont.vista); }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _contOculta = Date.now(); return; }
+  const pg = document.getElementById('pg-cont-bal');
+  if (pg && pg.classList.contains('on') && _cont.vista === 'bal' && !contVigente()) contInit('bal');
+});
 // Mientras dura la carga, una consulta idéntica se pide una sola vez (cada quien recibe su copia). Cualquier escritura vacía lo guardado; al terminar se descarta todo.
 async function _contSinRepetir(fn) {
   const orig = {}, memo = new Map(), get = pmDB.get;
