@@ -128,8 +128,9 @@ async function contCargarIva() {
   // Control de facturación: pedidos que ya son venta (entregado / colocado en recepción / pagado) y no tienen factura.
   // Solo cuenta desde que arrancó la numeración (17 dic 2026): lo anterior no se toca.
   try {
-    const ps = (await pmDB.get('pedidos', {}, 'id,numero_pedido,status,numero_factura,anulado,created_at')) || [];
-    _cont.sinFactura = ps.filter(p => !p.anulado && !p.numero_factura && String(p.created_at || '').slice(0, 10) >= '2026-12-17' && typeof pvEmiteFactura === 'function' && pvEmiteFactura(p.status)).map(p => p.numero_pedido || p.id);
+    const ps = (await pmDB.get('pedidos', {}, 'id,numero_pedido,status,numero_factura,anulado,created_at,total,envio_monto')) || [];
+    _cont.sinFactura = ps.filter(p => !p.anulado && !p.numero_factura && (Number(p.total) || 0) + (Number(p.envio_monto) || 0) > 0 &&   // los regalos en ₡0 no llevan factura
+       String(p.created_at || '').slice(0, 10) >= '2026-12-17' && typeof pvEmiteFactura === 'function' && pvEmiteFactura(p.status)).map(p => p.numero_pedido || p.id);
   } catch (e) { _cont.sinFactura = null; }
 }
 
@@ -613,7 +614,7 @@ async function _contCargarBalReal() {
 //   OP terminada → Debe 1303 Producto terminado / Haber 1302 (costo estándar de materiales de la OP); la diferencia contra lo consumido va a 5104
 //                  + conversión estándar (módulo Costos): Debe 1303 / Haber 5115 MOD aplicada y 5116 CIF aplicada (unidades × estándar por pieza)
 //   MOD y CIF reales: sueldo → 5105 · servicios → 5106 · depreciación mensual → 5109 (contra 1590). La diferencia real − aplicada queda en 5105/5106/5109
-//   pedido entregado → Debe 5103 (materiales) + 5108 (conversión estándar) / Haber 1303, a la cantidad REAL vendida; donación → 6103 (+ 5108 la conversión)
+//   pedido entregado → Debe 5103 (materiales) + 5108 (conversión estándar) / Haber 1303, a la cantidad REAL vendida; donación → 6103 el costo completo (hasta 2026 la conversión iba a 5108; ese año ya está cerrado)
 //   ajuste ± → 5117 (toma de inventario físico) o 5104 (variación de uso) / devolución a proveedor → 5107, contra 1301
 //   COSTO DE VENTAS (estado de resultados) = 5103 + 5108 + todas las variaciones (5104, 5107, 5117, 5118, 5119 y el neto de 5105/5106/5109 − aplicado 5115/5116)
 // Cuenta de variación de la toma de inventario físico (sobrantes y faltantes, materiales y producto terminado). Si se cambia, agregarla también a CONT_CV_VARIACIONES y a los grupos de contVariacionesER.
@@ -703,7 +704,7 @@ function contInvAsientos(d, arranque) {
     if (cv > 0) out.push({ f, tipo: 'directo', det: 'Costo de ventas (materiales)' + det, debe: '5103', haber: '1303', monto: R(cv) });
     if (kv > 0) out.push({ f, tipo: 'directo', det: 'Costo de ventas (conversión estándar)' + det, debe: '5108', haber: '1303', monto: R(kv) });
     if (cd > 0) out.push({ f, tipo: 'directo', det: 'Donación' + det, debe: '6103', haber: '1303', monto: R(cd) });
-    if (kd > 0) out.push({ f, tipo: 'directo', det: 'Donación · conversión estándar' + det, debe: '5108', haber: '1303', monto: R(kd) });
+    if (kd > 0) out.push({ f, tipo: 'directo', det: 'Donación · conversión estándar' + det, debe: f >= '2027-01-01' ? '6103' : '5108', haber: '1303', monto: R(kd) });
   });
   // Producto devuelto: regresa a la bodega al costo estándar del día en que se vendió (rebaja el costo de ventas)
   const lineaPor = {}; (d.lins || []).forEach(l => { lineaPor[String(l.id)] = l; });
