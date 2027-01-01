@@ -93,12 +93,27 @@ function etSeleccionar(idx) {
   if (!etActual) return;
   document.getElementById('et-peso').value   = etActual.peso_g ?? '';
   document.getElementById('et-precio').value = etActual.precio_full ?? '';
+  document.getElementById('et-lote-num').value = '';
   etActualizarPreview();
+  etLoteDeOp(etActual);
   document.getElementById('et-btn-imprimir').disabled = false;
   document.getElementById('et-btn-imprimir-sp').disabled = false;
 }
 
+// Propone el lote de la última orden de producción (no anulada) del producto elegido.
+async function etLoteDeOp(p) {
+  if (!p || !pmDB.disponible() || typeof opgLote !== 'function') return;
+  try {
+    const ops = (await pmDB.get('op_ordenes', { producto_cod: p.codigo }, 'id,numero,created_at,estado')) || [];
+    const ult = ops.filter(o => o.estado !== 'anulada').sort((a, b) => String(b.numero).localeCompare(String(a.numero)))[0];
+    const campo = document.getElementById('et-lote-num');
+    if (ult && etActual === p && !campo.value) { campo.value = opgLote(ult); etActualizarPreview(); }
+  } catch (e) { console.warn('[etiquetas] lote', e.message); }
+}
+
 function etActualizarPreview() {
+  const lote = document.getElementById('et-lote-num').value.trim();
+  document.getElementById('et-p-lote').textContent = lote ? 'Lote: ' + lote : '';
   const ctc = document.getElementById('et-p-contacto');
   if (ctc) ctc.textContent = etContactoTexto();
   const nombre = etActual ? pmNombreSinPeso(etActual.nombre) : '—';
@@ -140,13 +155,14 @@ const ET_CSS = `
     .campo{border:1px solid #000;border-radius:4px;padding:0.12cm 0.25cm;flex:1}
     .campo .k{font-size:9px;color:#555}
     .campo .v{font-size:15px;font-weight:600}
+    .lote{font-size:11px;font-weight:700;text-align:center}
     .contacto{font-size:7.5px;color:#333;text-align:center;white-space:nowrap}
     .mm{border:2px solid #000;border-radius:20px;padding:0.1cm 0.3cm;font-size:11px;font-weight:700;text-align:center;white-space:nowrap}
     @page{size:7cm 4cm;margin:0}
   `;
 
 // sinPrecio=true: misma etiqueta 7×4 pero sin el campo de precio (el peso ocupa todo el ancho).
-function etEtiquetaHtml(p, pesoVal, precioVal, sinPrecio) {
+function etEtiquetaHtml(p, pesoVal, precioVal, sinPrecio, lote) {
   const peso   = pesoVal ? `${pesoVal} g` : '';
   const precio = precioVal ? `₡${Number(precioVal).toLocaleString('es-CR')}` : '';
   const esMM   = !!p.es_masa_madre;
@@ -158,6 +174,7 @@ function etEtiquetaHtml(p, pesoVal, precioVal, sinPrecio) {
         ${sinPrecio ? '' : `<div class="campo"><div class="k">precio</div><div class="v">${precio}</div></div>`}
         ${esMM ? '<div class="mm">MASA MADRE</div>' : ''}
       </div>
+      ${lote ? `<div class="lote">Lote: ${pmEsc(lote)}</div>` : ''}
       <div class="contacto">${pmEsc(etContactoTexto())}</div>
     </div>`;
 }
@@ -168,7 +185,7 @@ function etImprimir(sinPrecio) {
   const pesoVal   = document.getElementById('et-peso').value;
   const precioVal = document.getElementById('et-precio').value;
 
-  const unaEtiqueta = etEtiquetaHtml(etActual, pesoVal, precioVal, sinPrecio === true);
+  const unaEtiqueta = etEtiquetaHtml(etActual, pesoVal, precioVal, sinPrecio === true, document.getElementById('et-lote-num').value.trim());
 
   const win = window.open('', '_blank');
   win.document.write(`<!DOCTYPE html><html><head>

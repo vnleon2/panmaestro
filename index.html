@@ -1661,6 +1661,10 @@
         </div>
       </div>
       <div class="col" style="margin-bottom:10px">
+        <label>Lote (de la última OP; se puede cambiar o borrar)</label>
+        <input type="text" id="et-lote-num" oninput="etActualizarPreview()">
+      </div>
+      <div class="col" style="margin-bottom:10px">
         <label>Cantidad de etiquetas</label>
         <input type="number" id="et-cantidad" value="1" min="1" step="1">
       </div>
@@ -1677,6 +1681,7 @@
           <div class="et-campo"><div class="et-k">peso</div><div class="et-v" id="et-p-peso">—</div></div>
           <div class="et-campo"><div class="et-k">precio</div><div class="et-v" id="et-p-precio">—</div></div>
         </div>
+        <div id="et-p-lote" style="text-align:center;font-weight:700;font-size:12px"></div>
         <div class="et-contacto" id="et-p-contacto"></div>
       </div>
     </div>
@@ -3199,7 +3204,7 @@
 <script src="catalogo.js?v=20261026b"></script>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="etiquetas.js?v=20261119b"></script>
+<script src="etiquetas.js?v=20261231a"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="etiquetas_hoja.js?v=20261115a"></script>
 <script src="etiquetas_lote.js?v=20261119a"></script>
@@ -3286,7 +3291,7 @@
 <script src="precio_venta.js?v=20261223b"></script>
 <script src="precio_venta_std.js?v=20261215d"></script>
 <script src="explosion.js?v=20261230p"></script>
-<script src="ordenes_prod.js?v=20261230p"></script>
+<script src="ordenes_prod.js?v=20261231a"></script>
 <script src="hoja_panadero.js?v=20261230p"></script>
 <script src="hoja_ligar.js?v=20261229a"></script>
 <script src="hoja_control.js?v=20261229b"></script>
