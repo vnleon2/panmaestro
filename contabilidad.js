@@ -698,7 +698,7 @@ function contInvAsientos(d, arranque) {
   const pedPor = {}; (d.peds || []).forEach(p => { pedPor[p.id] = p; });
   const devolver = (lid, uds, f, det) => {
     const l = lineaPor[String(lid)], pr = l && prod[l.producto_id], p = l && pedPor[l.pedido_id];
-    if (!pr || !p || !(uds > 0) || f < arranque || l.donacion) return;
+    if (!pr || !p || p.anulado || !(uds > 0) || f < arranque || l.donacion) return;
     const fv = String(p.fecha_entrega || p.fecha || '').slice(0, 10), v = costoUn(pr.codigo, fv) * uds, k = costoUn(pr.codigo, fv, 'k') * uds;
     if (v > 0) out.push({ f, tipo: 'directo', det: 'Devolución (materiales) ' + det, debe: '1303', haber: '5103', monto: R(v) });
     if (k > 0) out.push({ f, tipo: 'directo', det: 'Devolución (conversión estándar) ' + det, debe: '1303', haber: '5108', monto: R(k) });

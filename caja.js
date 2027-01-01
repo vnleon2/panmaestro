@@ -87,9 +87,11 @@ async function cajCargarTodo() {
   return { movs: m.filter(desde).sort((a, b) => a.f.localeCompare(b.f)), aplic: aplic.sort((a, b) => a.f.localeCompare(b.f)) };
 }
 async function _cajTodo(tabla, orden) {
+  // pmDB oculta los pedidos anulados; caja y contabilidad los necesitan para ignorar sus ventas y los reversos de esas ventas
+  const conAnulados = tabla === 'pedidos' ? '&or=(anulado.is.null,anulado.eq.true,anulado.eq.false)' : '';
   let out = [], off = 0;
   for (;;) {
-    const r = await pmDB.get(tabla, {}, `*&order=${orden}.asc&limit=1000&offset=${off}`);
+    const r = await pmDB.get(tabla, {}, `*&order=${orden}.asc&limit=1000&offset=${off}${conAnulados}`);
     out = out.concat(r || []); if (!r || r.length < 1000) break; off += 1000;
   }
   return out;
