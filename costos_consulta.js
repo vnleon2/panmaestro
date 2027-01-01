@@ -29,6 +29,7 @@ async function cstConInit() {
   await cstEmpCargarMaestros();   // empaques y su asignación a cada producto
   cstPerInicial();
   await cstTasCargar();
+  await presVigenteCargar();
   cstPerLlenarSelectId('cstco-periodo');
   cstConRender();
 }
@@ -69,8 +70,7 @@ function cstConRender() {
     listEl.innerHTML = _cstPh('📅', 'Creá primero un período en Costo laboral y cargá sus datos');
     return;
   }
-  const guardado = per.estado !== 'borrador';
-  estEl.innerHTML = `<span class="badge ${guardado ? 'b3' : 'b0'}">${pmEsc(per.estado)}</span> <span style="font-size:11px;color:var(--cream2)">${guardado ? 'Tarifas aprobadas y congeladas' : 'Tarifas calculadas en vivo con los datos del período'}</span>`;
+  estEl.innerHTML = `<span style="font-size:12px"><b>${pmEsc(presVigenteTxt())}</b></span>`;
 
   const q = _cstVal('cstco-buscar').toLowerCase().trim();
   const esGall = _cstConTab === 'galleta';
@@ -83,10 +83,11 @@ function cstConRender() {
   listEl.innerHTML = filas.map(f => {
     const p = f.p;
     const peso = Number(p.peso_g) || 0;
-    const precio = Number(p.precio_full) || 0;
-    const costo = f.total;                                  // por pieza, null si falta algo
+    const v = presVigente(p.codigo, p.precio_full);       // presupuesto aprobado
+    const precio = v.precio;
+    const costo = v.costo;                                  // por pieza, null si no está presupuestado
     const cpg = costo !== null && peso > 0 ? costo / peso : null;
-    const margen = costo !== null && precio > 0 ? (precio - costo) / precio * 100 : null;
+    const margen = v.margen;
     const piezas = esGall && f.m && f.m.ok && peso > 0 ? Math.floor(f.m.receta.totalMass / peso) : null;
 
     const recBadge = p.receta_cod
@@ -101,14 +102,14 @@ function cstConRender() {
     // Galletas son baratas: debajo de 100 se muestra un decimal para no perder precisión (igual que Maestros)
     const costoTxt = costo === null ? '' : (esGall && costo < 100 ? cstMoney(costo, 1) : cstMoney(Math.round(costo), 0));
     const costoCell = costo !== null
-      ? `<div title="${pmEsc(_cstConDesglose(f))}" style="${_CST_CO_MONO};font-size:11px;color:var(--gold2);font-weight:600;cursor:help">${costoTxt}</div>`
+      ? `<div title="${pmEsc(presVigenteDesglose(v.s))}" style="${_CST_CO_MONO};font-size:11px;color:var(--gold2);font-weight:600;cursor:help">${costoTxt}</div>`
       : _CST_CO_DIM;
     const margenColor = margen === null ? 'var(--cream2)' : margen >= 40 ? 'var(--green)' : margen >= 20 ? 'var(--amber)' : 'var(--red)';
     const margenCell = margen !== null
       ? `<div style="${_CST_CO_MONO};font-size:11px;color:${margenColor};font-weight:600">${margen.toFixed(1)}%</div>`
       : _CST_CO_DIM;
-    const aviso = costo === null && f.avisos.length
-      ? `<span title="${pmEsc(f.avisos.join(' · '))}" style="color:var(--red);margin-left:4px;cursor:help">⚠</span>` : '';
+    const aviso = costo === null
+      ? `<span title="No tiene costo en el presupuesto aprobado" style="color:var(--red);margin-left:4px;cursor:help">⚠</span>` : '';
     return `
     <div class="item-row">
       <div style="${_CST_CO_MONO};font-size:10px;color:var(--gold3);min-width:44px">${pmEsc(p.codigo || '')}</div>
@@ -122,7 +123,7 @@ function cstConRender() {
     </div>`;
   }).join('') || `<div class="ph"><span class="ph-icon">${esGall ? '🍪' : '🍞'}</span>${esGall ? 'Sin tipos de galleta' : 'Sin tipos de pan'}</div>`;
 
-  const incompletos = todas.filter(f => f.total === null).length;
-  notaEl.innerHTML = `Costo por pieza del <b>costo estándar</b>: materiales (receta con su merma) + empaque + mano de obra + carga fabril + gasto del período. Pasá el cursor sobre el costo para ver el desglose.`
-    + (incompletos ? ` <span style="color:var(--red)">${incompletos} sin costo completo (marcados con ⚠ o «—»): ver el detalle en <b>Reportes de costo</b>.</span>` : '');
+  const incompletos = todas.filter(f => presVigente(f.p.codigo).costo === null).length;
+  notaEl.innerHTML = `Costo por pieza <b>presupuestado</b> (materiales + empaque + mano de obra + fábrica + gastos), congelado al aprobar. Solo cambia con una budget review.`
+    + (incompletos ? ` <span style="color:var(--red)">${incompletos} sin costo en el presupuesto (⚠ o «—»).</span>` : '');
 }
