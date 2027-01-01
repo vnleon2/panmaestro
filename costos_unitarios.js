@@ -75,6 +75,7 @@ async function cstUnInit() {
   await cstBudCargarDatos();
   await cstGbCargarDatos();
   await cstEmpCargarMaestros();
+  await presVigenteCargar();
   cstPerLlenarSelectId('cstun-periodo', '— Sin períodos —');
   const ini = document.getElementById('cstun-inicio');
   if (ini) ini.value = _cstBudInicio;
@@ -165,13 +166,25 @@ function cstUnRender() {
   const sinEmp = r.filas.filter(f => f.sinEmp);
   if (sinEmp.length) L.push(`📦 ${sinEmp.length} de ${r.filas.length} productos no tienen empaque asignado (su costo total no lo incluye): ${sinEmp.map(f => f.p.nombre).join(' · ')}. Se asigna en Empaques › Por producto.`);
   if (av) av.innerHTML = L.length ? `<div class="card">${L.map(x => `<div style="font-size:12px;margin:3px 0">${pmEsc(x)}</div>`).join('')}</div>` : '';
+  if (_cstUnVista !== 'estandar' && av) av.innerHTML = '<div class="card" style="border-left:3px solid #b45309;font-size:12px">⚠ <b>Simulación</b> con las tarifas del período elegido. El precio y costo oficiales están en la vista «Presupuesto aprobado».</div>' + av.innerHTML;
   if (_cstUnVista === 'informe') {
     // Informe de costo unitario (costos_informe.js): masa, rellenos, coberturas, MOD, carga fabril, gastos, precio y utilidad, con % y ficha por pan
     cstIcRender(tabla);
     return;
   }
   if (_cstUnVista === 'estandar') {
-    // Pantalla limpia del estándar: materiales + MOD + CIF = costo de fábrica; + gastos = costo estándar; precio sin IVA; utilidad neta
+    // Vista OFICIAL: lo congelado en el presupuesto aprobado (no usa las tarifas del período elegido arriba)
+    r.filas.forEach(f => {
+      const v = presVigente(f.p.codigo, f.p.precio_full), s = v.s, n = x => (s && x !== null && x !== undefined ? Number(x) : null);
+      f.matEmp = s && n(s.materiales) !== null ? n(s.materiales) + (n(s.empaque) || 0) : null;
+      f.mod = n(s && s.mod);
+      f.indirecto = s && n(s.cif_fija) !== null && n(s.cif_var) !== null ? n(s.cif_fija) + n(s.cif_var) : null;
+      f.fabrica = n(s && s.fabrica); f.gastos = n(s && s.gastos_periodo); f.total = v.costo;
+      f.precioSin = v.precio || null;
+      f.avisos = v.costo === null ? ['no tiene costo en el presupuesto aprobado'] : [];
+    });
+    if (stats) stats.innerHTML = '';
+    if (av) av.innerHTML = `<div class="card"><div style="font-size:13px"><b>${pmEsc(presVigenteTxt())}</b></div><div style="font-size:12px;color:var(--cream2);margin-top:3px">Estas cifras solo cambian con una budget review. Las otras vistas son simulaciones.</div></div>`;
     const PC2 = x => (x === null || x === undefined ? '—' : _cstNum(x, 1) + ' %');
     const neg2 = x => (x !== null && x !== undefined && x < 0 ? 'color:#b91c1c;' : '');
     const M2 = x => (x === null || x === undefined ? '—' : cstMoney(x, 2, 2));
@@ -191,7 +204,7 @@ function cstUnRender() {
         const f = r.filas.find(x => x.p.id === p.id);
         const ok = f.total !== null && f.total !== undefined;
         const un = ok && f.precioSin ? f.precioSin - f.total : null;
-        const aviso = f.avisos.length ? ` <span style="color:#b45309;cursor:help" title="${pmEsc('Costo incompleto: ' + f.avisos.join('; '))}">⚠</span>` : '';
+        const aviso = f.avisos.length ? ` <span style="color:#b45309;cursor:help" title="${pmEsc('Sin costo: ' + f.avisos.join('; '))}">⚠</span>` : '';
         h += `<tr style="border-bottom:1px solid var(--bdr)"><td style="${td};text-align:left">${pmEsc(p.nombre)}${aviso}</td>` +
           `<td style="${td}">${M2(f.matEmp)}</td><td style="${td}">${M2(f.mod)}</td><td style="${td}">${M2(f.indirecto)}</td>` +
           `<td style="${td};font-weight:700;${sep};${bgH}">${M2(f.fabrica)}</td>` +

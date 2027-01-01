@@ -134,6 +134,7 @@ async function _prodInactivosCodigos() {
 
 async function panCargarSb() {
   panRender();   // pinta ya lo guardado en el aparato; la nube lo refresca después
+  await presVigenteCargar();
   await _panRecEnsure();
   if (pmDB.disponible()) {
     try {
@@ -246,19 +247,12 @@ function _panListaFiltrada() { return _prodListaFiltrada(G.tiposPan, 'pan-search
 
 // Costo de la receta vinculada → { cpg, costo, margen } (null si no hay)
 function _panCostoFila(p) {
-  let cpg = null, costo = null, margen = null;
-  if (p.recetaCod && p.peso) {
-    const rec = _sbRecLista().find(r => r.code === p.recetaCod);
-    if (rec) {
-      const pg = pmCostoPorGramo(rec);
-      if (pg) {
-        cpg = pg.cpg;
-        costo = cpg * p.peso;
-        if (p.precio > 0) margen = (p.precio - costo) / p.precio * 100;
-      }
-    }
-  }
-  return { cpg, costo, margen };
+  const v = presVigente(p.id, p.precio);   // presupuesto aprobado, no se recalcula
+  return { cpg: v.costo !== null && p.peso > 0 ? v.costo / p.peso : null, costo: v.costo, margen: v.margen, precio: v.precio, s: v.s };
+}
+// Precio a mostrar: el presupuestado; si el de lista es otro, se avisa
+function _prodPrecioTxt(precio, lista) {
+  return pmMoney(precio) + (Number(lista) > 0 && Math.abs(precio - lista) > 0.005 ? `<div style="font-size:10px;color:var(--red)">lista ${pmMoney(lista)}</div>` : '');
 }
 
 // ── Reporte del maestro: se ve en pantalla y se imprime con el botón (respeta búsqueda y clase) ──
@@ -270,7 +264,7 @@ function panReporte() {
   const filas = list.map(p => {
     const k = _panCostoFila(p);
     return `<tr><td>${pmEsc(p.id)}</td><td>${pmEsc(p.nombre)}</td><td>${pmEsc(_panClaseTexto(p.id))}</td>
-      <td class="n">${p.peso ? pmEsc(p.peso) + ' g' : '—'}</td><td class="n">${pmEsc(pmMoney(p.precio))}</td>
+      <td class="n">${p.peso ? pmEsc(p.peso) + ' g' : '—'}</td><td class="n">${pmEsc(pmMoney(k.precio))}</td>
       <td>${pmEsc(p.recetaCod || '—')}</td><td class="n">${k.costo !== null ? pmEsc(pmMoney(Math.round(k.costo))) : '—'}</td>
       <td class="n">${k.margen !== null ? k.margen.toFixed(1) + '%' : '—'}</td></tr>`;
   }).join('');
@@ -281,7 +275,7 @@ function panReporte() {
     p{margin:0 0 10px;color:#555}table{border-collapse:collapse;width:100%}
     th,td{border:1px solid #bbb;padding:3px 6px;text-align:left;vertical-align:top}th{background:#eee}
     td.n{text-align:right;white-space:nowrap}</style></head>
-    <body><h1>Maestro de tipos de pan — ${pmEsc(filtro)}</h1><p>${pmEsc(pmHoy())} · ${list.length} tipos</p>
+    <body><h1>Maestro de tipos de pan — ${pmEsc(filtro)}</h1><p>${pmEsc(pmHoy())} · ${list.length} tipos · ${pmEsc(presVigenteTxt())}</p>
     <table><thead><tr><th>Código</th><th>Nombre</th><th>Clase</th><th>Peso</th><th>Precio</th><th>Receta</th><th>Costo</th><th>Margen</th></tr></thead>
     <tbody>${filas}</tbody></table>
     </body></html>`);
@@ -367,6 +361,7 @@ async function panNombreAplicar() {
 
 // ── Carga tipos de galleta desde Supabase (fuente primaria) ──
 async function gallCargarSb() {
+  await presVigenteCargar();
   await _panRecEnsure();
   if (pmDB.disponible()) {
     try {
@@ -413,15 +408,15 @@ function _panPesoTag(p) {
 function _panRenderInterno() {
   _ordenProdIniciar('pan-orden', panRender);
   const list = _panListaFiltrada();
-  document.getElementById('pan-count').textContent = `Tipos de pan (${list.length})`;
+  document.getElementById('pan-count').innerHTML = `Tipos de pan (${list.length}) <div style="font-size:11px;font-weight:400;color:var(--cream2)">${pmEsc(presVigenteTxt())}</div>`;
   document.getElementById('pan-list').innerHTML = list.map(p => {
     // Calcular costo desde receta vinculada
-    const { cpg: cpgRec, costo: costoTipoPan, margen: margenReal } = _panCostoFila(p);
+    const { cpg: cpgRec, costo: costoTipoPan, margen: margenReal, precio: precioPres, s: std } = _panCostoFila(p);
     const cpgCell = cpgRec !== null
       ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">₡${cpgRec.toFixed(2)}/g</div>`
       : `<div style="font-size:10px;color:var(--cream2);opacity:.4">—</div>`;
     const costoCell = costoTipoPan !== null
-      ? `<div style="font-family:'DM Mono',monospace;font-size:11px;color:var(--gold2);font-weight:600">${pmMoney(Math.round(costoTipoPan))}</div>`
+      ? `<div title="${pmEsc(presVigenteDesglose(std))}" style="font-family:'DM Mono',monospace;font-size:11px;color:var(--gold2);font-weight:600">${pmMoney(Math.round(costoTipoPan))}</div>`
       : `<div style="font-size:10px;color:var(--cream2);opacity:.4">—</div>`;
     const margenColor = margenReal === null ? 'var(--cream2)' : margenReal >= 40 ? 'var(--green)' : margenReal >= 20 ? 'var(--amber)' : 'var(--red)';
     const margenCell = margenReal !== null
@@ -432,7 +427,7 @@ function _panRenderInterno() {
       <div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--gold3);min-width:44px">${p.id}</div>
       <div class="item-name">${pmEsc(p.nombre)}${_panPesoTag(p)}</div>
       <div style="font-size:10px;color:var(--cream2);white-space:nowrap">${pmEsc(_panClaseTexto(p.id))}</div>
-      <div class="item-meta">${pmMoney(p.precio)}</div>
+      <div class="item-meta">${_prodPrecioTxt(precioPres, p.precio)}</div>
       ${p.recetaCod ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--blue);background:rgba(74,128,192,.12);padding:2px 7px;border-radius:10px;border:1px solid rgba(74,128,192,.3)">${p.recetaCod}</div>` : `<div style="font-size:10px;color:var(--cream2);opacity:.4">—</div>`}
       ${cpgCell}
       ${costoCell}
@@ -632,17 +627,11 @@ function gallAdd() {
 // y × peso de la pieza = costo por unidad. Las sub-recetas (ej. pasta base)
 // ya las resuelve pmCostoReceta().
 function _gallCostoDesdeReceta(p) {
-  if (!p.recetaCod || !p.peso) return null;
-  const rec = _sbRecLista().find(r => r.code === p.recetaCod);
-  if (!rec) return null;
-  const pg = pmCostoPorGramo(rec);   // ₡/g único de la receta (peso final con relleno)
-  if (!pg) return null;
-  const cpg = pg.cpg;
-  const costoUd = cpg * p.peso;
-  const margen = p.precio > 0 ? (p.precio - costoUd) / p.precio * 100 : null;
-  // Piezas por tanda = masa vendible de la receta ÷ peso de la pieza
-  const piezas = Math.floor(rec.totalMass / p.peso);
-  return { cpg, costoUd, margen, piezas };
+  const v = presVigente(p.id, p.precio);   // presupuesto aprobado, no se recalcula
+  if (v.costo === null) return null;
+  const rec = p.recetaCod ? _sbRecLista().find(r => r.code === p.recetaCod) : null;
+  const piezas = rec && p.peso > 0 ? Math.floor(rec.totalMass / p.peso) : null;
+  return { cpg: p.peso > 0 ? v.costo / p.peso : null, costoUd: v.costo, margen: v.margen, precio: v.precio, piezas, s: v.s };
 }
 
 function gallRender() {
@@ -650,16 +639,16 @@ function gallRender() {
   const dim = '<div style="font-size:10px;color:var(--cream2);opacity:.4">—</div>';
   _ordenProdIniciar('gall-orden', gallRender);
   const gList = _prodListaFiltrada(G.tiposGalleta, 'gall-search', 'gall-clase', 'gall-orden');
-  document.getElementById('gall-count').textContent = `Tipos galleta (${gList.length})`;
+  document.getElementById('gall-count').innerHTML = `Tipos galleta (${gList.length}) <div style="font-size:11px;font-weight:400;color:var(--cream2)">${pmEsc(presVigenteTxt())}</div>`;
   document.getElementById('gall-list').innerHTML = gList.map(p => {
     const k = _gallCostoDesdeReceta(p);
     const recBadge = p.recetaCod
       ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--blue);background:rgba(74,128,192,.12);padding:2px 7px;border-radius:10px;border:1px solid rgba(74,128,192,.3)">${p.recetaCod}</div>`
       : dim;
-    const piezasCell = k
+    const piezasCell = k && k.piezas !== null
       ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">${k.piezas} pzs</div>`
       : dim;
-    const cpgCell = k
+    const cpgCell = k && k.cpg !== null
       ? `<div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--cream2)">₡${k.cpg.toFixed(2)}/g</div>`
       : dim;
     // Galletas son baratas: debajo de ₡100 se muestra un decimal para no perder precisión
@@ -675,7 +664,7 @@ function gallRender() {
     <div class="item-row" id="gall-row-${p.id}">
       <div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--gold3);min-width:44px">${p.id}</div>
       <div class="item-name">${p.nombre}</div>
-      <div class="item-meta">${pmMoney(p.precio)}</div>
+      <div class="item-meta">${_prodPrecioTxt(k ? k.precio : presVigente(p.id, p.precio).precio, p.precio)}</div>
       ${recBadge}
       ${piezasCell}
       ${cpgCell}
