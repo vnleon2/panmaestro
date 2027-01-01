@@ -182,7 +182,7 @@ function contHtmlER(asi, nombre) {
     ${tot('Utilidad neta', e.neta, pct(e.neta))}</tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Variación positiva = desfavorable (sube el costo); negativa = favorable (lo baja). La mano de obra y la carga fabril aplicadas (5115/5116) restan a las reales (5105/5106/5109): lo que queda es la variación.</div>
     <div class="row noprint" style="margin-top:10px;align-items:flex-end"><div class="col"><b>Cierre de mes:</b> ${cierre ? 'cerrado hasta ' + _contEsc(cierre) : 'ningún mes cerrado'}</div>
-    <div class="col">${listo ? '<button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ' + _contEsc(prox) + '</button>' : '<div style="font-size:12px;opacity:.8">' + _contEsc(prox) + ' se podrá cerrar cuando termine el mes.</div>'} ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>
+    <div class="col">${listo ? '<button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ' + _contEsc(prox) + '</button>' : '<div style="font-size:12px;opacity:.8">' + _contEsc(prox) + ' se podrá cerrar cuando termine el mes.</div>'} ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button> <button class="btn btn-sm btn-out" onclick="contVerMargen()">📐 Margen de ' + _contEsc(cierre.slice(0, 7)) + '</button>' : ''}</div></div>
     <div class="noprint" style="font-size:11px;opacity:.7;margin-top:6px">Un mes cerrado no admite asientos manuales ni saldos de apertura con fecha dentro de él, salvo que lo reabras. Los asientos automáticos nacen de los documentos (pedidos, recibos, compras), que se anulan desde su propio módulo.</div></div>`;
 }
 // Presentación estándar: un saldo contrario a la naturaleza de la cuenta va entre paréntesis, sin signo menos (₡12 974 → ₡(12 974))
@@ -262,6 +262,7 @@ function contChequeos(asi, ym) {
   const pm = asi.filter(a => a.f > fin).length; if (pm) res.push({ t: 'Hay asientos posteriores al mes (se ignoran en este cierre)', ok: true, crit: false, det: pm + ' asientos' });
   return res;
 }
+function contVerMargen() { const ym = String(_cont.cierre || '').slice(0, 7); showTab('pg-margen-mes'); if (ym) mmInit(ym); }
 async function contCerrarMes() {
   const ym = contSiguienteMes(), fin = contFinMes(ym);
   if (fin >= pmHoy()) { pmToast('El mes ' + ym + ' aún no termina: se cierra a partir del día siguiente a su último día', 'err'); return; }
@@ -272,7 +273,7 @@ async function contCerrarMes() {
   if (!confirm('Cerrar el mes ' + ym + '\n\n' + lista + '\n\nSe guarda la foto del mes y se congela: ya no admite asientos manuales con fecha hasta el ' + fin + '. Un error posterior se corrige con un asiento del mes abierto. ¿Cerrar?')) return;
   const e = contEstados(asi, ym + '-01', fin), eAcum = contEstados(asi, CONT_ARRANQUE, fin);
   const snap = { ym, fin, ts: new Date().toISOString(), saldos: contSaldosA(asi, fin), ventas: Math.round(e.er.ventas), cv: Math.round(e.er.cv), gastos: Math.round(e.er.gastos), neta: Math.round(e.er.neta), netaAcum: Math.round(eAcum.er.neta), activos: Math.round(e.bg.tA), pasivos: Math.round(e.bg.tP), patrimonio: Math.round(e.bg.tPat + e.bg.util), chequeos: ch.map(x => ({ t: x.t, ok: x.ok, det: x.det })) };
-  try { await contCfgSet('cierre_snap_' + ym, JSON.stringify(snap)); await contCfgSet('cierre_hasta', fin); _cont.cierre = fin; (_cont.snaps = _cont.snaps || {})[ym] = snap; pmToast('Mes ' + ym + ' cerrado y guardado'); contRender(); } catch (er) { pmToast('No se guardó: ' + er.message, 'err'); }
+  try { await contCfgSet('cierre_snap_' + ym, JSON.stringify(snap)); await contCfgSet('cierre_hasta', fin); _cont.cierre = fin; (_cont.snaps = _cont.snaps || {})[ym] = snap; pmToast('Mes ' + ym + ' cerrado y guardado'); contRender(); contVerMargen(); } catch (er) { pmToast('No se guardó: ' + er.message, 'err'); }
 }
 // ── Cierre anual del ejercicio (estándar) ──
 // Al terminar el año: cada cuenta de ingreso, costo y gasto se lleva a cero contra 3302 «Utilidad del período», y 3302 pasa a 3301 «Utilidades acumuladas».
@@ -348,7 +349,7 @@ function contHtmlCie(asi, nombre) {
   return `<div class="card"><div class="ctitle">Cierres de mes</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Mes</th><th>Ventas</th><th>Utilidad del mes</th><th>Utilidad acumulada</th><th>Activos</th><th>Patrimonio</th><th class="l">Integridad</th></tr></thead><tbody>${filas || '<tr><td class="l" colspan="7" style="opacity:.6">Ningún mes cerrado todavía</td></tr>'}</tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Si un mes cerrado «cambió», alguien modificó o anuló un documento de ese mes. No se reescribe el pasado: se registra un asiento de ajuste en el mes abierto, con la explicación de a qué mes pertenece.</div></div>
     <div class="card"><div class="ctitle">Próximo cierre: ${_contEsc(prox)}</div><div style="font-size:12px;line-height:1.7">${ch.map(x => (x.ok ? '✓ ' : x.crit ? '✗ ' : '⚠ ') + _contEsc(x.t) + (x.det ? ' — <span style="opacity:.75">' + _contEsc(x.det) + '</span>' : '')).join('<br>')}</div>
-    <div class="row" style="margin-top:10px"><div class="col"><button class="btn btn-gold" ${puede ? '' : 'disabled'} onclick="contCerrarMes()">Cerrar ${_contEsc(prox)}</button> ${_cont.cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>${puede ? '' : '<div style="font-size:11px;opacity:.7;margin-top:6px">Ese mes aún no termina.</div>'}</div>` + cardEj;
+    <div class="row" style="margin-top:10px"><div class="col"><button class="btn btn-gold" ${puede ? '' : 'disabled'} onclick="contCerrarMes()">Cerrar ${_contEsc(prox)}</button> ${_cont.cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button> <button class="btn btn-sm btn-out" onclick="contVerMargen()">📐 Margen de ' + _contEsc(cierre.slice(0, 7)) + '</button>' : ''}</div></div>${puede ? '' : '<div style="font-size:11px;opacity:.7;margin-top:6px">Ese mes aún no termina.</div>'}</div>` + cardEj;
 }
 // Devuelve la fecha de cierre si la fecha dada cae en un mes cerrado (lee la configuración, por si la pantalla de Contabilidad aún no se abrió); si no, ''
 async function contMesCerrado(f) { try { const x = ((await pmDB.get('cont_config')) || []).find(y => y.clave === 'cierre_hasta'), cie = x && x.valor || ''; return cie && String(f).slice(0, 10) <= cie ? cie : ''; } catch (e) { return ''; } }
