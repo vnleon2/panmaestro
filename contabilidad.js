@@ -669,7 +669,7 @@ function contInvAsientos(d, arranque) {
     if (std > 0) {
       out.push({ f, tipo: 'directo', det: 'OP terminada ' + o.numero + ' → producto terminado', debe: '1303', haber: '1302', monto: R(std) });
       // conversión al estándar del módulo Costos: unidades producidas × estándar por pieza (mano de obra y carga fabril aplicadas)
-      const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };   // el estándar del presupuesto aprobado del año manda; si no hay, el del período de Costos elegido
+      const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || contConvDeFecha(d.convPer, f)[o.producto_cod] || { mod: 0, cif: 0 };   // el estándar del presupuesto aprobado del año manda; si no hay, el del período de Costos de ESA fecha
       if (un > 0 && cv.mod > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra aplicada (estándar) ' + o.numero, debe: '1303', haber: '5115', monto: R(un * cv.mod) });
       // mano de obra CONTRATADA: las horas estándar se «compran» al proveedor de mano de obra → cuenta por pagar 2202 (Debe 5105 real = estándar por defecto)
       if (un > 0 && cv.mod > 0 && (d.moContr || 0) > 0) out.push({ f, tipo: 'directo', det: 'Mano de obra contratada por pagar (horas estándar) ' + o.numero, debe: '5105', haber: '2202', monto: R(un * cv.mod * d.moContr), moStd: true });
@@ -683,7 +683,7 @@ function contInvAsientos(d, arranque) {
   const unitPrev = {};
   ops.filter(o => o.estado === 'terminada' && o.fecha_terminacion && String(o.fecha_terminacion) < arranque && Number(o.costo_std_total) > 0).forEach(o => {
     const f = String(o.fecha_terminacion).slice(0, 10), un = Number(o.unidades_producidas) || Number(o.unidades) || 0; if (!(un > 0)) return;
-    const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || (d.conv || {})[o.producto_cod] || { mod: 0, cif: 0 };
+    const cv = ((d.convAprob || {})[f.slice(0, 4)] || {})[o.producto_cod] || contConvDeFecha(d.convPer, f)[o.producto_cod] || { mod: 0, cif: 0 };
     (unitPrev[o.producto_cod] = unitPrev[o.producto_cod] || []).push({ f, c: Number(o.costo_std_total) / un, k: cv.mod + cv.cif });
   });
   // Ventas entregadas → costo de ventas (o gasto de promoción si es donación)
@@ -751,9 +751,9 @@ function contDepAsientos(activos, hoy) {
   });
   return out;
 }
-// Estándar de conversión por pieza (mano de obra y carga fabril) del módulo Costos, para el período elegido allí. Si no se puede calcular, queda vacío y se avisa.
+// Estándar de conversión por pieza (mano de obra y carga fabril) del módulo Costos, según el período de cada fecha. Si no se puede calcular, queda vacío y se avisa.
 async function contConversion() {
-  _cont.conv = {}; _cont.avisoConv = ''; _cont.convAprob = {}; _cont.cifPres = {};
+  _cont.convPer = []; _cont.avisoConv = ''; _cont.convAprob = {}; _cont.cifPres = {};
   try {   // estándar congelado de cada presupuesto aprobado (pres_corrida_std)
     const revs = ((await pmDB.get('pres_revision', {}, '*&estado=eq.aprobada&anulada=eq.false&limit=50')) || []);
     for (const rv of revs) { const cor = ((await pmDB.get('pres_corrida', {}, '*&revision_id=eq.' + rv.id + '&limit=1')) || [])[0]; if (!cor) continue;
@@ -768,9 +768,31 @@ async function contConversion() {
     if (!(await _cstGbAsegurar()) || !(await cstBudAsegurarCostos())) { _cont.avisoConv = 'Costos no está listo (falta su SQL)'; return; }
     await cstBudCargarDatos(); await cstGbCargarDatos(); await cstEmpCargarMaestros();
     if (typeof cstTasCargar === 'function') await cstTasCargar();
-    const r = cstUnCalcular(); if (!r) { _cont.avisoConv = 'No hay un período de costos elegido'; return; }
-    r.filas.forEach(f => { if (f.mod != null && f.fija != null && f.vari != null) _cont.conv[f.p.codigo] = { mod: f.mod, cif: f.fija + f.vari }; });
+    await contConvPorPeriodo();
   } catch (e) { _cont.avisoConv = 'No se pudo leer Costos: ' + e.message; console.warn('[contConversion]', e); }
+}
+// Estándar de conversión de cada período de Costos aprobado. NO depende del período que esté seleccionado en pantalla:
+// cambia la selección por un momento, calcula y la deja como estaba.
+async function contConvPorPeriodo() {
+  _cont.convPer = [];
+  if (!_cstPeriodos.length) await cstPerCargar();
+  const antes = _cstPerSel;
+  try {
+    for (const per of _cstPeriodos.filter(p => p.estado !== 'borrador')) {
+      _cstPerSel = per.id; await cstTasCargar();
+      const conv = {};
+      cstRepCalcular().forEach(f => { const c = f.c; if (c && !c.sinRuta && c.avisos.length === 0 && c.completo !== undefined && c.mod != null && c.fija != null && c.vari != null) conv[f.p.codigo] = { mod: c.mod, cif: c.fija + c.vari }; });
+      _cont.convPer.push({ inicio: per.inicio, fin: per.fin, meses: Number(per.meses) || 1, version: Number(per.version) || 1, conv });
+    }
+  } finally { _cstPerSel = antes; await cstTasCargar(); }
+}
+// Conversión que vale para una fecha: la del período que la cubre (primero el más corto y de mayor versión); si ninguno, el último anterior
+function contConvDeFecha(periodos, f) {
+  const orden = (a, b) => a.meses - b.meses || b.version - a.version;
+  const cubren = (periodos || []).filter(p => p.inicio <= f && p.fin >= f).sort(orden);
+  if (cubren.length) return cubren[0].conv;
+  const previos = (periodos || []).filter(p => p.fin < f).sort((a, b) => b.fin.localeCompare(a.fin) || orden(a, b));
+  return previos.length ? previos[0].conv : {};
 }
 // Tarifa estándar (₡/h) de la mano de obra contratada por año: la del presupuesto APROBADO (pres_corrida_insumo.nomina), promedio del personal contratado.
 // Si el presupuesto no la guardó, se deriva del costo mensual cargado ÷ horas legales; sin presupuesto, la de la hoja de personal.
@@ -814,7 +836,7 @@ async function contInventarios() {
     const cpgM = i => (i && i.qty_base > 0 && i.precio_ref > 0) ? i.precio_ref / i.qty_base : 0;
     return Object.entries(q).reduce((t, [id, g]) => { const i = ing[id]; if (!i) return t; const c = (pidx && typeof pppBuscarPrecio === 'function') ? (pppBuscarPrecio(pidx, i.nombre, String(fin).slice(0, 7), cpgM(i)).cpg || 0) : cpgM(i); return t + g * c; }, 0);
   };
-  const asOP = contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, conv: _cont.conv, convAprob: _cont.convAprob, moContr }, arr);
+  const asOP = contInvAsientos({ docs, lineas, ings, prods, ops, peds: pd.peds, lins: pd.lins, pidx, convPer: _cont.convPer, convAprob: _cont.convAprob, moContr }, arr);
   asOP.forEach(a => _cont.movs.push(a));
   contDepAsientos(activos, pmHoy()).forEach(a => _cont.movs.push(a));
   // Nómina y pago de beneficios (documentos con número): asientos armados con tránsito y distribución automática
