@@ -18,6 +18,7 @@ const THR_FIJOS = ['1501', '1502'];
 function thrCalc(asientos, cuentas, activos, desde, hasta) {
   const tipo = {}; (cuentas || []).forEach(c => { tipo[c.codigo] = c.tipo; });
   const nom = {}; (cuentas || []).forEach(c => { nom[c.codigo] = c.nombre; });
+  asientos = (asientos || []).filter(a => !a.cierreEj);   // el cierre del ejercicio (31 dic) deja en cero las cuentas de resultado: no es movimiento del negocio
   const enPer = (asientos || []).filter(a => a.f >= desde && a.f <= hasta);
   const hastaH = (asientos || []).filter(a => a.f <= hasta);
   const saldoD = (lista, c) => lista.reduce((s, a) => s + (a.debe === c ? a.monto : 0) - (a.haber === c ? a.monto : 0), 0);   // deudor − acreedor
@@ -79,10 +80,10 @@ function thrRango(atajo) {
   return [_thr.desde, _thr.hasta];
 }
 function thrAtajo(a) { _thr.atajo = a; if (a !== 'rango') { const r = thrRango(a); _thr.desde = r[0]; _thr.hasta = r[1]; } thrPintar(); }
-function thrFechas() {
+function thrFechas(cual) {
   const d = document.getElementById('thr-d'), h = document.getElementById('thr-h');
   if (d && d.value) _thr.desde = d.value; if (h && h.value) _thr.hasta = h.value;
-  if (_thr.hasta < _thr.desde) _thr.hasta = _thr.desde; _thr.atajo = 'rango'; thrPintar();
+  if (_thr.hasta < _thr.desde) { if (cual === 'h') _thr.desde = _thr.hasta; else _thr.hasta = _thr.desde; } _thr.atajo = 'rango'; thrPintar();
 }
 
 async function thrCargar() {
@@ -125,8 +126,8 @@ function thrPintar() {
   root.innerHTML = `
     <div class="pills">${at('mes', 'Este mes')}${at('mesant', 'Mes anterior')}${at('d30', 'Últimos 30 días')}${at('anio', 'Este año')}${at('todo', 'Desde el arranque')}</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
-      <label style="font-size:12px">Desde <input type="date" id="thr-d" ${inp} value="${_thr.desde}" onchange="thrFechas()"></label>
-      <label style="font-size:12px">Hasta <input type="date" id="thr-h" ${inp} value="${_thr.hasta}" onchange="thrFechas()"></label>
+      <label style="font-size:12px">Desde <input type="date" id="thr-d" ${inp} value="${_thr.desde}" onchange="thrFechas('d')"></label>
+      <label style="font-size:12px">Hasta <input type="date" id="thr-h" ${inp} value="${_thr.hasta}" onchange="thrFechas('h')"></label>
       <button class="btn btn-sm" onclick="thrInit()">🔄 Actualizar</button>
       <span style="font-size:11px;opacity:.7">Solo lectura: este aplicativo no guarda nada.</span></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
