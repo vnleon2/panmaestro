@@ -2,14 +2,14 @@
 //
 // Va dentro de la pantalla "Portafolio de clientes" (portafolio_clientes.js), como una segunda vista del cliente elegido.
 // Dos bloques:
+//   (Costo = estándar del presupuesto aprobado; el portafolio permite simular precio y costo.)
 //   1) PORTAFOLIO VIGENTE: por cada producto del portafolio, precio de venta del cliente (precio especial o lista),
 //      descuento, precio PanMaestro (lo que se le cobra), costo de la receta actual, utilidad ₡ y margen %.
 //   2) VENTAS REALES del cliente en un rango de fechas (con filtro): unidades, venta, costo, utilidad y margen por producto,
 //      con los precios CONGELADOS de cada pedido (pedido_lineas.precio_applied), no los de hoy.
 //
 // Reglas:
-//   · Costo = costo de la receta ACTUAL: ₡/g de la receta (materiales con merma + mano de obra + gastos, pmCostoPorGramo) × peso del
-//     producto. Es la misma cuenta del reporte «Recetas × Producto terminado» de Costeo.
+//   · Costo = estándar del presupuesto aprobado (pres_vigente.js).
 //   · Margen = (precio − costo) ÷ precio. Verde ≥ 40 % (política de margen), ámbar 20–40 %, rojo < 20 %.
 //   · Clasificación: primero por categoría de mercadeo y debajo los productos; por defecto por código, o A→Z a pedido.
 //   · No se escribe nada en la base de datos: es un reporte de consulta.
@@ -32,16 +32,26 @@ const RCL_META = 40;             // política de margen (% sobre el precio)
 // FUNCIONES PURAS (se prueban sin pantalla)
 // ═══════════════════════════════════════════════════════════
 
-// Costo de una unidad del producto con la receta actual (null si no hay receta, peso o costo)
-function rclCostoUd(prod, recetas) {
-  if (!prod || !(Number(prod.peso_g) > 0) || !prod.receta_cod) return null;
-  const rec = (recetas || []).find(r => r.code === prod.receta_cod);
-  if (!rec) return null;
-  let pg;
-  try { pg = pmCostoPorGramo(rec); } catch (e) { return null; }
-  if (!pg || !isFinite(pg.cpg)) return null;
-  return pg.cpg * Number(prod.peso_g);
+// Costo de una unidad: el ESTÁNDAR del presupuesto aprobado (congelado). null si el producto no está presupuestado.
+function rclCostoUd(prod) {
+  return prod ? presVigente(prod.codigo).costo : null;
 }
+
+// ── Simulación (no guarda nada en la base): precio y costo a mano por producto, o un ± % general ──
+let _rclSim = {}, _rclPP = 0, _rclPC = 0;
+const _rclSimK = id => _pfcCli + '|' + id;
+const _rclSimCalc = f => mmFila(f, _rclSim[_rclSimK(f.productoId)], _rclPP, _rclPC);
+const _rclD = v => v === null || v === undefined ? '' : Math.round(v * 100) / 100;
+function rclSim(id, campo, v, precio, costo) {
+  const s2 = _rclSim[_rclSimK(id)] = _rclSim[_rclSimK(id)] || {};
+  if (String(v).trim() === '') delete s2[campo]; else s2[campo] = Number(String(v).replace(',', '.'));
+  const r = mmFila({ precio, costo }, s2, _rclPP, _rclPC);
+  const u = document.getElementById('rcl-u-' + id), m = document.getElementById('rcl-m-' + id);
+  if (u) u.textContent = r.sim.m === null ? '—' : pmMoney(Math.round(r.sim.m));
+  if (m) { m.textContent = rclPct(r.sim.pct); m.style.color = rclColor(r.sim.pct); }
+}
+function rclSimPct(campo, v) { const n = Number(String(v).replace(',', '.')) || 0; if (campo === 'p') _rclPP = n; else _rclPC = n; pfcRender(); }
+function rclSimLimpiar() { _rclSim = {}; _rclPP = 0; _rclPC = 0; pfcRender(); }
 
 function rclMargen(precio, costo) {
   return precio > 0 && costo !== null && costo !== undefined ? (precio - costo) / precio * 100 : null;
@@ -142,7 +152,7 @@ function rclTotalesReales(filas) {
 // ═══════════════════════════════════════════════════════════
 
 async function rclCargarBase() {
-  if (typeof _sbCosteoCargar === 'function' && (_sbRecLista() || []).length < 5) { try { await _sbCosteoCargar(); } catch (e) { /* se usa lo que haya */ } }
+  await presVigenteCargar();
   if (_rclCats.length) return;
   try {
     const [cats, pc] = await Promise.all([pmDB.get('categorias', {}, '*&limit=500'), pmDB.get('producto_categoria', {}, '*&limit=5000')]);
@@ -221,23 +231,32 @@ function rclPortafolioHTML(cli, hoy) {
   const filas = rclFilasPortafolio(pfcFilas(_pfcTodos, _pfcProds, cli.id, _pfcOrden, hoy), _pfcProds, _sbRecLista());
   if (!filas.length) return `<div style="padding:18px;text-align:center;color:var(--cream2);font-size:13px">Este cliente aún no tiene productos asignados.</div>`;
   const grupos = rclAgrupar(filas, _rclProdCat, _rclCats, _pfcOrden);
-  const cuerpo = rclGruposHTML(grupos, 9, f => `<tr${f.vigente ? '' : ' style="opacity:.55"'}>
+  const S = ';background:rgba(184,134,11,.10)';
+  const inp = (f, c, v) => `<input type="number" step="0.01" min="0" inputmode="decimal" aria-label="${c === 'p' ? 'Precio' : 'Costo'} simulado" style="width:84px;text-align:right;font-size:12px;padding:3px 4px" value="${_rclD(v)}" oninput="rclSim('${f.productoId}','${c}',this.value,${f.precio},${f.costo})">`;
+  const cuerpo = rclGruposHTML(grupos, 13, f => `<tr${f.vigente ? '' : ' style="opacity:.55"'}>
     <td style="${_RCL_TD};white-space:nowrap">${pmEsc(f.cod)}</td><td style="${_RCL_TD}">${pmEsc(f.nombre)}</td>
     <td style="${_RCL_TD}${_RCL_NUM}">${pmMoney(f.venta)}</td>
     <td style="${_RCL_TD}${_RCL_NUM}">${f.desc ? f.desc + ' %' : '—'}</td>
     <td style="${_RCL_TD}${_RCL_NUM};font-weight:700;color:var(--gold2)">${pmMoney(f.precio)}</td>
-    <td style="${_RCL_TD}${_RCL_NUM}">${f.costo === null ? '<span title="Sin receta, peso o costo">sin costo</span>' : pmMoney(Math.round(f.costo))}</td>
+    <td style="${_RCL_TD}${_RCL_NUM}">${f.costo === null ? '<span title="No está en el presupuesto">sin costo</span>' : pmMoney(Math.round(f.costo))}</td>
     <td style="${_RCL_TD}${_RCL_NUM}">${f.utilidad === null ? '—' : pmMoney(Math.round(f.utilidad))}</td>
     <td style="${_RCL_TD}${_RCL_NUM};font-weight:700;color:${rclColor(f.margen)}">${rclPct(f.margen)}</td>
+    <td style="${_RCL_TD}${_RCL_NUM}${S}">${inp(f, 'p', _rclSimCalc(f).sp)}</td><td style="${_RCL_TD}${_RCL_NUM}${S}">${inp(f, 'c', _rclSimCalc(f).sc)}</td>
+    <td style="${_RCL_TD}${_RCL_NUM}${S}" id="rcl-u-${f.productoId}">${_rclSimCalc(f).sim.m === null ? '—' : pmMoney(Math.round(_rclSimCalc(f).sim.m))}</td>
+    <td style="${_RCL_TD}${_RCL_NUM}${S};font-weight:700;color:${rclColor(_rclSimCalc(f).sim.pct)}" id="rcl-m-${f.productoId}">${rclPct(_rclSimCalc(f).sim.pct)}</td>
     <td style="${_RCL_TD};font-size:11px;color:var(--cream2)">${f.vigente ? '' : 'vencido'}</td></tr>`);
   const con = filas.filter(f => f.margen !== null);
   const bajo = con.filter(f => f.margen < RCL_META).length;
   const perd = con.filter(f => f.margen < 0).length;
   const prom = con.length ? con.reduce((s, f) => s + f.margen, 0) / con.length : null;
   return `<div style="font-size:12px;color:var(--cream2);margin-bottom:6px">${filas.length} productos · margen promedio simple <b style="color:${rclColor(prom)}">${rclPct(prom)}</b> · ${bajo} por debajo de ${RCL_META} %${perd ? ` · <b style="color:#b91c1c">${perd} con pérdida</b>` : ''}${filas.length - con.length ? ` · ${filas.length - con.length} sin costo` : ''}</div>
-    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:820px"><thead><tr>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px">
+      <div class="col sm" style="min-width:130px"><label>Simular: precios ± %</label><input type="number" step="0.5" value="${_rclPP || ''}" placeholder="0" onchange="rclSimPct('p',this.value)"></div>
+      <div class="col sm" style="min-width:130px"><label>Simular: costos ± %</label><input type="number" step="0.5" value="${_rclPC || ''}" placeholder="0" onchange="rclSimPct('c',this.value)"></div>
+      <div class="col" style="flex:none"><button class="btn btn-out btn-sm" onclick="rclSimLimpiar()">↺ Volver al estándar</button></div></div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:1180px"><thead><tr>
       <th style="${_RCL_TH}">Código</th><th style="${_RCL_TH}">Producto</th><th style="${_RCL_TH};text-align:right">Precio venta cliente</th><th style="${_RCL_TH};text-align:right">Desc.</th>
-      <th style="${_RCL_TH};text-align:right">Precio de colocación</th><th style="${_RCL_TH};text-align:right">Costo receta</th><th style="${_RCL_TH};text-align:right">Utilidad</th><th style="${_RCL_TH};text-align:right">Margen</th><th style="${_RCL_TH}"></th>
+      <th style="${_RCL_TH};text-align:right">Precio de colocación</th><th style="${_RCL_TH};text-align:right">Costo std</th><th style="${_RCL_TH};text-align:right">Utilidad</th><th style="${_RCL_TH};text-align:right">Margen</th><th style="${_RCL_TH};text-align:right">Sim. precio</th><th style="${_RCL_TH};text-align:right">Sim. costo</th><th style="${_RCL_TH};text-align:right">Sim. utilidad</th><th style="${_RCL_TH};text-align:right">Sim. margen</th><th style="${_RCL_TH}"></th>
     </tr></thead><tbody>${cuerpo}</tbody></table></div>`;
 }
 
@@ -273,9 +292,9 @@ function rclRealHTML(cli) {
 
 function rclHTML(cli, hoy) {
   const th = 'font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.7px;color:var(--cream2);margin:14px 0 6px';
-  return `<div style="${th};margin-top:0">Portafolio vigente · margen sobre el costo de la receta actual</div>${rclPortafolioHTML(cli, hoy)}
+  return `<div style="${th};margin-top:0">Portafolio vigente · margen sobre el costo estándar presupuestado</div>${rclPortafolioHTML(cli, hoy)}
     <div style="${th}">Ventas reales del cliente en el período</div>${rclRealHTML(cli)}
-    <div style="font-size:11px;color:var(--cream2);margin-top:8px">Costo = ₡/g de la receta actual (materiales con merma + mano de obra + gastos) × peso del producto. Margen = (precio − costo) ÷ precio; verde desde ${RCL_META} %.</div>`;
+    <div style="font-size:11px;color:var(--cream2);margin-top:8px">Costo estándar: ${pmEsc(presVigenteTxt())}. La simulación no se guarda ni se imprime. Margen = (precio − costo) ÷ precio; verde desde ${RCL_META} %.</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -338,12 +357,12 @@ function rclImprimir() {
     <div class="top"><div class="marca">PanMaestro<small>Pan artesanal · Costa Rica</small></div>
       <div class="tit"><b>Rentabilidad de cliente</b>${pmEsc(pfcFecha(hoy))}</div></div>
     <div class="cli"><div class="n">${pmEsc(cli.nombre)}</div><div class="d">${datos || '&nbsp;'}</div></div>
-    <h2>Portafolio vigente · margen sobre el costo de la receta actual</h2>
+    <h2>Portafolio vigente · margen sobre el costo estándar presupuestado</h2>
     <div class="resumen">${port.length} productos · margen promedio simple <b style="color:${rclColor(prom)}">${rclPct(prom)}</b> · ${bajo} por debajo de ${RCL_META} %</div>
-    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio venta cliente</th><th class="n" style="width:7%">Desc.</th><th class="n" style="width:13%">Precio de colocación</th><th class="n" style="width:11%">Costo receta</th><th class="n" style="width:11%">Utilidad</th><th class="n" style="width:9%">Margen</th></tr></thead>
+    <table><thead><tr><th style="width:8%">Código</th><th>Producto</th><th class="n" style="width:13%">Precio venta cliente</th><th class="n" style="width:7%">Desc.</th><th class="n" style="width:13%">Precio de colocación</th><th class="n" style="width:11%">Costo std</th><th class="n" style="width:11%">Utilidad</th><th class="n" style="width:9%">Margen</th></tr></thead>
     <tbody>${cuerpo1}</tbody></table>
     ${bloque2}
-    <div class="pie">Costo = ₡/g de la receta actual (materiales con merma + mano de obra + gastos) × peso del producto. Margen = (precio − costo) ÷ precio; verde desde ${RCL_META} %, ámbar 20–40 %, rojo bajo 20 %. Precios en colones, sin IVA. Impreso el ${pmEsc(pfcFecha(hoy))}.</div>
+    <div class="pie">Costo estándar: ${pmEsc(presVigenteTxt())}. Margen = (precio − costo) ÷ precio; verde desde ${RCL_META} %, ámbar 20–40 %, rojo bajo 20 %. Precios en colones, sin IVA. Impreso el ${pmEsc(pfcFecha(hoy))}.</div>
     <script>window.onload=function(){window.print()}<\/script></body></html>`;
   const w = window.open('', '_blank');
   if (!w) { pmToast('El navegador bloqueó la ventana de impresión', 'err'); return; }
