@@ -33,7 +33,7 @@ async function contInit(vista) {
   contRender();
 }
 function contRender() { if (_cont.vista === 'plan') contRenderPlan(); else if (_cont.vista === 'ape') contRenderApe(); else contRenderBal(); }
-function contPeriodo(t) { const h = _cont.hasta || pmHoy(); _cont.desde = t === 'mes' ? h.slice(0, 8) + '01' : t === 'ytd' ? h.slice(0, 4) + '-01-01' : CONT_ARRANQUE; contRender(); }
+function contPeriodo(t) { if (t === 'ant') { const y = +pmHoy().slice(0, 4) - 1; _cont.desde = y + '-01-01'; _cont.hasta = y + '-12-31'; contRender(); return; } const h = _cont.hasta || pmHoy(); _cont.desde = t === 'mes' ? h.slice(0, 8) + '01' : t === 'ytd' ? h.slice(0, 4) + '-01-01' : CONT_ARRANQUE; contRender(); }
 function contSet(k, v) { _cont[k] = v; contRender(); }
 // Atajo del menú: abre el Balance de comprobación directamente en una de sus vistas ('er' estado de resultados, 'bg' balance general)
 function contAbrir(v) { _cont.ver = v; showTab('pg-cont-bal'); }
@@ -179,9 +179,9 @@ function contHtmlER(asi, nombre) {
     <tr><td class="l" colspan="2"><b>Gastos operativos</b></td></tr>${e.gas.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin gastos</td></tr>'}${tot('Gastos operativos', e.gastos, pct(e.gastos))}
     ${tot('Utilidad neta', e.neta, pct(e.neta))}</tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Variación positiva = desfavorable (sube el costo); negativa = favorable (lo baja). La mano de obra y la carga fabril aplicadas (5115/5116) restan a las reales (5105/5106/5109): lo que queda es la variación.</div>
-    <div class="row" style="margin-top:10px;align-items:flex-end"><div class="col"><b>Cierre de mes:</b> ${cierre ? 'cerrado hasta ' + _contEsc(cierre) : 'ningún mes cerrado'}</div>
+    <div class="row noprint" style="margin-top:10px;align-items:flex-end"><div class="col"><b>Cierre de mes:</b> ${cierre ? 'cerrado hasta ' + _contEsc(cierre) : 'ningún mes cerrado'}</div>
     <div class="col"><button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ${_contEsc(_cont.hasta.slice(0, 7))}</button> ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>
-    <div style="font-size:11px;opacity:.7;margin-top:6px">Un mes cerrado no admite asientos manuales ni saldos de apertura con fecha dentro de él, salvo que lo reabras. Los asientos automáticos nacen de los documentos (pedidos, recibos, compras), que se anulan desde su propio módulo.</div></div>`;
+    <div class="noprint" style="font-size:11px;opacity:.7;margin-top:6px">Un mes cerrado no admite asientos manuales ni saldos de apertura con fecha dentro de él, salvo que lo reabras. Los asientos automáticos nacen de los documentos (pedidos, recibos, compras), que se anulan desde su propio módulo.</div></div>`;
 }
 // Presentación estándar: un saldo contrario a la naturaleza de la cuenta va entre paréntesis, sin signo menos (₡12 974 → ₡(12 974))
 const _contMp = n => n < -0.5 ? '₡(' + _contM(-n).replace('₡', '') + ')' : _contM(n);
@@ -391,8 +391,8 @@ function contRenderBal() {
   });
   const t = k => filas.reduce((s, x) => s + x[k], 0);
   const sal = v => v >= 0 ? [_contM(v), ''] : ['', _contM(-v)];
-  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button><button class="pill ${_cont.ver === 'cie' ? 'on' : ''}" onclick="contSet('ver','cie')">🔒 Cierres de mes</button><button class="pill ${_cont.ver === 'cxc' ? 'on' : ''}" onclick="contSet('ver','cxc')">🧾 Cuentas por cobrar</button></div>`;
-  const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div><div class="col"><label>Período rápido</label><div><button class="btn btn-sm btn-out" onclick="contPeriodo('mes')">Mes</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ytd')">Año a la fecha</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('todo')">Acumulado</button></div></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
+  const tabs = `<div class="pills"><button class="pill ${_cont.ver === 'bal' ? 'on' : ''}" onclick="contSet('ver','bal')">⚖️ Balance de comprobación</button><button class="pill ${_cont.ver === 'asi' ? 'on' : ''}" onclick="contSet('ver','asi')">📒 Asientos</button><button class="pill ${_cont.ver === 'aux' ? 'on' : ''}" onclick="contSet('ver','aux')">📑 Auxiliar por cuenta</button><button class="pill ${_cont.ver === 'er' ? 'on' : ''}" onclick="contSet('ver','er')">📈 Estado de resultados</button><button class="pill ${_cont.ver === 'bg' ? 'on' : ''}" onclick="contSet('ver','bg')">🏦 Balance general</button><button class="pill ${_cont.ver === 'pat' ? 'on' : ''}" onclick="contSet('ver','pat')">📊 Cambios en el patrimonio</button><button class="pill ${_cont.ver === 'flu' ? 'on' : ''}" onclick="contSet('ver','flu')">💵 Flujo de efectivo</button><button class="pill ${_cont.ver === 'cie' ? 'on' : ''}" onclick="contSet('ver','cie')">🔒 Cierres de mes</button><button class="pill ${_cont.ver === 'cxc' ? 'on' : ''}" onclick="contSet('ver','cxc')">🧾 Cuentas por cobrar</button><button class="pill ${_cont.ver === 'raz' ? 'on' : ''}" onclick="contSet('ver','raz')">📐 Razones e índices</button></div>`;
+  const filtros = `<div class="card"><div class="ctitle">Período</div><div class="row"><div class="col"><label>Desde</label><input type="date" value="${_cont.desde}" onchange="contSet('desde',this.value)"></div><div class="col"><label>Hasta</label><input type="date" value="${_cont.hasta}" onchange="contSet('hasta',this.value)"></div><div class="col"><label>Período rápido</label><div><button class="btn btn-sm btn-out" onclick="contPeriodo('mes')">Mes</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ytd')">Año a la fecha</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('todo')">Acumulado</button> <button class="btn btn-sm btn-out" onclick="contPeriodo('ant')">Año anterior</button></div></div>${_cont.ver === 'asi' ? `<div class="col"><label>Buscar</label><input type="text" value="${_contEsc(_cont.q)}" placeholder="Cliente, proveedor, cuenta…" onchange="contSet('q',this.value)"></div>` : ''}</div></div>`;
   let cuerpo;
   if (_cont.ver === 'er') cuerpo = contHtmlER(asi, nombre); else if (_cont.ver === 'bg') cuerpo = contHtmlBG(asi, nombre);
   else if (_cont.ver === 'aux') cuerpo = contHtmlAux(asi, nombre);
@@ -400,6 +400,7 @@ function contRenderBal() {
   else if (_cont.ver === 'cxc') cuerpo = contHtmlCxc(asi, nombre);
   else if (_cont.ver === 'pat') cuerpo = contHtmlPat(asi, nombre);
   else if (_cont.ver === 'flu') cuerpo = contHtmlFlu(asi, nombre);
+  else if (_cont.ver === 'raz') cuerpo = contHtmlRazones(asi, nombre);
   else if (_cont.ver === 'bal') {
     cuerpo = `<div class="card"><div class="ctitle">Balance de comprobación · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Cuenta</th><th class="l">Nombre</th><th>Saldo inicial</th><th>Débitos</th><th>Créditos</th><th>Saldo final deudor</th><th>Saldo final acreedor</th></tr></thead><tbody>` +
       filas.map(x => { const [sd, sa] = sal(x.fin); return `<tr><td class="l">${_contEsc(x.c)}</td><td class="l">${_contEsc(x.n)}</td><td>${_contM(x.ini)}</td><td>${_contM(x.d)}</td><td>${_contM(x.h)}</td><td>${sd}</td><td>${sa}</td></tr>`; }).join('') +
@@ -411,7 +412,9 @@ function contRenderBal() {
     cuerpo = `<div class="card"><div class="ctitle">${lista.length} asientos</div><div style="overflow-x:auto"><table class="ct-t"><thead><tr><th class="l">Fecha</th><th class="l">Detalle</th><th class="l">Debe (cargo)</th><th class="l">Haber (abono)</th><th>Monto</th><th></th></tr></thead><tbody>` +
       (lista.map(a => `<tr><td class="l">${_contEsc(a.f)}</td><td class="l">${_contEsc(a.det)}${a.tipo === 'manual' ? ' <span style="font-size:10px;opacity:.6">(manual)</span>' : ''}</td><td class="l">${_contEsc(a.debe)} ${_contEsc(nombre(a.debe))}</td><td class="l">${_contEsc(a.haber)} ${_contEsc(nombre(a.haber))}</td><td>${_contM(a.monto)}</td><td>${a.tipo === 'manual' ? `<button class="btn btn-sm btn-out" onclick="contAsientoAnular('${a.id}')">Anular</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;opacity:.6;padding:14px">Sin asientos en el período</td></tr>') + '</tbody></table></div></div>' + contFormManual();
   }
-  root.innerHTML = _contEstilo + tabs + filtros + contIvaPanel(per) + cuerpo;
+  // Los estados y el análisis se muestran en pantalla; imprimir es un botón opcional
+  if (['bal', 'er', 'bg', 'pat', 'flu', 'raz'].includes(_cont.ver)) cuerpo = `<div id="cont-print">${cuerpo}</div><div style="margin:8px 0"><button class="btn btn-out" onclick="contImprimir()">🖨️ Imprimir</button></div>`;
+  root.innerHTML = _contEstilo + tabs + filtros + (_cont.ver === 'raz' ? '' : contIvaPanel(per)) + cuerpo;
 }
 
 // ── Auxiliar por cuenta (mayor auxiliar): cada asiento que toca una cuenta en un mes o rango, con saldo corrido ──
@@ -458,6 +461,15 @@ function contAuxImprimir() {
   const el = document.getElementById('cont-aux-print'); if (!el) return;
   const w = window.open('', '_blank'); if (!w) { pmToast('Permite las ventanas emergentes para imprimir', 'err'); return; }
   w.document.write('<html><head><meta charset="utf-8"><title>Auxiliar por cuenta</title>' + _contEstilo + '<style>body{font-family:sans-serif;padding:16px}.ctitle{font-size:16px;font-weight:700;margin-bottom:4px}</style></head><body>' + el.innerHTML + '</body></html>');
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+}
+
+// Imprime lo que está en pantalla (estado financiero o análisis), sin botones ni controles
+function contImprimir() {
+  const el = document.getElementById('cont-print'); if (!el) return;
+  const copia = el.cloneNode(true); copia.querySelectorAll('.noprint,button,input,select').forEach(x => x.remove());
+  const w = window.open('', '_blank'); if (!w) { pmToast('Permite las ventanas emergentes para imprimir', 'err'); return; }
+  w.document.write('<html><head><meta charset="utf-8"><title>PanMaestro · Estados financieros</title>' + _contEstilo + '<style>body{font-family:sans-serif;padding:16px;color:#2b1d12}.ctitle{font-size:16px;font-weight:700;margin-bottom:8px}.card{margin-bottom:16px}.ct-t{font-size:11px}</style></head><body><div style="font-size:18px;font-weight:700;margin-bottom:10px">PanMaestro</div>' + copia.innerHTML + '</body></html>');
   w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
 }
 
