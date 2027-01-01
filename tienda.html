@@ -66,15 +66,19 @@ section .sub{color:var(--tinta2);max-width:60ch;margin:0 0 28px}
 .filtros{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
 .pill{border:1px solid var(--linea);background:var(--papel);color:var(--tinta);border-radius:999px;padding:7px 16px;font:500 14px var(--sans);cursor:pointer}
 .pill.on{background:var(--verde);border-color:var(--verde);color:#fff}
-.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
-.prod{background:var(--papel);border:1px solid var(--linea);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
-.prod .foto{aspect-ratio:4/3;background:linear-gradient(135deg,var(--corteza-c),#E7D3B3);display:flex;align-items:center;justify-content:center;font-family:var(--serif);font-size:56px;color:var(--corteza);overflow:hidden}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:720px){.grid{gap:18px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}}
+.prod{background:var(--papel);border:2px solid var(--corteza-c);border-radius:18px;padding:8px;display:flex;flex-direction:column}
+.prod .foto{aspect-ratio:1/1;border-radius:12px;background:linear-gradient(135deg,var(--corteza-c),#E7D3B3);display:flex;align-items:center;justify-content:center;font-family:var(--serif);font-size:48px;color:var(--corteza);overflow:hidden}
 .prod .foto img{width:100%;height:100%;object-fit:cover}
-.prod .cuerpo{padding:16px;display:flex;flex-direction:column;gap:6px;flex:1}
-.prod h3{font-size:20px}
-.prod .meta{font-size:13px;color:var(--tinta2)}
-.prod .desc{font-size:14px;color:var(--tinta2);margin:2px 0 0}
-.prod .pie{margin-top:auto;padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.prod .cuerpo{padding:10px 4px 2px;display:flex;flex-direction:column;gap:4px;flex:1}
+.prod h3{font-size:16px;line-height:1.25}
+.prod .meta{font-size:12px;color:var(--tinta2)}
+.prod .desc{font-size:13px;color:var(--tinta2);margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.prod .pie{margin-top:auto;padding-top:8px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.mas{width:44px;height:44px;border-radius:12px;border:2px solid var(--corteza-c);background:var(--papel);font-size:26px;line-height:1;cursor:pointer;color:var(--tinta)}
+.prod .cant{width:100%;justify-content:space-between;background:var(--corteza-c)}
+.prod .cant button{width:44px;height:40px}
 .precio{font-weight:600;font-size:18px;color:var(--verde-o)}
 .prox{font-size:12px;font-weight:600;color:var(--corteza);background:var(--corteza-c);padding:5px 10px;border-radius:999px}
 .cant{display:inline-flex;align-items:center;border:1px solid var(--linea);border-radius:999px;overflow:hidden}
@@ -384,17 +388,18 @@ function pintarProductos() {
     const meta = [p.peso_g ? p.peso_g + ' g' : '', p.tipo === 'galleta' ? 'Galleta' : ''].filter(Boolean).join(' · ');
     const pie = p.proximamente
       ? '<span class="precio">' + money(p.precio) + '</span><span class="prox">Próximamente</span>'
-      : '<span class="precio">' + money(p.precio) + '</span>' +
-        '<span class="cant" role="group" aria-label="Cantidad de ' + esc(p.nombre) + '">' +
+      : '<span class="precio">' + money(p.precio) + '</span>' + (!q
+        ? '<button type="button" class="mas" data-id="' + esc(p.id) + '" data-d="1" aria-label="Agregar ' + esc(p.nombre) + '">+</button>'
+        : '<span class="cant" role="group" aria-label="Cantidad de ' + esc(p.nombre) + '">' +
         '<button type="button" data-id="' + esc(p.id) + '" data-d="-1" aria-label="Quitar uno">−</button>' +
-        '<output>' + q + '</output>' +
-        '<button type="button" data-id="' + esc(p.id) + '" data-d="1" aria-label="Agregar uno">+</button></span>';
+        '<output>🧺 ' + q + '</output>' +
+        '<button type="button" data-id="' + esc(p.id) + '" data-d="1" aria-label="Agregar uno">+</button></span>');
     return '<article class="prod"><div class="foto">' + (foto ? '<img loading="lazy" alt="' + esc(p.nombre) + '" src="' + esc(foto) + '" onerror="this.remove()">' : inicial) + '</div>' +
       '<div class="cuerpo"><h3>' + esc(p.nombre) + '</h3>' + (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') +
       (p.descripcion ? '<p class="desc">' + esc(p.descripcion) + '</p>' : '') +
       '<div class="pie">' + pie + '</div></div></article>';
   }).join('');
-  $('grid').querySelectorAll('.cant button').forEach(b => b.onclick = () => cambiar(b.dataset.id, +b.dataset.d));
+  $('grid').querySelectorAll('button[data-d]').forEach(b => b.onclick = () => cambiar(b.dataset.id, +b.dataset.d));
 }
 function cambiar(id, d) {
   const n = Math.max(0, Math.min(50, (carrito[id] || 0) + d));
