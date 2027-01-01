@@ -42,11 +42,25 @@ function _navPush(entrada) {
   try { history.pushState({ d: _navStack.length }, ''); } catch (e) { /* sin historial */ }
   navBotonAtras();
 }
+// Abre el menú en el grupo (Costos, Finanzas…) al que pertenece una pantalla
+function _navMenuDe(tab) {
+  const btn = document.querySelector('#nav .nav-group .ntab[data-tab="' + tab + '"]') ||
+    [...document.querySelectorAll('#nav .nav-group .ntab')].find(b => (b.getAttribute('onclick') || '').includes("'" + tab + "'"));
+  const drop = btn && btn.closest('.group-drop'); if (!drop) return;
+  setTimeout(() => {   // después del clic de la flecha, que cierra los desplegables
+    document.querySelectorAll('.group-drop').forEach(d => d.classList.remove('show'));
+    drop.classList.add('show');
+    if (!pmMenuEsEscritorio()) document.getElementById('nav').classList.add('open');
+    btn.scrollIntoView({ block: 'center' });
+  }, 80);
+}
 function navNivel(volver) { _navPush({ tab: _navActual, volver }); }
 function _navAplicar(e) {
   if (!e) return;
   if (e.clave) _navCapas.delete(e.clave);
+  const sale = _navActual;
   if (e.tab !== _navActual) showTab(e.tab, true);
+  if (e.tab === 'pg-dash' && sale !== 'pg-dash' && !e.volver) _navMenuDe(sale);   // se entró desde el menú: ← devuelve a ese grupo
   if (e.volver) e.volver();
   navBotonAtras();
   navRevisarLuego();               // si no se cerró (canceló una confirmación), se vuelve a anotar
