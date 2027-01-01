@@ -59,7 +59,6 @@ function contHtmlRazones(asi, nombre) {
   if (er.neta < 0) alertas.push('El período cerró con pérdida.');
   if (r.corriente !== null && r.corriente < 1) alertas.push('Los activos de corto plazo no alcanzan para pagar las deudas de corto plazo.');
   if (r.patrimonio < 0) alertas.push('El patrimonio es negativo.');
-  if (Math.abs(contSaldosA(asi, _cont.hasta)['6102'] || 0) < 0.5 && er.neta > 0) alertas.push('No hay remuneración del propietario registrada (6102): la utilidad y los márgenes no descuentan tu trabajo.');
   if (r.dias < 60) alertas.push('El período tiene ' + r.dias + ' días: ROA, ROE y rotaciones son del período, no anuales.');
   return `<div class="card"><div class="ctitle">Análisis financiero · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">${[['Ventas netas', er.ventas], ['Utilidad neta', er.neta], ['Activos', r.activos], ['Patrimonio', r.patrimonio], ['Capital de trabajo', r.capTrabajo], ['Caja y bancos', r.efectivo]].map(([n, v]) => _razTarjeta(n, _contMp(v), '', '')).join('')}</div>
