@@ -167,8 +167,8 @@ function contHtmlER(asi, nombre) {
   const e = contEstados(asi, _cont.desde, _cont.hasta).er, pct = v => e.ventas > 0 ? ` <span style="opacity:.55;font-size:10px">${(v / e.ventas * 100).toFixed(1)} %</span>` : '';
   const fila = (x, ind) => `<tr><td class="l" style="padding-left:${ind ? 22 : 8}px">${_contEsc(x.c)} ${_contEsc(x.n || nombre(x.c))}</td><td>${_contM(x.v)}</td></tr>`;
   const filaV = x => `<tr><td class="l" style="padding-left:22px">${_contEsc(x.c)} ${_contEsc(x.n || nombre(x.c))}</td><td>${x.v > 0 ? '+ ' : ''}${_contM(x.v)}</td></tr>`;
-  const tot = (t, v, extra) => `<tr class="tot"><td class="l">${t}</td><td>${_contM(v)}${extra || ''}</td></tr>`;
-  const cierre = _cont.cierre || '';
+  const tot = (t, v, extra) => `<tr class="tot"><td class="l">${t}</td><td>${_contM(v)}<span style="white-space:nowrap">${extra || ''}</span></td></tr>`;
+  const cierre = _cont.cierre || '', prox = contSiguienteMes(), listo = contFinMes(prox) < pmHoy();   // el botón nombra el mes que de verdad se cerraría
   return `<div class="card"><div class="ctitle">Estado de resultados · ${_contEsc(_cont.desde)} a ${_contEsc(_cont.hasta)}</div><div style="overflow-x:auto"><table class="ct-t"><tbody>
     <tr><td class="l" colspan="2"><b>Ingresos</b></td></tr>${e.ing.map(x => fila(x, 1)).join('')}${tot('Ventas netas', e.ventas)}
     <tr><td class="l" colspan="2"><b>Costo de ventas</b> · al estándar, con la cantidad real vendida</td></tr>${e.cvStd.map(x => fila(x, 1)).join('') || '<tr><td class="l" style="padding-left:22px;opacity:.6" colspan="2">Sin costo estándar en el período</td></tr>'}
@@ -181,7 +181,7 @@ function contHtmlER(asi, nombre) {
     ${tot('Utilidad neta', e.neta, pct(e.neta))}</tbody></table></div>
     <div style="font-size:11px;opacity:.7;margin-top:6px">Variación positiva = desfavorable (sube el costo); negativa = favorable (lo baja). La mano de obra y la carga fabril aplicadas (5115/5116) restan a las reales (5105/5106/5109): lo que queda es la variación.</div>
     <div class="row noprint" style="margin-top:10px;align-items:flex-end"><div class="col"><b>Cierre de mes:</b> ${cierre ? 'cerrado hasta ' + _contEsc(cierre) : 'ningún mes cerrado'}</div>
-    <div class="col"><button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ${_contEsc(_cont.hasta.slice(0, 7))}</button> ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>
+    <div class="col">${listo ? '<button class="btn btn-gold" onclick="contCerrarMes()">Cerrar el mes de ' + _contEsc(prox) + '</button>' : '<div style="font-size:12px;opacity:.8">' + _contEsc(prox) + ' se podrá cerrar cuando termine el mes.</div>'} ${cierre ? '<button class="btn btn-sm btn-out" onclick="contReabrirMes()">Reabrir último mes</button>' : ''}</div></div>
     <div class="noprint" style="font-size:11px;opacity:.7;margin-top:6px">Un mes cerrado no admite asientos manuales ni saldos de apertura con fecha dentro de él, salvo que lo reabras. Los asientos automáticos nacen de los documentos (pedidos, recibos, compras), que se anulan desde su propio módulo.</div></div>`;
 }
 // Presentación estándar: un saldo contrario a la naturaleza de la cuenta va entre paréntesis, sin signo menos (₡12 974 → ₡(12 974))
