@@ -74,6 +74,17 @@ function opgFechaTxt(iso) {
   return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// Lote de una orden: número de OP + día de emisión (ddmmaa) + 2 dígitos propios de la orden.
+// Los dígitos salen del id de la orden: parecen al azar pero no cambian al reimprimir.
+function opgLote(o) {
+  if (!o || !o.numero) return '';
+  const d = o.created_at ? new Date(o.created_at) : new Date();
+  const dos = n => String(n).padStart(2, '0');
+  let h = 0;
+  for (const c of String(o.id || o.numero)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `${String(o.numero).replace(/\D/g, '')}-${dos(d.getDate())}${dos(d.getMonth() + 1)}${dos(d.getFullYear() % 100)}-${dos(h % 100)}`;
+}
+
 function opgSumarDias(iso, n) {
   const p = String(iso).slice(0, 10).split('-').map(Number);
   const d = new Date(p[0], p[1] - 1, p[2] + n);
@@ -663,7 +674,7 @@ function opgPintarRes() {
         <div class="opg-ord">
           <span class="opg-num">${pmEsc(p.orden.numero)}</span>
           <div style="flex:1 1 220px"><b>${pmEsc(p.orden.producto_cod)} · ${pmEsc(p.orden.producto_nombre)}</b>
-            <div class="opg-mu">Inicio ${pmEsc(opgFechaTxt(p.orden.fecha_inicio))} · ${opgF(p.orden.unidades)} × ${opgF(p.orden.peso_unidad_g)} g · masa cruda ${opgF(p.orden.masa_cruda_g)} g</div></div>
+            <div class="opg-mu">Lote <b>${pmEsc(opgLote(p.orden))}</b> · Inicio ${pmEsc(opgFechaTxt(p.orden.fecha_inicio))} · ${opgF(p.orden.unidades)} × ${opgF(p.orden.peso_unidad_g)} g · masa cruda ${opgF(p.orden.masa_cruda_g)} g</div></div>
           <div style="flex:2 1 300px">${_opgChipsDocs({ docs: p.docs }, p.orden.numero)}</div>
           <button class="btn btn-out btn-sm" onclick="opgImprimir([_opgEmitidas[${k}]])">🖨 Imprimir</button>
         </div>`).join('')}
@@ -756,7 +767,7 @@ function opgPintarTabla() {
     const peds = opgPedidosTxt(o);
     return `<tr${anul ? ' style="opacity:.55"' : ''}>
       <td class="ck"><input type="checkbox" ${_opgSel.has(o.id) ? 'checked' : ''} onchange="opgToggleSel('${o.id}',this.checked)" aria-label="Seleccionar ${pmEsc(o.numero)}" style="width:auto;min-width:0"></td>
-      <td class="ord"><div class="nw"><span class="opg-num">${pmEsc(o.numero)}</span></div><div style="margin-top:4px"><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></div></td>
+      <td class="ord"><div class="nw"><span class="opg-num">${pmEsc(o.numero)}</span></div><div class="nw opg-mu">Lote ${pmEsc(opgLote(o))}</div><div style="margin-top:4px"><span class="opg-est opg-est-${pmEsc(o.estado)}">${pmEsc(OPG_ESTADOS[o.estado] || o.estado)}</span></div></td>
       <td class="pro"><div>${pmEsc(o.producto_cod)} · ${pmEsc(o.producto_nombre || '')}</div><div>${chips}</div><div style="font-size:11px">${peds}</div></td>
       <td class="fec"><div class="nw"><span class="opg-mu">Prog.</span> ${pmEsc(opgFechaTxt(o.fecha_inicio))}${anul || o.estado === 'terminada' ? '' : ` <button class="btn btn-out btn-sm" style="padding:0 6px" title="Reprogramar" aria-label="Reprogramar ${pmEsc(o.numero)}" onclick="opgReprogramar('${o.id}')">📅</button>`}</div>${o.fecha_terminacion ? `<div class="nw"><span class="opg-mu">Term.</span> ${pmEsc(opgFechaTxt(o.fecha_terminacion))}</div>` : ''}</td>
       <td class="n can"><div>${opgF(o.unidades)} × ${opgF(o.peso_unidad_g)} g</div><div class="opg-mu">Masa ${opgF(o.masa_cruda_g || 0)} g</div></td>
@@ -932,14 +943,15 @@ function opgDocHTML(orden, doc, todosDocs) {
   const merma = Number(orden.merma_pct) || 0;
 
   const meta = esPrincipal
-    ? `<div class="w2"><small>Producto</small><b>${pmEsc(orden.producto_cod)} · ${pmEsc(orden.producto_nombre || '')}</b></div>
+    ? `<div class="w2"><small>Lote</small><b>${pmEsc(opgLote(orden))}</b></div>
+       <div class="w2"><small>Producto</small><b>${pmEsc(orden.producto_cod)} · ${pmEsc(orden.producto_nombre || '')}</b></div>
        <div><small>Receta</small><b>${pmEsc(orden.receta_code || '')}${orden.receta_nombre ? ' · ' + pmEsc(orden.receta_nombre) : ''}</b></div>
        <div><small>Inicio de producción</small><b>${pmEsc(opgFechaTxt(orden.fecha_inicio))}</b></div>
        <div><small>Unidades × peso</small><b>${opgF(orden.unidades)} × ${opgF(orden.peso_unidad_g)} g</b></div>
        <div><small>Masa cruda${merma > 0 ? ' (merma ' + opgF(merma) + ' %)' : ''}</small><b>${opgF(orden.masa_cruda_g || 0)} g</b></div>
        <div class="w2"><small>Documentos de esta orden</small><b>${(todosDocs || []).map(d => pmEsc(orden.numero + (d.sufijo ? '-' + d.sufijo : ''))).join(' · ')}</b></div>
-       <div><small>Emitida</small><b>${pmEsc(opgFechaTxt(String(orden.created_at || '').slice(0, 10) || pmHoy()))}</b></div>`
-    : `<div class="w2"><small>Para la orden</small><b>${pmEsc(orden.numero)} · ${pmEsc(orden.producto_cod)} ${pmEsc(orden.producto_nombre || '')}</b></div>
+       <div><small>Emitida</small><b>${pmEsc((orden.created_at ? new Date(orden.created_at).toLocaleDateString('es-CR') : opgFechaTxt(pmHoy())))}</b></div>`
+    : `<div class="w2"><small>Para la orden</small><b>${pmEsc(orden.numero)} · Lote ${pmEsc(opgLote(orden))} · ${pmEsc(orden.producto_cod)} ${pmEsc(orden.producto_nombre || '')}</b></div>
        <div><small>Cantidad requerida</small><b>${opgF(doc.cantidad_g)} g</b></div>
        <div class="w2"><small>${esPrincipal ? '' : 'Detalle'}</small><b>${pmEsc(String(doc.titulo || '').replace(/^[^·]*· ?/, ''))}</b></div>
        <div><small>Inicio de producción de la orden</small><b>${pmEsc(opgFechaTxt(orden.fecha_inicio))}</b></div>`;
