@@ -8,8 +8,7 @@ let _pvig = { estado: 'sin-cargar', anio: '', ym: '', version: null, std: {}, pr
 async function presVigenteCargar() {
   const ym = pmHoy().slice(0, 7), anio = ym.slice(0, 4);
   const d = { estado: 'sin-conexion', anio, ym, version: null, std: {}, precio: {} };
-  try {
-    if (pmDB.disponible()) {
+  try {   // siempre se intenta leer: si no hay conexión, el catch lo deja dicho
       const rev = ((await pmDB.get('pres_revision', {}, `*&anio=eq.${anio}&anulada=eq.false&estado=eq.aprobada&order=version.desc&limit=1`)) || [])[0];
       const cor = rev ? ((await pmDB.get('pres_corrida', {}, `*&revision_id=eq.${rev.id}&limit=1`)) || [])[0] : null;
       d.estado = 'sin-presupuesto';
@@ -22,7 +21,6 @@ async function presVigenteCargar() {
         (std || []).forEach(s => { d.std[s.codigo] = s; if (porId[s.producto_id]) d.precio[s.codigo] = porId[s.producto_id]; });
         d.version = rev.version; d.estado = 'ok';
       }
-    }
   } catch (e) { console.warn('[presVigenteCargar]', e.message); }
   _pvig = d;
   return d;

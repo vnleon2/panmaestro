@@ -147,7 +147,7 @@ function mmRender() {
     <div class="col"><label>Simular: costos ± %</label><input type="number" step="0.5" value="${_mm.pc || ''}" placeholder="0" onchange="mmPct('pc',this.value)"></div>
     <div class="col">${pmOrdenSelHTML('mm', 'codigo', 'mmOrden')}</div>
     <div class="col"><label>Buscar</label><input type="text" value="${pmEsc(_mm.q)}" placeholder="código o nombre" oninput="mmBuscar(this.value)"></div></div>
-    <div class="row" style="align-items:center;margin-top:8px"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" ${_mm.soloMov ? 'checked' : ''} onchange="mmSoloMov(this.checked)"> Solo con movimiento en el mes</label>
+    <div class="row" style="align-items:center;margin-top:8px"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" ${_mm.soloMov ? 'checked' : ''} onchange="mmSoloMov(this.checked)"> Solo con ventas en el mes</label>
     <button class="btn btn-out btn-sm" onclick="mmLimpiar()">↺ Volver al Budget</button><button class="btn btn-out btn-sm" onclick="window.print()">🖨 Imprimir</button></div></div>`;
   if (!d) { el.innerHTML = bar + '<div class="ph">Cargando…</div>'; return; }
   if (d.error) { el.innerHTML = bar + `<div class="card" style="color:#B91C1C">${pmEsc(d.error)}</div>`; return; }
