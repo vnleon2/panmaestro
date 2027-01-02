@@ -677,7 +677,7 @@ async function hjpEmitirOPs(rc) {
         costo_std_total: d.costo, notas: 'Lote ' + d.lote + ' de ' + d.nLotes + ' · Hoja del panadero' + _hjpTxtNumero() + (d.ajuste ? ' · ' + d.ajuste : '')
       } } };
       const r = await opgEmitir({ fecha }, c);
-      hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: r.orden.numero, id: r.orden.id });
+      hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: r.orden.numero, id: r.orden.id, creada: r.orden.created_at || new Date().toISOString() });
       try { await _hjpGrabarEnlaces(r.orden.id, d.cod, asig.get(d.key)); }
       catch (eEnl) { sinEnlace = true; console.warn('[hjpEmitirOPs] enlace con pedidos:', eEnl.message); }
       st.ops = hechas; st.firma = firma;
@@ -1043,6 +1043,43 @@ function _hjpClientesHTML() {
     <table class="hjp-t"><thead><tr><th>Cliente</th><th>Pedido</th><th class="n">Unidades</th></tr></thead><tbody>${filas}</tbody></table>`;
 }
 
+// ── Número de lote en la hoja ─────────────────────────────────
+// El lote nace al emitir la OP (opgLote: n.º de OP + fecha de emisión + 2 dígitos). La hoja guarda de cada OP
+// su fecha de creación («creada») para mostrar el mismo número en pantalla y en papel.
+function _hjpLoteOP(h) {
+  return h && h.numero && h.id && h.creada && typeof opgLote === 'function' ? opgLote({ numero: h.numero, id: h.id, created_at: h.creada }) : '';
+}
+function _hjpOPTxt(h) {
+  if (!h) return 'OP y lote pendientes';
+  const l = _hjpLoteOP(h);
+  return '<b>' + pmEsc(h.numero) + '</b>' + (l ? ' · Lote <b>' + pmEsc(l) + '</b>' : '');
+}
+// Panes de un lote de mezcla (y de las recetas que toman masa de él) con su OP y lote
+function _hjpOPsTarjeta(g, i, rep) {
+  if (_hjpSim) return [];
+  const linea = (p, h) => pmEsc(p.cod || p.p.cod) + ': ' + _hjpOPTxt(h);
+  const propias = (rep[i] || []).map(r => linea(r, (_hjpSt(g.recCode).ops || []).find(o => o.key === r.key)));
+  const ajenas = [];
+  (g.aportes || []).forEach(a => (_hjpSt(a.rec).ops || []).forEach(h => ajenas.push(pmEsc(h.cod) + ': ' + _hjpOPTxt(h))));
+  return propias.concat(ajenas);
+}
+function _hjpTablaOPsHTML(plan) {
+  if (_hjpSim) return '';
+  const filas = [];
+  plan.grupos.forEach(g => {
+    if (g.soloMezcla) return;
+    const ops = _hjpSt(g.recCode).ops || [];
+    hjpOPsPlan(g).drafts.forEach(d => {
+      const h = ops.find(o => o.key === d.key);
+      filas.push(`<tr><td>${pmEsc(d.cod)} · ${pmEsc(d.nombre)}</td><td class="n">${opgF(d.uds)}</td><td>${h ? '<b>' + pmEsc(h.numero) + '</b>' : 'pendiente'}</td>
+        <td style="font-size:15px;white-space:nowrap"><b>${pmEsc(_hjpLoteOP(h)) || (h ? '—' : 'pendiente de OP')}</b></td></tr>`);
+    });
+  });
+  if (!filas.length) return '';
+  return `<div class="hjp-h3">ÓRDENES DE PRODUCCIÓN Y NÚMERO DE LOTE</div>
+    <table class="hjp-t"><thead><tr><th>Pan</th><th class="n">Unidades</th><th>OP</th><th>Lote</th></tr></thead><tbody>${filas.join('')}</tbody></table>`;
+}
+
 function _hjpHojaHTML(plan) {
   const fecha = opgFechaTxt(_hjpFecha || pmHoy());
   const encabezado = (sub, num, fechaIzq) => `<div class="hjp-hd"><div><div class="a">PanMaestro</div><div class="b">San Joaquín de Flores, Heredia${fechaIzq ? ' · ' + pmEsc(fechaIzq) : ''}</div></div>
@@ -1063,6 +1100,7 @@ function _hjpHojaHTML(plan) {
     ${encabezado(_hjpNombreHoja().toUpperCase(), fecha)}
     <div class="hjp-h3">QUÉ SE PRODUCE</div>
     <table class="hjp-t"><thead><tr><th>Pan</th><th class="n">Unidades</th><th class="n">Peso (g)</th><th class="n">Masa (g)</th></tr></thead><tbody>${filasProd}</tbody></table>
+    ${_hjpTablaOPsHTML(plan)}
     <div class="hjp-h3">MASA A MEZCLAR POR RECETA (incluye la merma estándar)</div>
     <table class="hjp-t"><thead><tr><th>Receta</th><th class="n">Masa a vender (g)</th><th class="n">Merma</th><th class="n">Masa a mezclar</th><th>Lotes de mezcla</th></tr></thead><tbody>
       ${plan.grupos.map(g => {
@@ -1220,7 +1258,7 @@ function _hjpLotesHTML(g, tituloRec) {
   const ops = e.st.ops || [];
   return e.lotes.map((x, i) => {
     const inf = hjpLoteInfo(g, x, e.rel);
-    const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + (r.uds === 1 ? ' ud' : ' uds') + ' de ' + opgF(r.p.pesoU) + ' g = ' + opgF(r.gramos) + ' g' + (h ? ' · <b>' + pmEsc(h.numero) + '</b>' : ''); });
+    const panes = rep[i].map(r => { const h = ops.find(o => o.key === r.key); return pmEsc(r.p.cod + ' · ' + r.p.nombre) + ' — ' + opgF(r.uds) + (r.uds === 1 ? ' ud' : ' uds') + ' de ' + opgF(r.p.pesoU) + ' g = ' + opgF(r.gramos) + ' g' + (h ? ' · ' + _hjpOPTxt(h) : ''); });
     const lev = e.rel ? _hjpRelTxt(e.rel) + ' (ajustada)' : (e.relForm ? _hjpRelTxt(e.relForm) + ' (de la fórmula)' : '—');
     return `<section class="hjp-rec">
     ${tituloRec(g, x, 'LOTE ' + (i + 1) + ' DE ' + n + (e.aprobado ? '' : ' · SIN VISTO BUENO'))}
@@ -1466,7 +1504,7 @@ function _hjpAdoptarOPs(g, rc, base) {
     if (hechas.some(h => h.id === o.id || h.numero === o.numero)) return;
     const m = /Lote (\d+) de (\d+)/.exec(o.notas || '');
     const d = m && drafts.find(x => x.lote === Number(m[1]) && x.nLotes === Number(m[2]) && x.cod === o.producto_cod && !hechas.some(h => h.key === x.key));
-    if (d) hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: o.numero, id: o.id });
+    if (d) hechas.push({ key: d.key, lote: d.lote, cod: d.cod, nombre: d.nombre, uds: d.uds, numero: o.numero, id: o.id, creada: o.created_at });
     else sueltas.push(o);
   });
   if (hechas.length && (!st.ops || hechas.length !== st.ops.length)) { st.ops = hechas; st.firma = _hjpFirma(g); _hjpGuardar(); }
@@ -1512,7 +1550,8 @@ async function _hjpSincOPs(plan) {
       }
       // estado actual de cada OP (para ver cuáles ya se terminaron)
       (_hjpSt(g.recCode).ops || []).forEach(h => {
-        const o = base.find(x => x.id === h.id); if (!o) return;
+        const o = base.find(x => x.id === h.id || x.numero === h.numero); if (!o) return;
+        if (o.created_at && (h.creada !== o.created_at || h.id !== o.id)) { h.creada = o.created_at; h.id = o.id; repintar = true; _hjpGuardar(); }
         if (h.estado !== o.estado || h.terminada !== (o.fecha_terminacion || null)) { h.estado = o.estado; h.terminada = o.fecha_terminacion || null; repintar = true; }
       });
     } catch (e) { delete _hjpSincHechas[k]; console.warn('[hjpSincOPs]', e.message); }
@@ -1598,7 +1637,7 @@ function _hjpOPsHTML(g, e, rc) {
     const h = hechas.find(x => x.key === d.key);
     return `<div class="hjp-op"><span>Lote ${d.lote}</span><span style="flex:1 1 180px"><b>${pmEsc(d.cod)}</b> · ${pmEsc(d.nombre)}</span>
       <span>${opgF(d.uds)} × ${opgF(d.pesoU)} g</span><span>masa ${opgF(d.masaG)} g</span>
-      <span>${h ? `<b class="hjp-ok">${pmEsc(h.numero)}</b>${h.estado === 'terminada' ? ' ✅ terminada' + (h.terminada ? ' ' + pmEsc(String(h.terminada).slice(5).split('-').reverse().join('/')) : '') : h.estado === 'en_proceso' ? ' ▶ en proceso' : ''}` : '<span class="hjp-mu">sin emitir</span>'}</span></div>`;
+      <span>${h ? `<b class="hjp-ok">${pmEsc(h.numero)}</b>${_hjpLoteOP(h) ? ' · Lote <b>' + pmEsc(_hjpLoteOP(h)) + '</b>' : ''}${h.estado === 'terminada' ? ' ✅ terminada' + (h.terminada ? ' ' + pmEsc(String(h.terminada).slice(5).split('-').reverse().join('/')) : '') : h.estado === 'en_proceso' ? ' ▶ en proceso' : ''}` : '<span class="hjp-mu">sin emitir</span>'}</span></div>`;
   }).join('');
   const avisos = plan.avisos.map(a => `<div class="hjp-mal">⚠ ${pmEsc(a)}</div>`).join('');
   let accion;
@@ -2126,6 +2165,7 @@ function hjpImprimirTarjetas() {
           <div class="gr"><small>Referencia</small><b>${pmEsc(_hjpNube.numero || '—')} · lote ${i + 1} de ${n} · ${pmEsc(g.recCode)}</b></div>
         </div>
         ${panes ? `<div class="pz-nota"><b>Panes de este lote:</b> ${panes}</div>` : ''}
+        ${_hjpOPsTarjeta(g, i, rep).length ? `<div class="pz-nota" style="font-size:15px;border:2px solid #000;padding:5px 8px"><b>ORDEN Y LOTE DE PRODUCCIÓN</b><br>${_hjpOPsTarjeta(g, i, rep).join('<br>')}</div>` : ''}
         ${g.fuente ? `<div class="pz-nota" style="font-size:15px;font-weight:800">MASA: tomar ${opgF(g.fuente.g)} g de la mezcla de ${pmEsc(g.fuente.rec)} ${pmEsc(g.fuente.recNombre)} (no se mezcla aquí).</div>` : ''}
         ${e.aprobado ? '' : '<div class="pz-nota">(lote sin visto bueno)</div>'}${bloques}
         <div class="pz-nota" style="font-size:14px;font-weight:800;text-align:right">${g.fuente ? 'TOTAL A PESAR AQUÍ (sin la masa): ' : 'TOTAL DEL LOTE (todo): '}${opgF(total)} g</div>

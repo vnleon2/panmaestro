@@ -141,7 +141,8 @@ function hcpRenderDetalle() {
       <div class="row">
         <div style="width:26px"><label>N.º</label><div style="padding:7px 0;font-weight:700">${i + 1}</div></div>
         <div style="flex:2;min-width:180px"><label>Orden de producción (opcional)</label>
-          <select onchange="hcpProdOrden('${p.id}', this.value)">${_hcpOpcionesOrden(p.orden_id)}</select></div>
+          <select onchange="hcpProdOrden('${p.id}', this.value)">${_hcpOpcionesOrden(p.orden_id)}</select>
+          ${_hcpLoteOP(p) ? '<div style="font-size:14px;margin-top:4px">Lote <b>' + pmEsc(_hcpLoteOP(p)) + '</b></div>' : ''}</div>
         ${_hcp.productos.length > 1 ? `<button class="btn btn-out btn-xs" title="Quitar este producto" onclick="hcpProdBorrar('${p.id}')">✕</button>` : ''}
       </div>
       <div class="row" style="margin-top:6px">
@@ -333,6 +334,12 @@ function _hcpMasaIni(masa, merma, cod) {
   return masa != null ? Math.round(masa * exFactorEntradaProd(cod, merma || 0)) : null;
 }
 
+// Número de lote de la OP de un producto de la hoja (nace al emitir la orden)
+function _hcpLoteOP(p) {
+  const o = _hcp.ordenes.find(x => x.id === p.orden_id || (p.op_numero && x.numero === p.op_numero));
+  return o && typeof opgLote === 'function' ? opgLote(o) : '';
+}
+
 // Mantiene hcp_hojas al día con los productos (la lista de hojas y otros reportes
 // leen producto/OP/masa de la hoja): nombres unidos, OP, y masas sumadas.
 async function _hcpSincronizarHoja() {
@@ -472,7 +479,7 @@ function hcpImprimir(enBlanco) {
   const prods = enBlanco ? [] : _hcp.productos;
   const filasProd = Array.from({ length: Math.max(3, prods.length) }, (_, i) => {
     const p = prods[i] || {};
-    return `<tr><td>${prods[i] ? i + 1 : ''}</td><td>${pmEsc(p.producto_nombre || '')}</td><td>${pmEsc(p.cliente_nom || '')}</td><td>${pmEsc(p.op_numero || '')}</td>
+    return `<tr><td>${prods[i] ? i + 1 : ''}</td><td>${pmEsc(p.producto_nombre || '')}</td><td>${pmEsc(p.cliente_nom || '')}</td><td>${pmEsc(p.op_numero || '')}${_hcpLoteOP(p) ? '<br><b>Lote ' + pmEsc(_hcpLoteOP(p)) + '</b>' : ''}</td>
       <td>${p.masa_pedida_g ?? ''}</td><td>${p.merma_pct ?? ''}</td><td>${p.masa_inicial_g != null ? Math.round(p.masa_inicial_g) : ''}</td></tr>`;
   }).join('');
   // parámetros del testigo: se imprimen siempre (también en la hoja en blanco)
