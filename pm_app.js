@@ -79,7 +79,7 @@ window.addEventListener('popstate', ev => {
 });
 
 // ── Ventanas y sub-pantallas: se detectan solas, sin tocar cada módulo ──
-const _NAV_VISTAS = ['cv-nueva', 'cv-gm', 'cv-maestro', 'cv-personal', 'cv-nombres', 'rec-vista', 'prem-vista', 'amas-vista', 'gmrec-vista', 'cstrp-detalle', 'cstun-vista'];
+const _NAV_VISTAS = ['cv-nueva', 'cv-gm', 'cv-maestro', 'cv-personal', 'cv-nombres', 'rec-vista', 'prem-vista', 'amas-vista', 'gmrec-vista', 'cstrp-detalle'];
 const _NAV_CERRAR = /^([✕✖×]|([✕✖×‹←] ?)?(cerrar|cancelar|volver|lista|recetas)|[✕✖×])$/i;
 let _navClaves = 0, _navPend = null;
 
