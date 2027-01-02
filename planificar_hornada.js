@@ -208,7 +208,7 @@ function phnOrigenHtml(soloElegidas) {
   return `<div class="card" id="phn-origen" style="overflow-x:auto"><b>${soloElegidas ? 'Lo escogido para hornear' : 'Escoge lo que vas a hornear'}</b>
     ${soloElegidas ? '' : `<button class="btn btn-out btn-sm" onclick="phnElegirTodos(true)">Marcar todo</button> <button class="btn btn-out btn-sm" onclick="phnElegirTodos(false)">Desmarcar</button>`}
     <table style="width:100%;font-size:12px;border-collapse:collapse;margin-top:6px"><thead><tr style="text-align:left">
-      <th></th><th>Hornear</th><th>Orden</th><th>Pan</th><th style="text-align:right">Ud</th><th>Pedido</th><th>Entrega</th></tr></thead><tbody>
+      <th></th><th>Hornear a más tardar</th><th>Orden</th><th>Pan</th><th style="text-align:right">Ud</th><th>Pedido</th><th>Entrega</th></tr></thead><tbody>
     ${_phnOrigen.map((x, k) => soloElegidas && !_phnSel.has(k) ? '' : `<tr style="border-top:1px solid rgba(128,128,128,.3)">
       <td>${soloElegidas ? '✔' : `<input type="checkbox" style="width:auto" ${_phnSel.has(k) ? 'checked' : ''} onchange="phnElegir(${k},this.checked)">`}</td>
       <td${x.hornear && x.hornear < hoy ? ' style="color:var(--red)"' : ''}><b>${x.hornear ? lppFecha(x.hornear) : 'sin fecha'}</b></td>
