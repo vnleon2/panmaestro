@@ -137,6 +137,18 @@ function phnGuardarPlan() {
   }, 400);
 }
 
+// qué tan lleno va el horno en una hornada (las bandejas vacías cuentan con la capacidad del pan que más cabe)
+function phnOcupacion(h, bandejas) {
+  const panes = h.trays.reduce((a, b) => a + b.n, 0);
+  const cupo = h.trays.reduce((a, b) => a + b.cap, 0) + Math.max(0, bandejas - h.trays.length) * Math.max(0, ...h.trays.map(b => b.cap));
+  return { panes, cupo, caben: cupo - panes, pct: cupo > 0 ? Math.round(100 * panes / cupo) : 0, minPorPan: panes > 0 ? h.min / panes : 0 };
+}
+function phnAvisoHorno(h, bandejas) {
+  const o = phnOcupacion(h, bandejas), porPan = o.minPorPan.toLocaleString('es-CR', { maximumFractionDigits: 1 });
+  if (!(o.caben > 0)) return `<div style="font-size:12px;color:#15803d">✔ Horno lleno: ${o.panes} panes · ${porPan} min de horno por pan</div>`;
+  return `<div style="font-size:13px;color:var(--red);font-weight:700">⚠️ Vas a prender el horno ${h.min} min por ${o.panes} pan${o.panes === 1 ? '' : 'es'} y caben ${o.cupo} (${o.pct} % lleno): ${porPan} min de horno por pan. Con la misma energía te entran ${o.caben} más.</div>`;
+}
+
 // ── Carga ─────────────────────────────────────────────────────
 function _phnLeerCfg() {
   let c = {};
@@ -379,7 +391,7 @@ function phnResultado() {
       ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)} · sobra ${lppGr(r.sobra)}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
         const libres = _phnCfg.bandejas - h.trays.length;
-        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min</b>
+        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min</b>${phnAvisoHorno(h, _phnCfg.bandejas)}
         ${h.trays.map((b, j) => `<div style="font-size:12px">Bandeja ${j + 1}: <b>${b.n}</b> × ${pmEsc(b.cod)} · ${pmEsc(b.nombre)}${b.n < b.cap ? ` <i>(caben ${b.cap - b.n} más)</i>` : ''}</div>`).join('')}
         ${libres > 0 ? `<div style="font-size:12px"><i>${libres} bandeja${libres === 1 ? '' : 's'} libre${libres === 1 ? '' : 's'}</i></div>` : ''}</div>`;
       }).join('')}
