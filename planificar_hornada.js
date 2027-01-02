@@ -1,13 +1,16 @@
 // planificar_hornada.js — PLANIFICAR HORNADA de cualquier pan (prefijo phn). Opción aparte y voluntaria.
 //
 // PARA QUÉ: con las cantidades a hornear, decir cuántos lotes de batidora hacen falta, qué va en cada bandeja de
-//   cada hornada y cuánto tiempo toma. NO escribe en la base, no emite órdenes y ningún otro módulo depende de él.
+//   cada hornada y cuánto tiempo toma. Solo guarda lo escogido (tabla plan_hornada); no emite órdenes y ningún otro módulo depende de él.
 // Las cantidades se escriben a mano o se traen de los pedidos por producir (mismas reglas que ese listado).
 // El usuario arma la lista de panes y da cantidad, masa por pan, panes por bandeja y minutos de horno.
 // Cada bandeja lleva un solo pan; en una hornada solo se juntan panes con los mismos minutos.
-// Los lotes de batidora se calculan por receta. Los ajustes quedan guardados en este equipo.
+// Los lotes de batidora se calculan por receta. Lo escogido y los ajustes quedan guardados (ver sql_plan_hornada.sql).
 
 const PHN_LS = 'pm_planhornada';
+const PHN_LS_PLAN = 'pm_planhornada_plan';   // copia en el equipo de lo escogido
+let _phnListo = false;    // no se guarda hasta haber recuperado lo guardado
+let _phnCola = Promise.resolve(), _phnEspera = null, _phnAviso = false;
 let _phnCfg = null;      // { bandejas, lote, bandeja:{cod:n}, masa:{cod:g}, min:{cod:min} }
 let _phnLista = [];      // códigos de los panes a hornear
 let _phnCant = {};       // { cod: unidades }
@@ -79,6 +82,61 @@ function phnFilasOP(ops, enlaces, peds, feriados, desde, hasta) {
   }).filter(Boolean);
 }
 
+// ── Lo escogido se guarda ──
+// clave estable de una fila: la OP, o el pedido y el pan si todavía no tiene OP
+function phnClave(x) { return x.op ? 'OP:' + x.op : 'P:' + ((x.pedidos[0] || {}).id || '') + ':' + x.cod; }
+
+// foto de lo que hay en pantalla: lo marcado (con sus unidades) y las cantidades por pan
+function phnFoto() {
+  const sel = {};
+  _phnSel.forEach(k => { const x = _phnOrigen[k]; if (x) sel[phnClave(x)] = { cod: x.cod, uds: x.uds }; });
+  const cant = {};
+  _phnLista.forEach(c => { cant[c] = Number(_phnCant[c]) || 0; });
+  return { sel, cant };
+}
+
+// aplica lo guardado a las filas de hoy. Lo que se puso de más se conserva; un pan cuyas filas
+// marcadas ya no están (se horneó o se anuló la OP) sale de la lista.
+function phnRecuperar(foto, origen) {
+  const sel = new Set(), cant = {};
+  const guardadas = Object.entries((foto || {}).sel || {});
+  origen.forEach((x, k) => { if (guardadas.some(g => g[0] === phnClave(x))) sel.add(k); });
+  Object.entries((foto || {}).cant || {}).forEach(([cod, n]) => {
+    const mias = guardadas.filter(g => g[1].cod === String(cod).toUpperCase());
+    const hoy = [...sel].filter(k => origen[k].cod === String(cod).toUpperCase());
+    if (mias.length && !hoy.length) return;
+    const extra = n - mias.reduce((a, g) => a + g[1].uds, 0);
+    cant[cod] = Math.max(0, extra + hoy.reduce((a, k) => a + origen[k].uds, 0));
+  });
+  return { sel, cant };
+}
+
+async function phnLeerPlan() {
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(PHN_LS_PLAN) || 'null'); } catch (e) { /* sin almacenamiento */ }
+  await _phnCola;
+  try {
+    const r = await pmDB.get('plan_hornada', {}, 'datos&id=eq.1');
+    return (r && r[0] && r[0].datos) || local;
+  } catch (e) {
+    if (!/PGRST205|PGRST200|Could not find|42P01|404/.test(e.message)) console.warn('[phn] plan', e.message);
+    return local;
+  }
+}
+
+function phnGuardarPlan() {
+  if (!_phnListo) return;
+  const datos = Object.assign(phnFoto(), { cfg: _phnCfg });
+  try { localStorage.setItem(PHN_LS_PLAN, JSON.stringify(datos)); } catch (e) { /* sin almacenamiento */ }
+  clearTimeout(_phnEspera);
+  _phnEspera = setTimeout(() => {
+    _phnCola = _phnCola.then(() => pmDB.upsert('plan_hornada', { id: 1, datos, updated_at: new Date().toISOString() })).catch(e => {
+      if (!_phnAviso) { _phnAviso = true; pmToast('Lo escogido quedó guardado solo en este equipo (falta correr sql_plan_hornada.sql o no hay conexión)', 'err', 8000); }
+      console.warn('[phn] guardar', e.message);
+    });
+  }, 400);
+}
+
 // ── Carga ─────────────────────────────────────────────────────
 function _phnLeerCfg() {
   let c = {};
@@ -88,6 +146,7 @@ function _phnLeerCfg() {
 function _phnGuardar() { try { localStorage.setItem(PHN_LS, JSON.stringify(_phnCfg)); } catch (e) { /* sin almacenamiento */ } }
 
 async function phnInit() {
+  _phnListo = false;
   const out = document.getElementById('phn-cuerpo');
   if (!out) return;
   _phnCfg = _phnCfg || _phnLeerCfg();
@@ -99,6 +158,7 @@ async function phnInit() {
   _phnMasaRec = {};
   phnRender();
   phnCargarTiempos();
+  await phnTraerPedidos(true);   // al entrar se ve lo pendiente con lo que ya estaba escogido
 }
 
 // masa a mezclar por pan según su receta: CON merma, sin rellenos
@@ -113,11 +173,11 @@ function phnMasaReceta(i) {
 function phnAgregar() {
   const cod = (document.getElementById('phn-nuevo') || {}).value;
   if (cod && !_phnLista.includes(cod)) _phnLista.push(cod);
-  phnRender();
+  phnRender(); phnGuardarPlan();
 }
 function phnQuitar(cod) {
   _phnSel.forEach(k => { if (_phnOrigen[k].cod === String(cod).toUpperCase()) _phnSel.delete(k); });
-  _phnLista = _phnLista.filter(c => c !== cod); delete _phnCant[cod]; phnRender();
+  _phnLista = _phnLista.filter(c => c !== cod); delete _phnCant[cod]; phnRender(); phnGuardarPlan();
 }
 
 async function phnCargarTiempos() {
@@ -141,8 +201,7 @@ async function phnCargarTiempos() {
 }
 
 // Lo que falta hornear: las órdenes de producción sin terminar (con su pedido) y los pedidos que aún no tienen OP
-async function phnTraerPedidos() {
-  const desde = (document.getElementById('phn-desde') || {}).value || '', hasta = (document.getElementById('phn-hasta') || {}).value || '';
+async function phnTraerPedidos(alEntrar) {
   try {
     let estado = 'Pedido';
     try { const es = await pmDB.get('estados_pedido', {}, 'nombre,orden&order=orden.asc&limit=1'); if (es && es[0]) estado = es[0].nombre; } catch (e) { /* 'Pedido' */ }
@@ -172,18 +231,22 @@ async function phnTraerPedidos() {
     (excep || []).forEach(x => { (porFecha[x.fecha] = porFecha[x.fecha] || new Set()).add(x.canal); });
     const feriados = new Set(Object.keys(porFecha).filter(f => porFecha[f].size >= 3));
 
-    _phnOrigen = phnFilasOP(ops, enlaces, peds, feriados, desde, hasta);
-    const R = lppConstruir(pedidos || [], promos || [], prods || [], null, {}, desde, hasta, null, lppSoloPendiente(lppCobertura(enlaces)));
+    _phnOrigen = phnFilasOP(ops, enlaces, peds, feriados, '', '');   // el rango solo filtra lo que se ve
+    const R = lppConstruir(pedidos || [], promos || [], prods || [], null, {}, '', '', null, lppSoloPendiente(lppCobertura(enlaces)));
     R.panes.forEach(g => g.pedidos.forEach(p => _phnOrigen.push({
       op: '', cod: String(g.cod).toUpperCase(), nombre: g.nombre, uds: p.uds, pedidos: [p], entrega: p.entrega, hornear: phnHornearEl(p.entrega, feriados)
     })));
     _phnOrigen.sort((a, b) => (a.hornear || '9999').localeCompare(b.hornear || '9999') || a.cod.localeCompare(b.cod) || a.op.localeCompare(b.op));
 
-    // nada entra solo: se escoge fila por fila
-    _phnSel = new Set(); _phnLista = []; _phnCant = {};
+    // nada entra solo: queda marcado lo que ya se había escogido
+    const foto = _phnListo ? phnFoto() : await phnLeerPlan();
+    if (!_phnListo && foto && foto.cfg) { _phnCfg = Object.assign(_phnLeerCfg(), foto.cfg); _phnGuardar(); }
+    const r = phnRecuperar(foto, _phnOrigen);
+    _phnSel = r.sel; _phnCant = {}; _phnLista = [];
+    Object.keys(r.cant).forEach(c => { if (_phnItems.some(i => i.cod === c)) { _phnLista.push(c); _phnCant[c] = r.cant[c]; } });
+    _phnListo = true;
     phnRender();
-    const n = _phnOrigen.length;
-    pmToast(n ? 'Marca lo que vas a hornear' : 'No hay pan pendiente de hornear', n ? 'ok' : 'err');
+    if (!alEntrar) pmToast(_phnOrigen.length ? 'Marca lo que vas a hornear' : 'No hay pan pendiente de hornear', _phnOrigen.length ? 'ok' : 'err');
   } catch (e) { pmToast('No pude leer órdenes y pedidos: ' + e.message, 'err', 8000); }
 }
 
@@ -198,8 +261,13 @@ function phnSumar(k, si) {
   if (_phnCant[it.cod] > 0) { if (!_phnLista.includes(it.cod)) _phnLista.push(it.cod); }
   else { _phnLista = _phnLista.filter(c => c !== it.cod); delete _phnCant[it.cod]; }
 }
-function phnElegir(k, si) { phnSumar(k, si); phnRender(); }
-function phnElegirTodos(si) { _phnOrigen.forEach((x, k) => phnSumar(k, si)); phnRender(); }
+function phnElegir(k, si) { phnSumar(k, si); phnRender(); phnGuardarPlan(); }
+function phnElegirTodos(si) { _phnOrigen.forEach((x, k) => { if (!si || phnEnVista(x)) phnSumar(k, si); }); phnRender(); phnGuardarPlan(); }
+// el rango de entrega filtra la tabla; lo marcado se ve siempre
+function phnEnVista(x) {
+  const v = id => (document.getElementById(id) || {}).value || '';
+  return lppEnRango(x.entrega, v('phn-desde'), v('phn-hasta'));
+}
 
 // soloElegidas: para imprimir
 function phnOrigenHtml(soloElegidas) {
@@ -209,7 +277,7 @@ function phnOrigenHtml(soloElegidas) {
     ${soloElegidas ? '' : `<button class="btn btn-out btn-sm" onclick="phnElegirTodos(true)">Marcar todo</button> <button class="btn btn-out btn-sm" onclick="phnElegirTodos(false)">Desmarcar</button>`}
     <table style="width:100%;font-size:12px;border-collapse:collapse;margin-top:6px"><thead><tr style="text-align:left">
       <th></th><th>Hornear a más tardar</th><th>Orden</th><th>Pan</th><th style="text-align:right">Ud</th><th>Pedido</th><th>Entrega</th></tr></thead><tbody>
-    ${_phnOrigen.map((x, k) => soloElegidas && !_phnSel.has(k) ? '' : `<tr style="border-top:1px solid rgba(128,128,128,.3)">
+    ${_phnOrigen.map((x, k) => (soloElegidas ? !_phnSel.has(k) : !_phnSel.has(k) && !phnEnVista(x)) ? '' : `<tr style="border-top:1px solid rgba(128,128,128,.3)">
       <td>${soloElegidas ? '✔' : `<input type="checkbox" style="width:auto" ${_phnSel.has(k) ? 'checked' : ''} onchange="phnElegir(${k},this.checked)">`}</td>
       <td${x.hornear && x.hornear < hoy ? ' style="color:var(--red)"' : ''}><b>${x.hornear ? lppFecha(x.hornear) : 'sin fecha'}</b></td>
       <td>${x.op ? pmEsc(x.op) : '<i>sin OP</i>'}</td><td>${pmEsc(x.cod)} · ${pmEsc(x.nombre)}</td><td style="text-align:right">${lppUd(x.uds)}</td>
@@ -228,13 +296,13 @@ function _phnFilas() {
   }));
 }
 
-function phnCant(cod, v) { _phnCant[cod] = Math.max(0, Math.floor(Number(v) || 0)); phnResultado(); }
+function phnCant(cod, v) { _phnCant[cod] = Math.max(0, Math.floor(Number(v) || 0)); phnResultado(); phnGuardarPlan(); }
 function phnAjuste(campo, v, cod) {
   const n = Math.max(0, Math.floor(Number(v) || 0));
   if (cod) _phnCfg[campo][cod] = n; else _phnCfg[campo] = n;
-  _phnGuardar(); phnResultado();
+  _phnGuardar(); phnResultado(); phnGuardarPlan();
 }
-function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnOrigen = []; _phnSel = new Set(); phnRender(); }
+function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnSel = new Set(); phnRender(); phnGuardarPlan(); }
 function phnOrden(v) { pmOrdenSet('planhornada', v); phnRender(); }
 
 function phnRender() {
