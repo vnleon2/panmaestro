@@ -54,12 +54,12 @@ function phnPlanear(filas, bandejas, lote) {
   });
   const grupos = new Map();
   usadas.filter(f => f.porBandeja > 0 && f.min > 0).forEach(f => {
-    const t = grupos.get(f.min) || [];
+    const k = (f.prog || '') + '|' + f.min, g = grupos.get(k) || { min: f.min, prog: f.prog || '', trays: [] }, t = g.trays;
     for (let q = f.cant; q > 0; q -= f.porBandeja) t.push({ cod: f.cod, nombre: f.nombre, n: Math.min(q, f.porBandeja), cap: f.porBandeja });
-    grupos.set(f.min, t);
+    grupos.set(k, g);
   });
   const hornadas = [];
-  if (bandejas > 0) grupos.forEach((t, min) => { for (let i = 0; i < t.length; i += bandejas) hornadas.push({ min, trays: t.slice(i, i + bandejas) }); });
+  if (bandejas > 0) grupos.forEach(g => { for (let i = 0; i < g.trays.length; i += bandejas) hornadas.push({ min: g.min, prog: g.prog, trays: g.trays.slice(i, i + bandejas) }); });
   return {
     recetas, hornadas,
     nLotes: recetas.reduce((a, r) => a + r.nLotes, 0),
@@ -95,6 +95,27 @@ function phnFilasOP(ops, enlaces, peds, feriados, desde, hasta) {
     return { op: o.numero, cod: String(o.producto_cod || '').toUpperCase(), nombre: o.producto_nombre || '', uds: Number(o.unidades) || 0,
              pedidos: ligados, entrega, hornear: entrega ? phnHornearEl(entrega, feriados) : String(o.fecha_inicio || '').slice(0, 10) };
   }).filter(Boolean);
+}
+
+// ── Programa del horno (los de Ingeniería Industrial) ──
+let _phnProgStd = {};    // { cod: id del programa de su estándar vigente }
+// lo escogido a mano manda (también «sin programa»); si no, el del estándar
+function phnProgDe(cod) {
+  const id = ((_phnCfg || {}).prog || {})[cod] ?? _phnProgStd[cod] ?? '';
+  return id && typeof ihrPrograma === 'function' && ihrPrograma(id) ? String(id) : '';
+}
+// minutos de horno del programa (suma de sus pasos, redondeada hacia arriba)
+function phnProgMin(id) {
+  const p = id ? ihrPrograma(id) : null;
+  return p ? Math.ceil(ihrBorradorDeFases(p.fases).pasos.reduce((a, x) => a + _ihrSegundos(x), 0) / 60) : 0;
+}
+const phnProgNombre = p => (p.numero == null ? '' : 'P' + p.numero + ' · ') + p.nombre;
+// el programa escogido para un pan se le pone también a los de la lista que no tengan ninguno (se puede cambiar)
+function phnPrograma(cod, id) {
+  _phnCfg.prog = _phnCfg.prog || {};
+  const otros = id ? _phnLista.filter(c => c !== cod && !phnProgDe(c)) : [];
+  [cod, ...otros].forEach(c => { _phnCfg.prog[c] = id; delete _phnCfg.min[c]; });   // los minutos salen del programa
+  _phnGuardar(); phnRender(); phnGuardarPlan();
 }
 
 // ── Cuándo voy a hornear ──
@@ -180,7 +201,7 @@ function phnAvisoHorno(h, bandejas) {
 function _phnLeerCfg() {
   let c = {};
   try { c = JSON.parse(localStorage.getItem(PHN_LS) || '{}') || {}; } catch (e) { /* sin almacenamiento */ }
-  return { bandejas: c.bandejas || 4, harina: c.harina || 4000, bandeja: c.bandeja || {}, masa: c.masa || {}, min: c.min || {} };
+  return { bandejas: c.bandejas || 4, harina: c.harina || 4000, bandeja: c.bandeja || {}, masa: c.masa || {}, min: c.min || {}, prog: c.prog || {} };
 }
 function _phnGuardar() { try { localStorage.setItem(PHN_LS, JSON.stringify(_phnCfg)); } catch (e) { /* sin almacenamiento */ } }
 
@@ -197,6 +218,7 @@ async function phnInit() {
   _phnMasaRec = {};
   phnRender();
   phnCargarTiempos();
+  phnCargarProgramas();
   await phnTraerPedidos(true);   // al entrar se ve lo pendiente con lo que ya estaba escogido
 }
 
@@ -226,6 +248,16 @@ function phnAgregar() {
 function phnQuitar(cod) {
   _phnSel.forEach(k => { if (_phnOrigen[k].cod === String(cod).toUpperCase()) _phnSel.delete(k); });
   _phnLista = _phnLista.filter(c => c !== cod); delete _phnCant[cod]; phnRender(); phnGuardarPlan();
+}
+
+async function phnCargarProgramas() {
+  try {
+    await ihrCargar();
+    const std = await pmDB.get('ing_estandar', {}, 'producto_cod,programa_horno_id&estado=eq.vigente');
+    _phnProgStd = {};
+    (std || []).forEach(x => { if (x.programa_horno_id) _phnProgStd[String(x.producto_cod).toUpperCase()] = x.programa_horno_id; });
+    phnRender();
+  } catch (e) { console.warn('[phn] programas', e.message); }
 }
 
 async function phnCargarTiempos() {
@@ -341,7 +373,8 @@ function _phnFilas() {
     cod: i.cod, nombre: i.nombre, receta: phnBase(i.receta, _exRecPorCodigo), hpg: phnHarinaPorGramo(i.receta), cant: Number(_phnCant[i.cod]) || 0,
     porBandeja: _phnCfg.bandeja[i.cod] ?? phnBandejaDefecto(i.nombre, i.peso),
     masa: _phnCfg.masa[i.cod] ?? phnMasaReceta(i),
-    min: _phnCfg.min[i.cod] ?? ((_phnTiempos[i.cod] || {}).horno || phnMinDefecto(i.nombre))
+    prog: phnProgDe(i.cod),
+    min: _phnCfg.min[i.cod] ?? (phnProgMin(phnProgDe(i.cod)) || (_phnTiempos[i.cod] || {}).horno || phnMinDefecto(i.nombre))
   }));
 }
 
@@ -375,7 +408,8 @@ function phnRender() {
           ${campo('Masa por pan con merma (g)', f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Por bandeja', f.porBandeja, `phnAjuste('bandeja',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Minutos horno', f.min, `phnAjuste('min',this.value,'${pmEsc(f.cod)}')`)}
-        </div><div id="phn-est-${pmEsc(f.cod)}" style="font-size:12px;margin-top:4px"></div></div>`).join('')}
+        </div>
+        <label style="font-size:11px;color:var(--cream2);display:block;margin-top:4px">Programa de horno<br><select style="max-width:100%" onchange="phnPrograma('${pmEsc(f.cod)}',this.value)"><option value="">— Sin programa —</option>${(typeof _ihrProgs === 'undefined' ? [] : _ihrProgs).map(p => `<option value="${pmEsc(p.id)}"${String(p.id) === f.prog ? ' selected' : ''}>${pmEsc(phnProgNombre(p))} · ${phnProgMin(p.id)} min</option>`).join('')}</select></label><div id="phn-est-${pmEsc(f.cod)}" style="font-size:12px;margin-top:4px"></div></div>`).join('')}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:flex-end">
         <label style="font-size:11px;color:var(--cream2);display:block">Voy a hornear (día y hora)<br><input type="datetime-local" value="${pmEsc(_phnCuando)}" onchange="phnCuando(this.value)"></label>
         ${campo('Número de bandejas del horno', _phnCfg.bandejas, "phnAjuste('bandejas',this.value)")}
@@ -431,10 +465,12 @@ function phnResultado() {
       ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)}${r.sinHarina ? '' : ' · harina ' + lppGr(r.harina)}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
         const libres = _phnCfg.bandejas - h.trays.length;
-        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min${horario[i] ? ` · entra ${horario[i].entra}, sale ${horario[i].sale}` : ''}</b>${phnAvisoHorno(h, _phnCfg.bandejas)}
+        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1}${h.prog ? ' · ' + pmEsc(phnProgNombre(ihrPrograma(h.prog))) : ''} · ${h.min} min${horario[i] ? ` · entra ${horario[i].entra}, sale ${horario[i].sale}` : ''}</b>${phnAvisoHorno(h, _phnCfg.bandejas)}
         ${h.trays.map((b, j) => `<div style="font-size:12px">Bandeja ${j + 1}: <b>${b.n}</b> × ${pmEsc(b.cod)} · ${pmEsc(b.nombre)}${b.n < b.cap ? ` <i>(caben ${b.cap - b.n} más)</i>` : ''}</div>`).join('')}
         ${libres > 0 ? `<div style="font-size:12px"><i>${libres} bandeja${libres === 1 ? '' : 's'} libre${libres === 1 ? '' : 's'}</i></div>` : ''}</div>`;
       }).join('')}
+      ${[...new Set(P.hornadas.map(h => h.prog).filter(Boolean))].map(id => `<div class="phn-prog" style="margin-top:10px;font-size:12px;break-inside:avoid;overflow-x:auto"><b>Programa de horno ${pmEsc(phnProgNombre(ihrPrograma(id)))}</b>
+        <style>.phn-prog table{border-collapse:collapse}.phn-prog td,.phn-prog th{border:1px solid #999;padding:2px 6px;text-align:center}</style>${ihrFasesHtml(ihrPrograma(id))}</div>`).join('')}
       <div style="margin-top:10px;font-size:12px"><b>Tiempos aproximados</b><br>
         Horno: ${hm(P.horno)}
         ${sinRuta.length ? `<br><i>Sin ruta de tiempos: ${pmEsc(sinRuta.join(', '))}</i>` : `<br>
