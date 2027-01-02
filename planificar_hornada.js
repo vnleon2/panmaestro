@@ -236,7 +236,7 @@ function phnRender() {
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:13px">${pmEsc(f.cod)} · ${pmEsc(f.nombre)}</b>
           <button class="btn btn-out btn-sm" onclick="phnQuitar('${pmEsc(f.cod)}')">✕</button></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${campo('Cantidad', f.cant, `phnCant('${pmEsc(f.cod)}',this.value)`)}
+          ${campo('Cantidad a hornear', f.cant, `phnCant('${pmEsc(f.cod)}',this.value)`)}
           ${campo('Masa por pan con merma (g)', f.masa, `phnAjuste('masa',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Por bandeja', f.porBandeja, `phnAjuste('bandeja',this.value,'${pmEsc(f.cod)}')`)}
           ${campo('Minutos horno', f.min, `phnAjuste('min',this.value,'${pmEsc(f.cod)}')`)}
@@ -272,6 +272,9 @@ function phnResultado() {
     e.style.color = falta.length ? 'var(--red)' : 'var(--cream2)';
     e.textContent = falta.length ? '⚠️ Falta: ' + falta.join(', ')
       : `✔ ${f.cant} panes en ${Math.ceil(f.cant / f.porBandeja)} bandeja(s) · ${f.min} min`;
+    // lo pedido es solo referencia: cuánto se hornea lo decide quien planifica
+    const req = _phnOrigen.filter(x => x.cod === String(f.cod).toUpperCase()).reduce((a, x) => a + x.uds, 0);
+    if (req > 0) e.textContent = `Requerido: ${lppUd(req)}${f.cant > req ? ' · de más: ' + lppUd(f.cant - req) : f.cant < req ? ' · faltan: ' + lppUd(req - f.cant) : ''} · ` + e.textContent;
   });
   if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Agrega los panes y escribe las cantidades, o tráelos de las órdenes y pedidos.</div>'; return; }
   const usadas = filas.filter(f => f.cant > 0);
