@@ -24,18 +24,33 @@ let _phnOrigen = [];     // lo traído: órdenes de producción sin terminar y p
 function phnBandejaDefecto(nombre, peso) { return /jam[oó]n/i.test(nombre) ? (peso >= 1200 ? 2 : peso >= 600 ? 3 : 0) : 0; }
 function phnMinDefecto(nombre) { return /jam[oó]n/i.test(nombre) ? 33 : 0; }
 
-// filas: [{ cod, nombre, receta, cant, porBandeja, masa, min }] → lotes por receta y hornadas por bandejas
+// La masa que se bate: una receta sin harina propia cuya masa es toda otra receta (ej. la de semillas sobre la del día,
+// que solo le agrega relleno y cobertura después) se bate junto con esa otra.
+function phnBase(code, buscar) {
+  let c = code;
+  for (let i = 0; i < 5; i++) {
+    const r = buscar(c);
+    if (!r || (r.flour || []).length || (r.subrecs || []).length !== 1 || Number(r.subrecs[0].pct) !== 100) break;
+    c = r.subrecs[0].recId;
+  }
+  return c;
+}
+
+// filas: [{ cod, nombre, receta, cant, porBandeja, masa, min, hpg }] (hpg = harina por gramo de masa)
+// lote = harina máxima que admite la batidora. → lotes por masa y hornadas por bandejas
 function phnPlanear(filas, bandejas, lote) {
   const usadas = (filas || []).filter(f => f.cant > 0);
   const recs = new Map();
   usadas.forEach(f => {
     const k = f.receta || f.cod;
-    const r = recs.get(k) || { receta: k, masa: 0, cods: [] };
+    const r = recs.get(k) || { receta: k, masa: 0, harina: 0, sinHarina: false, cods: [] };
     r.masa += f.cant * (f.masa || 0); r.cods.push(f.cod); recs.set(k, r);
+    if (f.hpg > 0) r.harina += f.cant * (f.masa || 0) * f.hpg; else r.sinHarina = true;
   });
   const recetas = [...recs.values()].map(r => {
-    const nLotes = lote > 0 ? Math.ceil(r.masa / lote) : 0;
-    return Object.assign(r, { nLotes, sobra: nLotes * lote - r.masa });
+    const tope = r.sinHarina ? r.masa : r.harina;   // sin la harina de la receta se limita por masa (queda del lado seguro)
+    const nLotes = lote > 0 ? Math.ceil(tope / lote) : 0;
+    return Object.assign(r, { nLotes });
   });
   const grupos = new Map();
   usadas.filter(f => f.porBandeja > 0 && f.min > 0).forEach(f => {
@@ -173,6 +188,15 @@ async function phnInit() {
   await phnTraerPedidos(true);   // al entrar se ve lo pendiente con lo que ya estaba escogido
 }
 
+// harina por gramo de masa (sin rellenos ni coberturas)
+function phnHarinaPorGramo(code) {
+  try {
+    const r = _exRecPorCodigo(code), m = r ? _exMasaBase(r) : 0;
+    if (!(m > 0)) return 0;
+    return exHojas(exExpandir(r).filter(n => n.tipo !== 'addon')).filter(h => EX_HARINA_RE.test(h.n)).reduce((a, h) => a + h.g, 0) / m;
+  } catch (e) { console.warn('[phn] harina', code, e.message); return 0; }
+}
+
 // masa a mezclar por pan según su receta: CON merma, sin rellenos
 function phnMasaReceta(i) {
   if (_phnMasaRec[i.cod] === undefined) {
@@ -301,7 +325,7 @@ function phnOrigenHtml(soloElegidas) {
 // ── Pantalla ──────────────────────────────────────────────────
 function _phnFilas() {
   return _phnItems.filter(i => _phnLista.includes(i.cod)).map(i => ({
-    cod: i.cod, nombre: i.nombre, receta: i.receta, cant: Number(_phnCant[i.cod]) || 0,
+    cod: i.cod, nombre: i.nombre, receta: phnBase(i.receta, _exRecPorCodigo), hpg: phnHarinaPorGramo(i.receta), cant: Number(_phnCant[i.cod]) || 0,
     porBandeja: _phnCfg.bandeja[i.cod] ?? phnBandejaDefecto(i.nombre, i.peso),
     masa: _phnCfg.masa[i.cod] ?? phnMasaReceta(i),
     min: _phnCfg.min[i.cod] ?? ((_phnTiempos[i.cod] || {}).horno || phnMinDefecto(i.nombre))
@@ -341,7 +365,7 @@ function phnRender() {
         </div><div id="phn-est-${pmEsc(f.cod)}" style="font-size:12px;margin-top:4px"></div></div>`).join('')}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:flex-end">
         ${campo('Número de bandejas del horno', _phnCfg.bandejas, "phnAjuste('bandejas',this.value)")}
-        ${campo('Lote de batidora (g)', _phnCfg.lote, "phnAjuste('lote',this.value)")}
+        ${campo('Harina máx. por lote (g)', _phnCfg.lote, "phnAjuste('lote',this.value)")}
         <button class="btn btn-gold" onclick="phnVerPlan()">🧮 Ver plan de hornada</button>
         <button class="btn btn-out" onclick="phnLimpiar()">Vaciar lista</button>
       </div></div>
@@ -387,8 +411,8 @@ function phnResultado() {
     <div class="card" id="phn-hoja">
       <div style="font-weight:700;font-size:15px">${P.panes} panes · ${P.nLotes} lote${P.nLotes === 1 ? '' : 's'} · ${P.hornadas.length} hornada${P.hornadas.length === 1 ? '' : 's'}</div>
       ${avisos.map(a => `<div style="color:var(--red);font-size:12px;margin-top:4px">${pmEsc(a)}</div>`).join('')}
-      <div style="margin-top:8px"><b>Lotes de batidora de ${lppGr(_phnCfg.lote)}</b>
-      ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)} · sobra ${lppGr(r.sobra)}</div>`).join('')}</div>
+      <div style="margin-top:8px"><b>Lotes de batidora (hasta ${lppGr(_phnCfg.lote)} de harina)</b>
+      ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)}${r.sinHarina ? '' : ' · harina ' + lppGr(r.harina)}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
         const libres = _phnCfg.bandejas - h.trays.length;
         return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min</b>${phnAvisoHorno(h, _phnCfg.bandejas)}
