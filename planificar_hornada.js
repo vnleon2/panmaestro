@@ -97,6 +97,18 @@ function phnFilasOP(ops, enlaces, peds, feriados, desde, hasta) {
   }).filter(Boolean);
 }
 
+// ── Cuándo voy a hornear ──
+let _phnCuando = '';     // 'aaaa-mm-ddThh:mm'
+const phnHora = d => d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+const phnDia = d => d.toLocaleDateString('es-CR', { weekday: 'long', day: 'numeric', month: 'long' });
+// horas en que entra y sale cada hornada, una detrás de otra
+function phnHorario(cuando, hornadas) {
+  let t = new Date(cuando || '').getTime();
+  if (!t) return [];
+  return hornadas.map(h => { const ini = new Date(t); t += h.min * 60000; return { entra: phnHora(ini), sale: phnHora(new Date(t)) }; });
+}
+function phnCuando(v) { _phnCuando = v || ''; phnResultado(); phnGuardarPlan(); }
+
 // ── Lo escogido se guarda ──
 // clave estable de una fila: la OP, o el pedido y el pan si todavía no tiene OP
 function phnClave(x) { return x.op ? 'OP:' + x.op : 'P:' + ((x.pedidos[0] || {}).id || '') + ':' + x.cod; }
@@ -107,7 +119,7 @@ function phnFoto() {
   _phnSel.forEach(k => { const x = _phnOrigen[k]; if (x) sel[phnClave(x)] = { cod: x.cod, uds: x.uds }; });
   const cant = {};
   _phnLista.forEach(c => { cant[c] = Number(_phnCant[c]) || 0; });
-  return { sel, cant };
+  return { sel, cant, cuando: _phnCuando };
 }
 
 // aplica lo guardado a las filas de hoy. Lo que se puso de más se conserva; un pan cuyas filas
@@ -278,6 +290,7 @@ async function phnTraerPedidos(alEntrar) {
     const foto = _phnListo ? phnFoto() : await phnLeerPlan();
     if (!_phnListo && foto && foto.cfg) { _phnCfg = Object.assign(_phnLeerCfg(), foto.cfg); _phnGuardar(); }
     const r = phnRecuperar(foto, _phnOrigen);
+    _phnCuando = (foto && foto.cuando) || '';
     _phnSel = r.sel; _phnCant = {}; _phnLista = [];
     Object.keys(r.cant).forEach(c => { if (_phnItems.some(i => i.cod === c)) { _phnLista.push(c); _phnCant[c] = r.cant[c]; } });
     _phnListo = true;
@@ -338,7 +351,7 @@ function phnAjuste(campo, v, cod) {
   if (cod) _phnCfg[campo][cod] = n; else _phnCfg[campo] = n;
   _phnGuardar(); phnResultado(); phnGuardarPlan();
 }
-function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnSel = new Set(); phnRender(); phnGuardarPlan(); }
+function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnSel = new Set(); _phnCuando = ''; phnRender(); phnGuardarPlan(); }
 function phnOrden(v) { pmOrdenSet('planhornada', v); phnRender(); }
 
 function phnRender() {
@@ -364,6 +377,7 @@ function phnRender() {
           ${campo('Minutos horno', f.min, `phnAjuste('min',this.value,'${pmEsc(f.cod)}')`)}
         </div><div id="phn-est-${pmEsc(f.cod)}" style="font-size:12px;margin-top:4px"></div></div>`).join('')}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:flex-end">
+        <label style="font-size:11px;color:var(--cream2);display:block">Voy a hornear (día y hora)<br><input type="datetime-local" value="${pmEsc(_phnCuando)}" onchange="phnCuando(this.value)"></label>
         ${campo('Número de bandejas del horno', _phnCfg.bandejas, "phnAjuste('bandejas',this.value)")}
         ${campo('Harina máx. por lote (g)', _phnCfg.harina, "phnAjuste('harina',this.value)")}
         <button class="btn btn-gold" onclick="phnVerPlan()">🧮 Ver plan de hornada</button>
@@ -407,15 +421,17 @@ function phnResultado() {
   if (P.sinDatos.length) avisos.push('Faltan "por bandeja" o "minutos" (no entran en las hornadas): ' + P.sinDatos.map(f => f.cod).join(', '));
   if (P.sinMasa.length) avisos.push('Falta la masa por pan (los lotes salen cortos): ' + P.sinMasa.map(f => f.cod).join(', '));
   if (!(_phnCfg.bandejas > 0)) avisos.push('Falta el número de bandejas.');
+  const horario = phnHorario(_phnCuando, P.hornadas);
   out.innerHTML = `
     <div class="card" id="phn-hoja">
+      ${_phnCuando ? `<div style="font-weight:700;font-size:16px;margin-bottom:4px">🔥 Horneo: ${pmEsc(phnDia(new Date(_phnCuando)))}, ${phnHora(new Date(_phnCuando))}</div>` : ''}
       <div style="font-weight:700;font-size:15px">${P.panes} panes · ${P.nLotes} lote${P.nLotes === 1 ? '' : 's'} · ${P.hornadas.length} hornada${P.hornadas.length === 1 ? '' : 's'}</div>
       ${avisos.map(a => `<div style="color:var(--red);font-size:12px;margin-top:4px">${pmEsc(a)}</div>`).join('')}
       <div style="margin-top:8px"><b>Lotes de batidora (hasta ${lppGr(_phnCfg.harina)} de harina)</b>
       ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)}${r.sinHarina ? '' : ' · harina ' + lppGr(r.harina)}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
         const libres = _phnCfg.bandejas - h.trays.length;
-        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min</b>${phnAvisoHorno(h, _phnCfg.bandejas)}
+        return `<div style="margin-top:10px;break-inside:avoid"><b>Hornada ${i + 1} · ${h.min} min${horario[i] ? ` · entra ${horario[i].entra}, sale ${horario[i].sale}` : ''}</b>${phnAvisoHorno(h, _phnCfg.bandejas)}
         ${h.trays.map((b, j) => `<div style="font-size:12px">Bandeja ${j + 1}: <b>${b.n}</b> × ${pmEsc(b.cod)} · ${pmEsc(b.nombre)}${b.n < b.cap ? ` <i>(caben ${b.cap - b.n} más)</i>` : ''}</div>`).join('')}
         ${libres > 0 ? `<div style="font-size:12px"><i>${libres} bandeja${libres === 1 ? '' : 's'} libre${libres === 1 ? '' : 's'}</i></div>` : ''}</div>`;
       }).join('')}
