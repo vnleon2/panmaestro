@@ -2709,11 +2709,11 @@
 <!-- ═══ 🧮 Planificar hornada: opcional, solo lectura ═══ -->
 <div class="page" id="pg-planhornada">
   <div class="pg-title">🧮 Planificar hornada</div>
-  <div class="pg-sub">Arma la lista de panes a hornear: lotes de batidora, qué va en cada bandeja y tiempos. Es opcional: no guarda nada ni cambia pedidos u órdenes.</div>
+  <div class="pg-sub">Arma la lista de panes a hornear: lotes de batidora, qué va en cada bandeja y tiempos. Lo que escojas queda guardado; no cambia pedidos ni órdenes.</div>
   <div class="card">
     <div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
-      <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="phn-desde"></div>
-      <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="phn-hasta"></div>
+      <div class="col sm" style="min-width:150px"><label>Entrega desde</label><input type="date" id="phn-desde" onchange="phnRender()"></div>
+      <div class="col sm" style="min-width:150px"><label>Entrega hasta</label><input type="date" id="phn-hasta" onchange="phnRender()"></div>
       <div class="col" style="flex:none"><button class="btn btn-out" onclick="phnTraerPedidos()">📥 Traer órdenes y pedidos</button></div>
       <div class="col sm" style="min-width:140px"><label>Ordenar por</label><select id="phn-orden" onchange="phnOrden(this.value)"><option value="codigo">Código</option><option value="nombre">Nombre</option></select></div>
     </div>
@@ -3319,7 +3319,7 @@
 <script src="plan_libre.js?v=20270101a"></script>
 <script src="programacion_semana.js?v=20261224m"></script>
 <script src="cocinero.js?v=20261230p"></script>
-<script src="planificar_hornada.js?v=20270101b"></script>
+<script src="planificar_hornada.js?v=20270101c"></script>
 
 <script src="pedidos_reglas.js?v=20261224f"></script>
 <script src="logistica.js?v=20261224g"></script>
