@@ -14,6 +14,7 @@ let _phnCant = {};       // { cod: unidades }
 let _phnTiempos = {};    // { cod: { lote: min por lote, pieza: min por pan } } (de las rutas de Costos)
 let _phnItems = [];      // todos los panes
 let _phnMasaRec = {};    // { cod: masa por pan según receta }
+let _phnOrigen = [];     // lo traído: órdenes de producción sin terminar y pedidos sin OP, con el día en que hay que hornear
 
 // ── Puras ─────────────────────────────────────────────────────
 function phnBandejaDefecto(nombre, peso) { return /jam[oó]n/i.test(nombre) ? (peso >= 1200 ? 2 : peso >= 600 ? 3 : 0) : 0; }
@@ -48,6 +49,33 @@ function phnPlanear(filas, bandejas, lote) {
     sinDatos: usadas.filter(f => !(f.porBandeja > 0 && f.min > 0)),
     sinMasa: usadas.filter(f => !(f.masa > 0))
   };
+}
+
+// día en que hay que hornear: el día hábil anterior a la entrega (ni domingo ni feriado)
+function phnHornearEl(entrega, feriados) {
+  const p = String(entrega || '').slice(0, 10).split('-').map(Number);
+  if (p.length < 3 || !p[0]) return '';
+  const d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+  const iso = () => d.toISOString().slice(0, 10);
+  do { d.setUTCDate(d.getUTCDate() - 1); } while (d.getUTCDay() === 0 || (feriados && feriados.has(iso())));
+  return iso();
+}
+
+// ops: OP sin terminar · enlaces: op_pedidos · peds: { 'P<id>'|'R<id>': { num, cliente, entrega } }
+// Con rango de entrega, la OP entra si alguno de sus pedidos cae en él (sin pedido, por su fecha de inicio).
+function phnFilasOP(ops, enlaces, peds, feriados, desde, hasta) {
+  return (ops || []).map(o => {
+    const ligados = (enlaces || []).filter(e => e.orden_id === o.id).map(e => peds[e.pedido_tipo + e.pedido_id]
+      || { num: e.pedido_num || 'pedido', cliente: '', entrega: '' });
+    const entregas = ligados.map(p => String(p.entrega || '').slice(0, 10)).filter(Boolean).sort();
+    if (desde || hasta) {
+      const fechas = entregas.length ? entregas : [String(o.fecha_inicio || '').slice(0, 10)];
+      if (!fechas.some(x => lppEnRango(x, desde, hasta))) return null;
+    }
+    const entrega = entregas[0] || '';
+    return { op: o.numero, cod: String(o.producto_cod || '').toUpperCase(), nombre: o.producto_nombre || '', uds: Number(o.unidades) || 0,
+             pedidos: ligados, entrega, hornear: entrega ? phnHornearEl(entrega, feriados) : String(o.fecha_inicio || '').slice(0, 10) };
+  }).filter(Boolean);
 }
 
 // ── Carga ─────────────────────────────────────────────────────
@@ -108,31 +136,68 @@ async function phnCargarTiempos() {
   } catch (e) { console.warn('[phn] tiempos', e.message); }
 }
 
-// Unidades pedidas y aún sin producir, con las reglas de "Pedidos por producir"
+// Lo que falta hornear: las órdenes de producción sin terminar (con su pedido) y los pedidos que aún no tienen OP
 async function phnTraerPedidos() {
   const desde = (document.getElementById('phn-desde') || {}).value || '', hasta = (document.getElementById('phn-hasta') || {}).value || '';
   try {
     let estado = 'Pedido';
     try { const es = await pmDB.get('estados_pedido', {}, 'nombre,orden&order=orden.asc&limit=1'); if (es && es[0]) estado = es[0].nombre; } catch (e) { /* 'Pedido' */ }
-    const [pedidos, promos, prods, enlaces] = await Promise.all([
+    const opcional = q => q.catch(e => {
+      if (/PGRST205|PGRST200|Could not find|42P01|404/.test(e.message)) return [];
+      throw e;
+    });
+    const [pedidos, promos, prods, enlaces, ops, excep] = await Promise.all([
       pmDB.get('pedidos', {}, `id,numero_pedido,fecha_entrega,cliente_nom,tipo,status,pedido_lineas(producto_id,cantidad)&status=in.(${[estado, 'Por producir prepagado'].map(x => '"' + x + '"').map(encodeURIComponent).join(',')})&limit=1000`),
       pmDB.get('pedido_promo', {}, 'id,titulo,cliente_id,fecha_entrega,estado,pedido_promo_det(producto_id,cantidad)&estado=eq.confirmado&limit=1000'),
       pmDB.get('productos_terminados', {}),
-      pmDB.get('op_pedidos', {}, 'pedido_tipo,pedido_id,producto_cod,unidades,op_ordenes(numero,estado)&limit=5000').catch(e => {
-        if (/PGRST205|PGRST200|Could not find|42P01|404/.test(e.message)) return [];
-        throw e;
-      })
+      opcional(pmDB.get('op_pedidos', {}, 'orden_id,pedido_tipo,pedido_id,pedido_num,producto_cod,unidades,op_ordenes(numero,estado)&limit=5000')),
+      opcional(pmDB.get('op_ordenes', {}, 'id,numero,estado,producto_cod,producto_nombre,unidades,fecha_inicio&estado=not.in.(terminada,anulada)&order=numero.asc&limit=1000')),
+      pmDB.get('mps_excepciones', {}).catch(() => [])
     ]);
-    const R = lppConstruir(pedidos || [], promos || [], prods || [], null, {}, desde, hasta, null, lppCobertura(enlaces));
+    // pedidos ligados a esas OP, en cualquier estatus
+    const abiertas = new Set((ops || []).map(o => o.id));
+    const ids = t => [...new Set((enlaces || []).filter(e => e.pedido_tipo === t && abiertas.has(e.orden_id)).map(e => e.pedido_id))];
+    const peds = {};
+    (promos || []).forEach(o => { peds['R' + o.id] = { num: 'PRM · ' + (o.titulo || 'promocional'), cliente: '', entrega: o.fecha_entrega }; });
+    if (ids('P').length) {
+      (await pmDB.get('pedidos', {}, `id,numero_pedido,cliente_nom,fecha_entrega&id=in.(${ids('P').join(',')})`) || [])
+        .forEach(o => { peds['P' + o.id] = { num: o.numero_pedido || 'sin número', cliente: o.cliente_nom || '', entrega: o.fecha_entrega }; });
+    }
+    // feriado = fecha sin entrega en los tres canales
+    const porFecha = {};
+    (excep || []).forEach(x => { (porFecha[x.fecha] = porFecha[x.fecha] || new Set()).add(x.canal); });
+    const feriados = new Set(Object.keys(porFecha).filter(f => porFecha[f].size >= 3));
+
+    _phnOrigen = phnFilasOP(ops, enlaces, peds, feriados, desde, hasta);
+    const R = lppConstruir(pedidos || [], promos || [], prods || [], null, {}, desde, hasta, null, lppSoloPendiente(lppCobertura(enlaces)));
+    R.panes.forEach(g => g.pedidos.forEach(p => _phnOrigen.push({
+      op: '', cod: String(g.cod).toUpperCase(), nombre: g.nombre, uds: p.uds, pedidos: [p], entrega: p.entrega, hornear: phnHornearEl(p.entrega, feriados)
+    })));
+    _phnOrigen.sort((a, b) => (a.hornear || '9999').localeCompare(b.hornear || '9999') || a.cod.localeCompare(b.cod) || a.op.localeCompare(b.op));
+
     _phnLista = []; _phnCant = {};
     _phnItems.forEach(i => {
-      const g = R.panes.find(x => String(x.cod).toUpperCase() === String(i.cod).toUpperCase());
-      if (g) { _phnLista.push(i.cod); _phnCant[i.cod] = g.uds; }
+      const u = _phnOrigen.filter(x => x.cod === String(i.cod).toUpperCase()).reduce((a, x) => a + x.uds, 0);
+      if (u > 0) { _phnLista.push(i.cod); _phnCant[i.cod] = u; }
     });
     phnRender();
     const n = Object.keys(_phnCant).length;
-    pmToast(n ? 'Cantidades traídas de los pedidos' : 'No hay pan pendiente en esos pedidos', n ? 'ok' : 'err');
-  } catch (e) { pmToast('No pude leer los pedidos: ' + e.message, 'err', 8000); }
+    pmToast(n ? 'Traído de órdenes de producción y pedidos' : 'No hay pan pendiente de hornear', n ? 'ok' : 'err');
+  } catch (e) { pmToast('No pude leer órdenes y pedidos: ' + e.message, 'err', 8000); }
+}
+
+function phnOrigenHtml() {
+  if (!_phnOrigen.length) return '';
+  const hoy = new Date().toLocaleDateString('en-CA');
+  return `<div class="card" id="phn-origen" style="overflow-x:auto"><b>Qué hornear y para cuándo</b>
+    <table style="width:100%;font-size:12px;border-collapse:collapse;margin-top:6px"><thead><tr style="text-align:left">
+      <th>Hornear</th><th>Orden</th><th>Pan</th><th style="text-align:right">Ud</th><th>Pedido</th><th>Entrega</th></tr></thead><tbody>
+    ${_phnOrigen.map(x => `<tr style="border-top:1px solid rgba(128,128,128,.3)">
+      <td${x.hornear && x.hornear < hoy ? ' style="color:var(--red)"' : ''}><b>${x.hornear ? lppFecha(x.hornear) : 'sin fecha'}</b></td>
+      <td>${x.op ? pmEsc(x.op) : '<i>sin OP</i>'}</td><td>${pmEsc(x.cod)} · ${pmEsc(x.nombre)}</td><td style="text-align:right">${lppUd(x.uds)}</td>
+      <td>${x.pedidos.length ? x.pedidos.map(p => pmEsc(p.num + (p.cliente ? ' · ' + p.cliente : ''))).join('<br>') : '<i>sin pedido</i>'}</td>
+      <td>${x.entrega ? lppFecha(x.entrega) : '—'}</td></tr>`).join('')}
+    </tbody></table></div>`;
 }
 
 // ── Pantalla ──────────────────────────────────────────────────
@@ -151,7 +216,7 @@ function phnAjuste(campo, v, cod) {
   if (cod) _phnCfg[campo][cod] = n; else _phnCfg[campo] = n;
   _phnGuardar(); phnResultado();
 }
-function phnLimpiar() { _phnLista = []; _phnCant = {}; phnRender(); }
+function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnOrigen = []; phnRender(); }
 function phnOrden(v) { pmOrdenSet('planhornada', v); phnRender(); }
 
 function phnRender() {
@@ -162,7 +227,7 @@ function phnRender() {
   const filas = ordenar(_phnFilas());
   const num = (val, on) => `<input type="number" min="0" step="1" inputmode="numeric" value="${val || ''}" oninput="${on}" style="width:100%">`;
   const campo = (rot, val, on) => `<div style="flex:1;min-width:70px"><label>${rot}</label>${num(val, on)}</div>`;
-  out.innerHTML = `
+  out.innerHTML = phnOrigenHtml() + `
     <div class="card">
       <label>Agregar pan a la lista</label>
       <div style="display:flex;gap:8px"><select id="phn-nuevo" style="flex:1;min-width:0">${ordenar(_phnItems.filter(i => !_phnLista.includes(i.cod))).map(i => `<option value="${pmEsc(i.cod)}">${pmEsc(i.cod)} · ${pmEsc(i.nombre)}</option>`).join('')}</select>
@@ -208,7 +273,7 @@ function phnResultado() {
     e.textContent = falta.length ? '⚠️ Falta: ' + falta.join(', ')
       : `✔ ${f.cant} panes en ${Math.ceil(f.cant / f.porBandeja)} bandeja(s) · ${f.min} min`;
   });
-  if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Agrega los panes y escribe las cantidades, o tráelos de los pedidos.</div>'; return; }
+  if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Agrega los panes y escribe las cantidades, o tráelos de las órdenes y pedidos.</div>'; return; }
   const usadas = filas.filter(f => f.cant > 0);
   const t = c => _phnTiempos[c] || {};
   const sinRuta = usadas.filter(f => !_phnTiempos[f.cod]).map(f => f.cod);
@@ -243,6 +308,6 @@ function phnImprimir() {
   if (!h) return;
   const w = window.open('', '_blank');
   if (!w) { pmToast('Permite las ventanas emergentes para imprimir', 'err'); return; }
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>Plan de hornada</title><body style="font-family:Arial,sans-serif;color:#111"><h2>Plan de hornada</h2>${h.innerHTML}</body>`);
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Plan de hornada</title><body style="font-family:Arial,sans-serif;color:#111"><h2>Plan de hornada</h2>${phnOrigenHtml()}${h.innerHTML}</body>`);
   w.document.close(); w.focus(); w.print();
 }
