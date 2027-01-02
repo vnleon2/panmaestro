@@ -14,6 +14,7 @@ let _phnCant = {};       // { cod: unidades }
 let _phnTiempos = {};    // { cod: { lote: min por lote, pieza: min por pan } } (de las rutas de Costos)
 let _phnItems = [];      // todos los panes
 let _phnMasaRec = {};    // { cod: masa por pan según receta }
+let _phnSel = new Set(); // posiciones de _phnOrigen escogidas para hornear
 let _phnOrigen = [];     // lo traído: órdenes de producción sin terminar y pedidos sin OP, con el día en que hay que hornear
 
 // ── Puras ─────────────────────────────────────────────────────
@@ -114,7 +115,10 @@ function phnAgregar() {
   if (cod && !_phnLista.includes(cod)) _phnLista.push(cod);
   phnRender();
 }
-function phnQuitar(cod) { _phnLista = _phnLista.filter(c => c !== cod); delete _phnCant[cod]; phnRender(); }
+function phnQuitar(cod) {
+  _phnSel.forEach(k => { if (_phnOrigen[k].cod === String(cod).toUpperCase()) _phnSel.delete(k); });
+  _phnLista = _phnLista.filter(c => c !== cod); delete _phnCant[cod]; phnRender();
+}
 
 async function phnCargarTiempos() {
   try {
@@ -175,24 +179,38 @@ async function phnTraerPedidos() {
     })));
     _phnOrigen.sort((a, b) => (a.hornear || '9999').localeCompare(b.hornear || '9999') || a.cod.localeCompare(b.cod) || a.op.localeCompare(b.op));
 
-    _phnLista = []; _phnCant = {};
-    _phnItems.forEach(i => {
-      const u = _phnOrigen.filter(x => x.cod === String(i.cod).toUpperCase()).reduce((a, x) => a + x.uds, 0);
-      if (u > 0) { _phnLista.push(i.cod); _phnCant[i.cod] = u; }
-    });
+    // nada entra solo: se escoge fila por fila
+    _phnSel = new Set(); _phnLista = []; _phnCant = {};
     phnRender();
-    const n = Object.keys(_phnCant).length;
-    pmToast(n ? 'Traído de órdenes de producción y pedidos' : 'No hay pan pendiente de hornear', n ? 'ok' : 'err');
+    const n = _phnOrigen.length;
+    pmToast(n ? 'Marca lo que vas a hornear' : 'No hay pan pendiente de hornear', n ? 'ok' : 'err');
   } catch (e) { pmToast('No pude leer órdenes y pedidos: ' + e.message, 'err', 8000); }
 }
 
-function phnOrigenHtml() {
-  if (!_phnOrigen.length) return '';
+// marcar o desmarcar suma o resta sus unidades; lo que se haya puesto de más a mano se conserva
+function phnSumar(k, si) {
+  const x = _phnOrigen[k];
+  if (!x || _phnSel.has(k) === si) return;
+  const it = _phnItems.find(i => String(i.cod).toUpperCase() === x.cod);
+  if (!it) { pmToast('El pan ' + x.cod + ' no está en la lista de panes', 'err'); return; }
+  if (si) _phnSel.add(k); else _phnSel.delete(k);
+  _phnCant[it.cod] = Math.max(0, (Number(_phnCant[it.cod]) || 0) + (si ? x.uds : -x.uds));
+  if (_phnCant[it.cod] > 0) { if (!_phnLista.includes(it.cod)) _phnLista.push(it.cod); }
+  else { _phnLista = _phnLista.filter(c => c !== it.cod); delete _phnCant[it.cod]; }
+}
+function phnElegir(k, si) { phnSumar(k, si); phnRender(); }
+function phnElegirTodos(si) { _phnOrigen.forEach((x, k) => phnSumar(k, si)); phnRender(); }
+
+// soloElegidas: para imprimir
+function phnOrigenHtml(soloElegidas) {
+  if (!_phnOrigen.length || (soloElegidas && !_phnSel.size)) return '';
   const hoy = new Date().toLocaleDateString('en-CA');
-  return `<div class="card" id="phn-origen" style="overflow-x:auto"><b>Qué hornear y para cuándo</b>
+  return `<div class="card" id="phn-origen" style="overflow-x:auto"><b>${soloElegidas ? 'Lo escogido para hornear' : 'Escoge lo que vas a hornear'}</b>
+    ${soloElegidas ? '' : `<button class="btn btn-out btn-sm" onclick="phnElegirTodos(true)">Marcar todo</button> <button class="btn btn-out btn-sm" onclick="phnElegirTodos(false)">Desmarcar</button>`}
     <table style="width:100%;font-size:12px;border-collapse:collapse;margin-top:6px"><thead><tr style="text-align:left">
-      <th>Hornear</th><th>Orden</th><th>Pan</th><th style="text-align:right">Ud</th><th>Pedido</th><th>Entrega</th></tr></thead><tbody>
-    ${_phnOrigen.map(x => `<tr style="border-top:1px solid rgba(128,128,128,.3)">
+      <th></th><th>Hornear a más tardar</th><th>Orden</th><th>Pan</th><th style="text-align:right">Ud</th><th>Pedido</th><th>Entrega</th></tr></thead><tbody>
+    ${_phnOrigen.map((x, k) => soloElegidas && !_phnSel.has(k) ? '' : `<tr style="border-top:1px solid rgba(128,128,128,.3)">
+      <td>${soloElegidas ? '✔' : `<input type="checkbox" style="width:auto" ${_phnSel.has(k) ? 'checked' : ''} onchange="phnElegir(${k},this.checked)">`}</td>
       <td${x.hornear && x.hornear < hoy ? ' style="color:var(--red)"' : ''}><b>${x.hornear ? lppFecha(x.hornear) : 'sin fecha'}</b></td>
       <td>${x.op ? pmEsc(x.op) : '<i>sin OP</i>'}</td><td>${pmEsc(x.cod)} · ${pmEsc(x.nombre)}</td><td style="text-align:right">${lppUd(x.uds)}</td>
       <td>${x.pedidos.length ? x.pedidos.map(p => pmEsc(p.num + (p.cliente ? ' · ' + p.cliente : ''))).join('<br>') : '<i>sin pedido</i>'}</td>
@@ -216,7 +234,7 @@ function phnAjuste(campo, v, cod) {
   if (cod) _phnCfg[campo][cod] = n; else _phnCfg[campo] = n;
   _phnGuardar(); phnResultado();
 }
-function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnOrigen = []; phnRender(); }
+function phnLimpiar() { _phnLista = []; _phnCant = {}; _phnOrigen = []; _phnSel = new Set(); phnRender(); }
 function phnOrden(v) { pmOrdenSet('planhornada', v); phnRender(); }
 
 function phnRender() {
@@ -273,7 +291,7 @@ function phnResultado() {
     e.textContent = falta.length ? '⚠️ Falta: ' + falta.join(', ')
       : `✔ ${f.cant} panes en ${Math.ceil(f.cant / f.porBandeja)} bandeja(s) · ${f.min} min`;
     // lo pedido es solo referencia: cuánto se hornea lo decide quien planifica
-    const req = _phnOrigen.filter(x => x.cod === String(f.cod).toUpperCase()).reduce((a, x) => a + x.uds, 0);
+    const req = _phnOrigen.filter((x, k) => _phnSel.has(k) && x.cod === String(f.cod).toUpperCase()).reduce((a, x) => a + x.uds, 0);
     if (req > 0) e.textContent = `Requerido: ${lppUd(req)}${f.cant > req ? ' · de más: ' + lppUd(f.cant - req) : f.cant < req ? ' · faltan: ' + lppUd(req - f.cant) : ''} · ` + e.textContent;
   });
   if (!P.panes) { out.innerHTML = '<div class="card" style="font-size:13px;color:var(--cream2)">Agrega los panes y escribe las cantidades, o tráelos de las órdenes y pedidos.</div>'; return; }
@@ -311,6 +329,6 @@ function phnImprimir() {
   if (!h) return;
   const w = window.open('', '_blank');
   if (!w) { pmToast('Permite las ventanas emergentes para imprimir', 'err'); return; }
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>Plan de hornada</title><body style="font-family:Arial,sans-serif;color:#111"><h2>Plan de hornada</h2>${phnOrigenHtml()}${h.innerHTML}</body>`);
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Plan de hornada</title><body style="font-family:Arial,sans-serif;color:#111"><h2>Plan de hornada</h2>${phnOrigenHtml(true)}${h.innerHTML}</body>`);
   w.document.close(); w.focus(); w.print();
 }
