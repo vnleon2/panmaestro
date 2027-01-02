@@ -1190,14 +1190,14 @@
           <!-- Producto -->
           <div style="margin-bottom:8px">
             <label style="font-size:11px;color:var(--cream2);display:block;margin-bottom:3px">Producto</label>
-            <select id="cp-prod" style="width:100%;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px"></select>
+            <select id="cp-prod" onchange="cpElegir()" style="width:100%;padding:8px 10px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px"></select>
           </div>
 
           <!-- Escala + Precio + Descuento en fila -->
           <div class="row" style="gap:8px;margin-bottom:8px">
             <div class="col xs">
               <label style="font-size:11px;color:var(--cream2)">Escala</label>
-              <select id="cp-escala" style="width:100%;padding:7px 9px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px">
+              <select id="cp-escala" onchange="cpElegir(true)" style="width:100%;padding:7px 9px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--cream);font-size:13px">
                 <option value="comercial">Comercial</option>
                 <option value="mayorista">Mayorista</option>
                 <option value="minorista">Minorista</option>
@@ -3316,7 +3316,7 @@
 <script src="recibos.js?v=20261224n"></script>
 <script src="devoluciones.js?v=20261224n"></script>
 <script src="consultas_pedidos.js?v=20261224n"></script>
-<script src="plan_libre.js?v=20261224g"></script>
+<script src="plan_libre.js?v=20270101a"></script>
 <script src="programacion_semana.js?v=20261224m"></script>
 <script src="cocinero.js?v=20261230p"></script>
 <script src="planificar_hornada.js?v=20261224k"></script>

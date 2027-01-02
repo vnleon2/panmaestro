@@ -352,8 +352,10 @@ function cliPreciosCerrar() {
 }
 
 // ── Listar portafolio ──
+let _cpRows = [];   // precios del cliente abierto, para precargar la ficha
 async function cpListarPrecios(clienteId) {
   const el = document.getElementById('cli-precios-list');
+  _cpRows = [];
   el.innerHTML = '<div class="ph" style="padding:8px 0"><span class="ph-icon" style="font-size:18px">⏳</span></div>';
   if (!pmDB.disponible()) { el.innerHTML = '<div class="ph"><span class="ph-icon">⚠️</span>Sin conexión Supabase</div>'; return; }
   try {
@@ -367,6 +369,7 @@ async function cpListarPrecios(clienteId) {
     // inverso uuid→código: sin refrescar, la línea salía con el UUID como nombre.
     if (rows.some(r => !_sbProdMapInv?.[r.producto_id])) await _sbProdEnsureMap(true);
     const prods = pmTodosProductos();
+    _cpRows = rows;
     el.innerHTML =
       '<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--cream2);margin-bottom:8px">Portafolio (' + rows.length + ' producto' + (rows.length!==1?'s':'') + ')</div>' +
       rows.map(r => {
@@ -433,15 +436,35 @@ async function cpGuardar() {
   }
 }
 
-// ── Editar precio existente ──
-function cpEditar(precioId) {
-  document.getElementById('cp-edit-id').value        = precioId;
+// ── Editar precio existente: la ficha se abre con lo que ya tiene ──
+function cpCargarFicha(r) {
+  document.getElementById('cp-edit-id').value          = r.id;
   document.getElementById('cp-form-title').textContent = 'Editar precio';
-  document.getElementById('cp-save-btn').textContent  = '💾 Guardar';
+  document.getElementById('cp-save-btn').textContent   = '💾 Guardar';
   document.getElementById('cp-cancel-btn').style.display = 'inline-block';
-  document.getElementById('cp-precio').value = '';
-  document.getElementById('cp-desc').value   = '0';
+  document.getElementById('cp-prod').value   = _sbProdMapInv?.[r.producto_id] || '';
+  document.getElementById('cp-escala').value = r.escala || 'comercial';
+  document.getElementById('cp-precio').value = r.precio_especial != null ? Number(r.precio_especial) : '';
+  document.getElementById('cp-desc').value   = Number(r.descuento_pct) || 0;
+}
+
+function cpEditar(precioId) {
+  const r = _cpRows.find(x => String(x.id) === String(precioId));
+  if (!r) return;
+  cpCargarFicha(r);
   document.getElementById('cp-form-title').scrollIntoView({ behavior:'smooth', block:'nearest' });
+}
+
+// Al escoger producto (o cambiar la escala): si el cliente ya lo tiene, se muestra para cambiarlo
+function cpElegir(porEscala) {
+  const prod   = document.getElementById('cp-prod').value;
+  const escala = document.getElementById('cp-escala').value;
+  const suyos  = _cpRows.filter(x => _sbProdMapInv?.[x.producto_id] === prod);
+  const r = suyos.find(x => x.escala === escala) || (porEscala ? null : suyos[0]);
+  if (r) { cpCargarFicha(r); return; }
+  cpCancelarEdicion();
+  document.getElementById('cp-prod').value   = prod;
+  document.getElementById('cp-escala').value = escala;
 }
 
 // ── Cancelar edición de precio ──
@@ -450,6 +473,7 @@ function cpCancelarEdicion() {
   document.getElementById('cp-form-title').textContent = 'Agregar producto';
   document.getElementById('cp-save-btn').textContent   = '+ Agregar';
   document.getElementById('cp-cancel-btn').style.display = 'none';
+  document.getElementById('cp-prod').value = '';
   document.getElementById('cp-precio').value = '';
   document.getElementById('cp-desc').value   = '0';
 }
