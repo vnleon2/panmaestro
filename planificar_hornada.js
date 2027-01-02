@@ -11,7 +11,7 @@ const PHN_LS = 'pm_planhornada';
 const PHN_LS_PLAN = 'pm_planhornada_plan';   // copia en el equipo de lo escogido
 let _phnListo = false;    // no se guarda hasta haber recuperado lo guardado
 let _phnCola = Promise.resolve(), _phnEspera = null, _phnAviso = false;
-let _phnCfg = null;      // { bandejas, lote, bandeja:{cod:n}, masa:{cod:g}, min:{cod:min} }
+let _phnCfg = null;      // { bandejas, harina, bandeja:{cod:n}, masa:{cod:g}, min:{cod:min} }
 let _phnLista = [];      // códigos de los panes a hornear
 let _phnCant = {};       // { cod: unidades }
 let _phnTiempos = {};    // { cod: { lote: min por lote, pieza: min por pan } } (de las rutas de Costos)
@@ -168,7 +168,7 @@ function phnAvisoHorno(h, bandejas) {
 function _phnLeerCfg() {
   let c = {};
   try { c = JSON.parse(localStorage.getItem(PHN_LS) || '{}') || {}; } catch (e) { /* sin almacenamiento */ }
-  return { bandejas: c.bandejas || 4, lote: c.lote || 4000, bandeja: c.bandeja || {}, masa: c.masa || {}, min: c.min || {} };
+  return { bandejas: c.bandejas || 4, harina: c.harina || 4000, bandeja: c.bandeja || {}, masa: c.masa || {}, min: c.min || {} };
 }
 function _phnGuardar() { try { localStorage.setItem(PHN_LS, JSON.stringify(_phnCfg)); } catch (e) { /* sin almacenamiento */ } }
 
@@ -365,7 +365,7 @@ function phnRender() {
         </div><div id="phn-est-${pmEsc(f.cod)}" style="font-size:12px;margin-top:4px"></div></div>`).join('')}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:flex-end">
         ${campo('Número de bandejas del horno', _phnCfg.bandejas, "phnAjuste('bandejas',this.value)")}
-        ${campo('Harina máx. por lote (g)', _phnCfg.lote, "phnAjuste('lote',this.value)")}
+        ${campo('Harina máx. por lote (g)', _phnCfg.harina, "phnAjuste('harina',this.value)")}
         <button class="btn btn-gold" onclick="phnVerPlan()">🧮 Ver plan de hornada</button>
         <button class="btn btn-out" onclick="phnLimpiar()">Vaciar lista</button>
       </div></div>
@@ -386,7 +386,7 @@ function phnVerPlan() {
 function phnResultado() {
   const out = document.getElementById('phn-res');
   if (!out) return;
-  const filas = _phnFilas(), P = phnPlanear(filas, _phnCfg.bandejas, _phnCfg.lote);
+  const filas = _phnFilas(), P = phnPlanear(filas, _phnCfg.bandejas, _phnCfg.harina);
   filas.forEach(f => {
     const e = document.getElementById('phn-est-' + f.cod);
     if (!e) return;
@@ -411,7 +411,7 @@ function phnResultado() {
     <div class="card" id="phn-hoja">
       <div style="font-weight:700;font-size:15px">${P.panes} panes · ${P.nLotes} lote${P.nLotes === 1 ? '' : 's'} · ${P.hornadas.length} hornada${P.hornadas.length === 1 ? '' : 's'}</div>
       ${avisos.map(a => `<div style="color:var(--red);font-size:12px;margin-top:4px">${pmEsc(a)}</div>`).join('')}
-      <div style="margin-top:8px"><b>Lotes de batidora (hasta ${lppGr(_phnCfg.lote)} de harina)</b>
+      <div style="margin-top:8px"><b>Lotes de batidora (hasta ${lppGr(_phnCfg.harina)} de harina)</b>
       ${P.recetas.map(r => `<div style="font-size:12px">${pmEsc(r.receta)} (${pmEsc(r.cods.join(', '))}): <b>${r.nLotes} lote${r.nLotes === 1 ? '' : 's'}</b> · masa ${lppGr(r.masa)}${r.sinHarina ? '' : ' · harina ' + lppGr(r.harina)}</div>`).join('')}</div>
       ${P.hornadas.map((h, i) => {
         const libres = _phnCfg.bandejas - h.trays.length;
