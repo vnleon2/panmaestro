@@ -504,7 +504,9 @@ function mpsActualizarTotales() {
   const av = document.getElementById('mps-aviso');
   if (av) {
     const cuando = desv === 1 ? '1 pan' : desv + ' panes';
-    if (desv && mpsBloqueado()) av.innerHTML = `<div class="card" style="border-color:#B45309;padding:8px 12px;margin-bottom:8px;font-size:12px;color:#B45309">⚠ Mes aprobado: el forecast de hoy difiere de lo aprobado en ${cuando}. El mes no se mueve; si quieres alinearlo, reábrelo.</div>`;
+    // en el MPS la hoja es de solo lectura: el botón está en Ventas, así que se lleva allá
+    if (desv && mpsSoloLectura()) av.innerHTML = `<div class="card" style="border-color:var(--red);padding:8px 12px;margin-bottom:8px;font-size:12px;color:var(--red)">⚠ ${cuando} con los canales distintos al forecast. El reparto se hace en Mercadeo → Estrategia de venta → Reparto de ventas por canal. <button class="btn btn-out btn-sm" onclick="mpsAbrirVentas()">⚖ Ir al reparto por canal</button></div>`;
+    else if (desv && mpsBloqueado()) av.innerHTML = `<div class="card" style="border-color:#B45309;padding:8px 12px;margin-bottom:8px;font-size:12px;color:#B45309">⚠ Mes aprobado: el forecast de hoy difiere de lo aprobado en ${cuando}. El mes no se mueve; si quieres alinearlo, reábrelo.</div>`;
     else if (desv) av.innerHTML = `<div class="card" style="border-color:var(--red);padding:8px 12px;margin-bottom:8px;font-size:12px;color:var(--red)">⚠ ${cuando} con los canales distintos al forecast. El total del mes lo manda el forecast: usa «Repartir el forecast» o ajusta los canales a mano.</div>`;
     else av.innerHTML = '';
   }
