@@ -480,11 +480,18 @@ function phnResultado() {
     <button class="btn btn-gold" onclick="phnImprimir()">🖨 Imprimir</button>`;
 }
 
+// «Hornada OP-0127 OP-0128 del 03-01-2027»: las órdenes escogidas y el día del horneo
+function phnNombreArchivo() {
+  const ops = [...new Set([..._phnSel].map(k => (_phnOrigen[k] || {}).op).filter(Boolean))].sort();
+  const f = _phnCuando ? new Date(_phnCuando) : new Date(), z = n => String(n).padStart(2, '0');
+  return 'Hornada ' + (ops.length ? (ops.length > 3 ? ops[0] + ' a ' + ops[ops.length - 1] : ops.join(' ')) + ' ' : '') + 'del ' + z(f.getDate()) + '-' + z(f.getMonth() + 1) + '-' + f.getFullYear();
+}
+
 function phnImprimir() {
   const h = document.getElementById('phn-hoja');
   if (!h) return;
   const w = window.open('', '_blank');
   if (!w) { pmToast('Permite las ventanas emergentes para imprimir', 'err'); return; }
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>Plan de hornada</title><body style="font-family:Arial,sans-serif;color:#111"><h2>Plan de hornada</h2>${phnOrigenHtml(true)}${h.innerHTML}</body>`);
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>${pmEsc(phnNombreArchivo())}</title><body style="font-family:Arial,sans-serif;color:#111"><h2>Plan de hornada</h2>${phnOrigenHtml(true)}${h.innerHTML}</body>`);
   w.document.close(); w.focus(); w.print();
 }
